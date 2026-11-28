@@ -264,27 +264,27 @@ export const MODE_LABELS: Record<TournamentMode, string> = {
 };
 
 export const MODE_IMAGES: Record<TournamentMode, string> = {
-  br_solo: '/src/assets/images/mode_battle_royale_1795866093429.jpg',
-  br_duo: '/src/assets/images/mode_battle_royale_1795866093429.jpg',
-  lone_wolf: '/src/assets/images/mode_lone_wolf_1795866092977.jpg',
-  cs: '/src/assets/images/mode_clash_squad_1795866093538.jpg',
+  br_solo: './src/assets/images/mode_battle_royale_1795866093429.jpg',
+  br_duo: './src/assets/images/mode_battle_royale_1795866093429.jpg',
+  lone_wolf: './src/assets/images/mode_lone_wolf_1795866092977.jpg',
+  cs: './src/assets/images/mode_clash_squad_1795866093538.jpg',
 };
 
 export const PRESET_MATCH_COVERS: Array<{ label: string; url: string }> = [
   {
     label: 'Battle Royale Tactical',
-    url: '/src/assets/images/mode_battle_royale_1795866093429.jpg',
+    url: './src/assets/images/mode_battle_royale_1795866093429.jpg',
   },
   {
     label: 'Clash Squad Arena',
-    url: '/src/assets/images/mode_clash_squad_1795866093538.jpg',
+    url: './src/assets/images/mode_clash_squad_1795866093538.jpg',
   },
   {
     label: 'Lone Wolf 1v1 Cage',
-    url: '/src/assets/images/mode_lone_wolf_1795866092977.jpg',
+    url: './src/assets/images/mode_lone_wolf_1795866092977.jpg',
   },
   {
     label: 'Command Operations',
-    url: '/src/assets/images/hero_tactical_arena_1795866094051.jpg',
+    url: './src/assets/images/hero_tactical_arena_1795866094051.jpg',
   },
 ];

@@ -314,7 +314,7 @@ export function TournamentsView({
 
             <div className="lg:col-span-5 relative min-h-[210px] lg:min-h-[260px] flex items-center justify-center">
               <img
-                src="/src/assets/images/hero_tactical_arena_1795866094051.jpg"
+                src="./src/assets/images/hero_tactical_arena_1795866094051.jpg"
                 alt="FF-OPS Arena Command"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover opacity-55"

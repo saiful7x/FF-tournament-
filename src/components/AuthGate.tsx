@@ -283,7 +283,7 @@ export function AuthGate() {
           <div className="lg:col-span-7 relative flex flex-col justify-between p-6 lg:p-10 min-h-[300px] bg-[#040807]/60">
             <div className="absolute inset-0 overflow-hidden">
               <img
-                src="/src/assets/images/hero_tactical_arena_1795866094051.jpg"
+                src="./src/assets/images/hero_tactical_arena_1795866094051.jpg"
                 alt="Tactical Esports Arena"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover opacity-30"

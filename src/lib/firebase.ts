@@ -7,6 +7,7 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+export const GOOGLE_WEB_CLIENT_ID = firebaseConfig.oAuthClientId || '';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'sksaifulvip4@gmail.com';
 

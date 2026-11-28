@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   collection,
@@ -411,7 +413,12 @@ export default function App() {
             <PWAInstallButton />
             <button
               type="button"
-              onClick={() => signOut(auth)}
+              onClick={async () => {
+                if (Capacitor.isNativePlatform()) {
+                  await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+                }
+                await signOut(auth);
+              }}
               className="px-4 py-2 text-xs font-semibold text-[#040807] bg-emerald-500 rounded-lg hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.28)]"
             >
               <LogOut className="w-3.5 h-3.5" />

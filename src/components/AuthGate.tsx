@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   updateProfile,
@@ -12,11 +16,13 @@ import {
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
-import { auth, googleProvider } from '../lib/firebase';
+import { auth, GOOGLE_WEB_CLIENT_ID, googleProvider } from '../lib/firebase';
 import { BinaryRain } from './BinaryRain';
 import { AmbientLighting, CyberCore3D } from './CyberScene3D';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { TypewriterText } from './TypewriterText';
+
+let nativeSocialLoginReady = false;
 
 export function AuthGate() {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
@@ -49,10 +55,49 @@ export function AuthGate() {
     setErrorMsg(null);
     setInfoMsg(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      if (Capacitor.isNativePlatform()) {
+        if (!GOOGLE_WEB_CLIENT_ID) {
+          throw new Error('Google Web Client ID is missing in Firebase configuration.');
+        }
+        if (!nativeSocialLoginReady) {
+          await SocialLogin.initialize({
+            google: {
+              webClientId: GOOGLE_WEB_CLIENT_ID,
+              mode: 'online',
+            },
+          });
+          nativeSocialLoginReady = true;
+        }
+        const response = await SocialLogin.login({
+          provider: 'google',
+          options: {
+            style: 'standard',
+          },
+        });
+        const idToken =
+          response.result.responseType === 'online' ? response.result.idToken : null;
+        if (!idToken) {
+          throw new Error('Google ID token was not returned by Android Credential Manager.');
+        }
+        const credential = GoogleAuthProvider.credential(idToken);
+        await signInWithCredential(auth, credential);
+      } else {
+        await signInWithPopup(auth, googleProvider);
+      }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Google authentication failed.';
-      setErrorMsg(message);
+      const rawMessage = err instanceof Error ? err.message : String(err || 'Google authentication failed.');
+      const lower = rawMessage.toLowerCase();
+      if (
+        lower.includes('28444') ||
+        lower.includes('developer console') ||
+        lower.includes('developer_error')
+      ) {
+        setErrorMsg(
+          'Android APK Google Sign-In needs your APK SHA-1 fingerprint added in Firebase Console (Project Settings > Add Android app: com.ffops.arena). Copy the SHA-1 from your GitHub Actions build summary, or use Email & Password below.'
+        );
+      } else if (!lower.includes('cancel') && !lower.includes('dismiss')) {
+        setErrorMsg(rawMessage);
+      }
     } finally {
       setBusy(false);
     }

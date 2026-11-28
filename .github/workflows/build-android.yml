@@ -31,10 +31,65 @@ jobs:
           npm install --legacy-peer-deps
           npx vite build
 
-      - name: Add Capacitor Android project
+      - name: Add Capacitor Android project and configure native Google Login
         run: |
-          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npm install --no-save --legacy-peer-deps @capacitor/cli@7 @capacitor/android@7
           npx cap add android
+
+          # SocialLogin plugin requires minSdkVersion >= 24
+          if [ -f "android/variables.gradle" ]; then
+            sed -i 's/minSdkVersion = 23/minSdkVersion = 24/g' android/variables.gradle
+          fi
+
+          # Patch MainActivity so SocialLogin handles Google authorization intents cleanly
+          cat <<'EOF' > android/app/src/main/java/com/ffops/arena/MainActivity.java
+          package com.ffops.arena;
+
+          import android.content.Intent;
+          import android.util.Log;
+          import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginHandle;
+          import ee.forgr.capacitor.social.login.GoogleProvider;
+          import ee.forgr.capacitor.social.login.ModifiedMainActivityForSocialLoginPlugin;
+          import ee.forgr.capacitor.social.login.SocialLoginPlugin;
+
+          public class MainActivity extends BridgeActivity implements ModifiedMainActivityForSocialLoginPlugin {
+              @Override
+              public void onActivityResult(int requestCode, int resultCode, Intent data) {
+                  super.onActivityResult(requestCode, resultCode, data);
+                  if (
+                      requestCode >= GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MIN &&
+                      requestCode < GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MAX
+                  ) {
+                      PluginHandle pluginHandle = getBridge().getPlugin("SocialLogin");
+                      if (pluginHandle == null) {
+                          Log.i("FF-OPS", "SocialLogin plugin handle is null");
+                          return;
+                      }
+                      Plugin plugin = pluginHandle.getInstance();
+                      if (!(plugin instanceof SocialLoginPlugin)) {
+                          Log.i("FF-OPS", "SocialLogin instance mismatch");
+                          return;
+                      }
+                      ((SocialLoginPlugin) plugin).handleGoogleLoginIntent(requestCode, data);
+                  }
+              }
+
+              @Override
+              public void IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin() {}
+          }
+          EOF
+
+          # Keep SocialLogin and Google Credential Manager classes in release builds
+          cat <<'EOF' >> android/app/proguard-rules.pro
+
+          -keep class ee.forgr.capacitor.social.login.** { *; }
+          -keep class com.google.android.libraries.identity.googleid.** { *; }
+          -keepattributes *Annotation*,Signature,EnclosingMethod
+          EOF
+
+          # Copy FF-OPS launcher icons into density mipmap folders
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             dir="android/app/src/main/res/mipmap-$density"
             if [ -d "$dir" ]; then
@@ -47,6 +102,7 @@ jobs:
               fi
             fi
           done
+
           npx cap sync android
 
       - name: Accept Android SDK licenses
@@ -126,6 +182,19 @@ jobs:
 
           "$APKSIGNER" verify ../release-artifacts/FF-OPS-release.apk
           jarsigner -verify ../release-artifacts/FF-OPS-release.aab | grep "jar verified"
+
+          SHA1=$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$KS_PASS" -alias "$KEY_ALIAS" | grep -E "^\s*SHA1:" | head -n 1 | sed 's/.*SHA1:\s*//')
+          SHA256=$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$KS_PASS" -alias "$KEY_ALIAS" | grep -E "^\s*SHA256:" | head -n 1 | sed 's/.*SHA256:\s*//')
+
+          {
+            echo "### FF-OPS Android Build Complete"
+            echo ""
+            echo "- **Package Name:** \`com.ffops.arena\`"
+            echo "- **APK Signing SHA-1:** \`${SHA1}\`"
+            echo "- **APK Signing SHA-256:** \`${SHA256}\`"
+            echo ""
+            echo "To enable 1-tap Native Google Sign-In inside the APK, add Android app \`com.ffops.arena\` with this **SHA-1** in Firebase Console → Project Settings → Your Apps."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4

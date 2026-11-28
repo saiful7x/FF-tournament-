@@ -1,0 +1,2861 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  collection,
+  deleteDoc,
+  deleteField,
+  doc,
+  increment,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  Award,
+  Ban,
+  BellPlus,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Eye,
+  Headphones,
+  HelpCircle,
+  Image as ImageIcon,
+  KeyRound,
+  Lock,
+  Plus,
+  Save,
+  Search,
+  Send,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Trophy,
+  Unlock,
+  Upload,
+  Users,
+  Wallet,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  db,
+  generateSafeId,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
+import {
+  AppConfig,
+  DEFAULT_APP_CONFIG,
+  GATEWAY_METHODS_META,
+  GatewayMethodId,
+  GatewayReceipt,
+  MODE_IMAGES,
+  MODE_LABELS,
+  normalizeExternalTelegramUrl,
+  NotificationCategory,
+  PaymentMethodConfig,
+  PRESET_MATCH_COVERS,
+  Registration,
+  Tournament,
+  TournamentMode,
+  TournamentRoomSecret,
+  TournamentStatus,
+  TransactionRecord,
+  UserProfile,
+} from '../lib/types';
+
+interface AdminPanelProps {
+  currentProfile: UserProfile;
+  currentEmail: string;
+  isFirebaseAdmin: boolean;
+  players: UserProfile[];
+  tournaments: Tournament[];
+  paymentMethods: PaymentMethodConfig[];
+  appConfig: AppConfig;
+  onPreviewWelcomePopup: () => void;
+}
+
+export function AdminPanel({
+  currentProfile,
+  currentEmail,
+  isFirebaseAdmin,
+  players,
+  tournaments,
+  paymentMethods,
+  appConfig,
+  onPreviewWelcomePopup,
+}: AdminPanelProps) {
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<{
+    loading: boolean;
+    configured: boolean;
+    source: string;
+  }>({ loading: true, configured: true, source: 'env' });
+  const [secretInput, setSecretInput] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  const [section, setSection] = useState<'users' | 'matches' | 'gateway' | 'finance' | 'alerts' | 'settings'>('users');
+  const [showGuide, setShowGuide] = useState(false);
+  const [allTransactions, setAllTransactions] = useState<TransactionRecord[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/status')
+      .then((res) => res.json())
+      .then((data) => {
+        if (!active) return;
+        setAuthStatus({
+          loading: false,
+          configured: Boolean(data.configured),
+          source: String(data.source || 'env'),
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthStatus({ loading: false, configured: true, source: 'env' });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!adminToken || !isFirebaseAdmin) return;
+    const q = query(collection(db, 'transactions'), orderBy('createdAt', 'desc'));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setAllTransactions(snap.docs.map((d) => d.data() as TransactionRecord));
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'transactions');
+      }
+    );
+    return () => unsub();
+  }, [adminToken, isFirebaseAdmin]);
+
+  const handleBootstrap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const res = await fetch('/api/admin/bootstrap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: secretInput,
+          operatorUid: currentProfile.uid,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Failed to initialize admin secret password.');
+      } else {
+        setAdminToken(data.token);
+        setAuthStatus({ loading: false, configured: true, source: 'claimed' });
+        setSecretInput('');
+      }
+    } catch {
+      setAuthError('Unable to reach authentication server.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const res = await fetch('/api/admin/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: secretInput,
+          operatorUid: currentProfile.uid,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Invalid secret password.');
+      } else {
+        setAdminToken(data.token);
+        setSecretInput('');
+      }
+    } catch {
+      setAuthError('Unable to reach authentication server.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  if (!isFirebaseAdmin) {
+    return (
+      <div className="max-w-xl mx-auto p-8 rounded-2xl glass-panel border-red-500/40 space-y-4">
+        <div className="flex items-center gap-2 text-xs text-red-400 font-semibold">
+          <Lock className="w-4 h-4" />
+          <span>Restricted Admin Perimeter</span>
+        </div>
+        <h2 className="text-lg font-bold text-white">Admin Privileges Required</h2>
+        <p className="text-xs text-emerald-100/75 leading-relaxed">
+          Your signed-in account ({currentEmail || currentProfile.playerCode}) does not hold administrator clearance. Sign in with{' '}
+          <span className="text-emerald-400 font-semibold">{BOOTSTRAPPED_ADMIN_EMAIL}</span> to access admin controls.
+        </p>
+      </div>
+    );
+  }
+
+  if (!adminToken) {
+    return (
+      <div className="max-w-md mx-auto p-6 sm:p-8 rounded-2xl glass-panel space-y-6">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 text-xs text-emerald-400 font-semibold">
+            <Shield className="w-4 h-4" />
+            <span>Admin Command Clearance</span>
+          </div>
+          <h2 className="text-xl font-bold text-white">
+            {authStatus.configured ? 'Enter Secret Password' : 'Claim Admin Secret Password'}
+          </h2>
+          <p className="text-xs text-emerald-100/70 leading-relaxed">
+            {authStatus.configured
+              ? 'Verify your server secret passphrase to unlock player controls, financial approvals, and match payouts.'
+              : 'No ADMIN_SECRET_PASSWORD environment secret is set yet. Define your initial secret passphrase to lock this command center.'}
+          </p>
+        </div>
+
+        {authError && (
+          <div className="p-3 rounded-lg bg-red-950/50 border border-red-500/40 text-xs text-red-300">
+            {authError}
+          </div>
+        )}
+
+        <form
+          onSubmit={authStatus.configured ? handleUnlock : handleBootstrap}
+          className="space-y-4"
+        >
+          <label className="block space-y-1">
+            <span className="text-xs text-emerald-100/80 flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5 text-emerald-400/70" />
+              Secret Passphrase
+            </span>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={secretInput}
+              onChange={(e) => setSecretInput(e.target.value)}
+              placeholder={
+                authStatus.configured
+                  ? 'Enter admin secret password'
+                  : 'Create passphrase (min 6 chars)'
+              }
+              className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+
+          <button
+            type="submit"
+            disabled={authBusy || authStatus.loading}
+            className="w-full min-h-[44px] py-2.5 px-4 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 shadow-[0_0_24px_rgba(16,185,129,0.3)]"
+          >
+            {authBusy
+              ? 'Verifying...'
+              : authStatus.configured
+                ? 'Unlock Admin Console'
+                : 'Initialize & Unlock Console'}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const pendingFinances = allTransactions.filter((t) => t.status === 'pending').length;
+
+  return (
+    <div className="space-y-6">
+      <div className="p-5 rounded-2xl glass-panel space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs text-emerald-400 font-semibold">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Admin Command Center · Session Verified</span>
+            </div>
+            <h1 className="text-xl font-bold text-white">
+              Tournament, User & Financial Operations
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 p-1 glass-subpanel rounded-xl">
+            <button
+              type="button"
+              onClick={() => setSection('users')}
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                section === 'users'
+                  ? 'bg-emerald-500 text-[#040807] font-semibold'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Users & UID</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('matches')}
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                section === 'matches'
+                  ? 'bg-emerald-500 text-[#040807] font-semibold'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              <span>Matches & Payouts</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('gateway')}
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                section === 'gateway'
+                  ? 'bg-emerald-500 text-[#040807] font-semibold'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Gateway</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('finance')}
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                section === 'finance'
+                  ? 'bg-emerald-500 text-[#040807] font-semibold'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              <span>Finance ({pendingFinances})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('alerts')}
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                section === 'alerts'
+                  ? 'bg-emerald-500 text-[#040807] font-semibold'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
+              <BellPlus className="w-3.5 h-3.5" />
+              <span>Broadcast</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('settings')}
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                section === 'settings'
+                  ? 'bg-emerald-500 text-[#040807] font-semibold'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
+              <Headphones className="w-3.5 h-3.5" />
+              <span>Support & Popup</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowGuide((v) => !v)}
+              className="min-h-[38px] px-3 py-1.5 text-xs text-emerald-100/80 hover:text-white flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span>Guide</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminToken(null)}
+              className="min-h-[38px] px-3 py-1.5 text-xs text-red-400 hover:text-red-300 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Lock
+            </button>
+          </div>
+        </div>
+
+        {showGuide && (
+          <div className="p-4 rounded-xl glass-subpanel grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-emerald-100/80">
+            <div>
+              <div className="text-emerald-400 font-semibold mb-1">1. Users & UID Control</div>
+              <p className="leading-relaxed">
+                Search any player by their FF-XXXXXX Unique ID, Firebase UID, or FF IGN to inspect balance and block/unban access.
+              </p>
+            </div>
+            <div>
+              <div className="text-emerald-400 font-semibold mb-1">2. Matches, Room ID & Payouts</div>
+              <p className="leading-relaxed">
+                Create matches, edit cover images, 1st/2nd/3rd prizes, publish Room ID/Password, and credit winners directly.
+              </p>
+            </div>
+            <div>
+              <div className="text-emerald-400 font-semibold mb-1">3. Auto Payment Gateway & TrxID Sync</div>
+              <p className="leading-relaxed">
+                Enable payment methods and set your receiving numbers in Gateway. Sync incoming TrxIDs (or paste SMS) so users who paid get credited automatically within seconds; unpaid TrxIDs enter Pending.
+              </p>
+            </div>
+            <div>
+              <div className="text-emerald-400 font-semibold mb-1">4. Floating Support & Welcome Popup</div>
+              <p className="leading-relaxed">
+                Configure your Telegram support handle for the floating bottom support button and customize the post-login popup message, Official Channel, and Support Group buttons anytime.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {section === 'users' && (
+        <AdminUsersSection players={players} allTransactions={allTransactions} />
+      )}
+
+      {section === 'matches' && (
+        <AdminMatchesSection
+          adminUid={currentProfile.uid}
+          adminToken={adminToken}
+          tournaments={tournaments}
+          players={players}
+        />
+      )}
+
+      {section === 'gateway' && (
+        <AdminGatewaySection paymentMethods={paymentMethods} />
+      )}
+
+      {section === 'finance' && (
+        <AdminFinanceSection transactions={allTransactions} players={players} />
+      )}
+
+      {section === 'alerts' && <AdminAlertsSection players={players} />}
+
+      {section === 'settings' && (
+        <AdminSettingsSection
+          appConfig={appConfig}
+          onPreviewWelcomePopup={onPreviewWelcomePopup}
+        />
+      )}
+    </div>
+  );
+}
+
+function AdminUsersSection({
+  players,
+  allTransactions,
+}: {
+  players: UserProfile[];
+  allTransactions: TransactionRecord[];
+}) {
+  const [searchUid, setSearchUid] = useState('');
+  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [banReason, setBanReason] = useState('Rule violation / Suspicious activity');
+  const [busy, setBusy] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = searchUid.trim().toLowerCase();
+    if (!q) return players;
+    return players.filter(
+      (p) =>
+        p.playerCode.toLowerCase().includes(q) ||
+        p.uid.toLowerCase().includes(q) ||
+        p.displayName.toLowerCase().includes(q) ||
+        (p.ffIgn || '').toLowerCase().includes(q) ||
+        (p.ffUid || '').toLowerCase().includes(q)
+    );
+  }, [players, searchUid]);
+
+  const inspectedUser = useMemo(
+    () => players.find((p) => p.uid === selectedUid) || filtered[0] || null,
+    [players, selectedUid, filtered]
+  );
+
+  const userTransactions = useMemo(() => {
+    if (!inspectedUser) return [];
+    return allTransactions.filter((t) => t.uid === inspectedUser.uid).slice(0, 10);
+  }, [allTransactions, inspectedUser]);
+
+  const handleToggleBlock = async (target: UserProfile) => {
+    setBusy(true);
+    try {
+      const nextBlocked = !target.isBlocked;
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', target.uid), {
+        isBlocked: nextBlocked,
+        blockReason: nextBlocked ? banReason.trim() || 'Blocked by Admin' : '',
+        updatedAt: serverTimestamp(),
+      });
+      const notifId = generateSafeId('notif');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: target.uid,
+        title: nextBlocked ? 'Account Suspended' : 'Account Reinstated',
+        body: nextBlocked
+          ? `Your account was blocked: ${banReason.trim() || 'Policy violation'}`
+          : 'Your operator access has been restored by the administrator.',
+        category: 'security',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${target.uid}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="lg:col-span-7 rounded-2xl glass-panel overflow-hidden">
+        <div className="p-4 border-b border-emerald-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-emerald-300/60 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={searchUid}
+              onChange={(e) => setSearchUid(e.target.value)}
+              placeholder="Search Unique ID (FF-XXXXXX), Firebase UID, IGN, or Name..."
+              className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white placeholder:text-emerald-200/35 focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+          <span className="text-xs text-emerald-200/65 tabular-nums shrink-0">
+            {filtered.length} Operators
+          </span>
+        </div>
+
+        <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20 sticky top-0">
+              <tr>
+                <th className="py-2.5 px-3 font-medium">Unique ID</th>
+                <th className="py-2.5 px-3 font-medium">Name / IGN</th>
+                <th className="py-2.5 px-3 font-medium text-right">Balance</th>
+                <th className="py-2.5 px-3 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-emerald-500/15">
+              {filtered.map((user) => (
+                <tr
+                  key={user.uid}
+                  onClick={() => setSelectedUid(user.uid)}
+                  className={`cursor-pointer transition-colors ${
+                    inspectedUser?.uid === user.uid
+                      ? 'bg-emerald-500/20'
+                      : 'hover:bg-emerald-500/10'
+                  }`}
+                >
+                  <td className="py-2.5 px-3 tabular-nums font-semibold text-emerald-400">
+                    {user.playerCode}
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <div className="text-white font-medium">{user.displayName}</div>
+                    <div className="text-[11px] text-emerald-200/55">
+                      IGN: {user.ffIgn || '—'} · UID: {user.uid.slice(0, 8)}...
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3 text-right tabular-nums text-white font-semibold">
+                    ৳{user.walletBalance}
+                  </td>
+                  <td className="py-2.5 px-3">
+                    {user.isBlocked ? (
+                      <span className="text-red-400 font-semibold">Blocked</span>
+                    ) : (
+                      <span className="text-emerald-400">Active</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="lg:col-span-5 rounded-2xl glass-panel p-5 space-y-5">
+        {inspectedUser ? (
+          <>
+            <div className="flex items-start justify-between gap-3 pb-4 border-b border-emerald-500/20">
+              <div className="space-y-1">
+                <div className="text-xs text-emerald-400 font-semibold tabular-nums">
+                  {inspectedUser.playerCode}
+                </div>
+                <h3 className="text-base font-bold text-white">{inspectedUser.displayName}</h3>
+                <div className="text-[11px] text-emerald-200/60 break-all">
+                  Firebase UID: {inspectedUser.uid}
+                </div>
+              </div>
+              <span
+                className={`text-xs font-semibold ${
+                  inspectedUser.isBlocked ? 'text-red-400' : 'text-emerald-400'
+                }`}
+              >
+                {inspectedUser.isBlocked ? 'Banned' : 'Active'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-lg glass-subpanel">
+                <div className="text-emerald-200/55">Wallet</div>
+                <div className="text-white font-bold tabular-nums mt-0.5">
+                  ৳{inspectedUser.walletBalance}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg glass-subpanel">
+                <div className="text-emerald-200/55">Total Earned</div>
+                <div className="text-emerald-400 font-bold tabular-nums mt-0.5">
+                  ৳{inspectedUser.totalEarned}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg glass-subpanel">
+                <div className="text-emerald-200/55">FF IGN / UID</div>
+                <div className="text-white font-medium mt-0.5 truncate">
+                  {inspectedUser.ffIgn || '—'} / {inspectedUser.ffUid || '—'}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg glass-subpanel">
+                <div className="text-emerald-200/55">Stats (M/W/K)</div>
+                <div className="text-white font-medium tabular-nums mt-0.5">
+                  {inspectedUser.matchesPlayed} / {inspectedUser.wins} / {inspectedUser.kills}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-2 border-t border-emerald-500/20">
+              <label className="block space-y-1">
+                <span className="text-xs text-emerald-100/80">Block / Ban Reason</span>
+                <input
+                  type="text"
+                  maxLength={180}
+                  value={banReason}
+                  onChange={(e) => setBanReason(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleToggleBlock(inspectedUser)}
+                className={`w-full min-h-[44px] py-2.5 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50 ${
+                  inspectedUser.isBlocked
+                    ? 'bg-emerald-500 text-[#040807] hover:bg-emerald-400'
+                    : 'bg-red-600 text-white hover:bg-red-500'
+                }`}
+              >
+                {inspectedUser.isBlocked ? (
+                  <>
+                    <Unlock className="w-4 h-4" />
+                    <span>Unblock User Access</span>
+                  </>
+                ) : (
+                  <>
+                    <Ban className="w-4 h-4" />
+                    <span>Block & Ban User</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-emerald-500/20">
+              <div className="text-xs font-semibold text-emerald-100/85">
+                Recent User Transactions
+              </div>
+              {userTransactions.length === 0 ? (
+                <div className="text-xs text-emerald-200/55">No transactions yet.</div>
+              ) : (
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {userTransactions.map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="flex items-center justify-between text-[11px] p-2 rounded glass-subpanel"
+                    >
+                      <span className="text-emerald-100/80 capitalize">
+                        {tx.type.replace('_', ' ')} · {tx.status}
+                      </span>
+                      <span className="text-white font-semibold tabular-nums">
+                        ৳{tx.amount}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="text-xs text-emerald-200/65">Select an operator from the directory.</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function toDatetimeLocalValue(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function addMinutesIso(minutes: number): string {
+  return new Date(Date.now() + minutes * 60_000).toISOString();
+}
+
+function AdminMatchesSection({
+  adminUid,
+  adminToken,
+  tournaments,
+  players,
+}: {
+  adminUid: string;
+  adminToken: string;
+  tournaments: Tournament[];
+  players: UserProfile[];
+}) {
+  const [title, setTitle] = useState('');
+  const [mode, setMode] = useState<TournamentMode>('br_solo');
+  const [mapName, setMapName] = useState('Bermuda');
+  const [imageUrl, setImageUrl] = useState(MODE_IMAGES.br_solo);
+  const [entryFee, setEntryFee] = useState('50');
+  const [prizePool, setPrizePool] = useState('1500');
+  const [perKillPrize, setPerKillPrize] = useState('20');
+  const [prize1st, setPrize1st] = useState('৳800');
+  const [prize2nd, setPrize2nd] = useState('৳450');
+  const [prize3rd, setPrize3rd] = useState('৳250');
+  const [maxSlots, setMaxSlots] = useState('48');
+  const [scheduledAt, setScheduledAt] = useState('Tonight · 21:30 BST');
+  const [startsAtIso, setStartsAtIso] = useState(() => addMinutesIso(90));
+  const [rulesText, setRulesText] = useState('No teaming, no hacks, no emulators.');
+  const [creating, setCreating] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState<'create' | 'edit' | null>(null);
+
+  const [selectedMatchId, setSelectedMatchId] = useState<string | null>(
+    tournaments[0]?.id || null
+  );
+  const selectedMatch = useMemo(
+    () => tournaments.find((t) => t.id === selectedMatchId) || tournaments[0] || null,
+    [tournaments, selectedMatchId]
+  );
+
+  // Edit existing/default match state
+  const [editTitle, setEditTitle] = useState('');
+  const [editMapName, setEditMapName] = useState('');
+  const [editImageUrl, setEditImageUrl] = useState('');
+  const [editEntryFee, setEditEntryFee] = useState('0');
+  const [editPrizePool, setEditPrizePool] = useState('0');
+  const [editPerKillPrize, setEditPerKillPrize] = useState('0');
+  const [editPrize1st, setEditPrize1st] = useState('');
+  const [editPrize2nd, setEditPrize2nd] = useState('');
+  const [editPrize3rd, setEditPrize3rd] = useState('');
+  const [editScheduledAt, setEditScheduledAt] = useState('');
+  const [editStartsAtIso, setEditStartsAtIso] = useState('');
+  const [editRulesText, setEditRulesText] = useState('');
+  const [savingMatchDetails, setSavingMatchDetails] = useState(false);
+
+  const [registrations, setRegistrations] = useState<Registration[]>([]);
+  const [roomIdInput, setRoomIdInput] = useState('');
+  const [roomPassInput, setRoomPassInput] = useState('');
+  const [payoutEdits, setPayoutEdits] = useState<
+    Record<string, { placement: string; kills: string; prizeWon: string }>
+  >({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedMatch) return;
+    setEditTitle(selectedMatch.title || '');
+    setEditMapName(selectedMatch.mapName || '');
+    setEditImageUrl(selectedMatch.imageUrl || MODE_IMAGES[selectedMatch.mode]);
+    setEditEntryFee(String(selectedMatch.entryFee ?? 0));
+    setEditPrizePool(String(selectedMatch.prizePool ?? 0));
+    setEditPerKillPrize(String(selectedMatch.perKillPrize ?? 0));
+    setEditPrize1st(selectedMatch.prize1st || '');
+    setEditPrize2nd(selectedMatch.prize2nd || '');
+    setEditPrize3rd(selectedMatch.prize3rd || '');
+    setEditScheduledAt(selectedMatch.scheduledAt || '');
+    setEditStartsAtIso(selectedMatch.startsAtIso || '');
+    setEditRulesText(selectedMatch.rulesText || '');
+  }, [
+    selectedMatch?.id,
+    selectedMatch?.title,
+    selectedMatch?.mapName,
+    selectedMatch?.imageUrl,
+    selectedMatch?.entryFee,
+    selectedMatch?.prizePool,
+    selectedMatch?.perKillPrize,
+    selectedMatch?.prize1st,
+    selectedMatch?.prize2nd,
+    selectedMatch?.prize3rd,
+    selectedMatch?.scheduledAt,
+    selectedMatch?.startsAtIso,
+    selectedMatch?.rulesText,
+  ]);
+
+  useEffect(() => {
+    if (!selectedMatch) {
+      setRegistrations([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'tournaments', selectedMatch.id, 'registrations'),
+      orderBy('slotNumber', 'asc')
+    );
+    const unsubReg = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as Registration);
+        setRegistrations(list);
+        setPayoutEdits((prev) => {
+          const next = { ...prev };
+          for (const r of list) {
+            if (!next[r.uid]) {
+              next[r.uid] = {
+                placement: String(r.placement || 0),
+                kills: String(r.kills || 0),
+                prizeWon: String(r.prizeWon || 0),
+              };
+            }
+          }
+          return next;
+        });
+      },
+      (err) => {
+        handleFirestoreError(
+          err,
+          OperationType.LIST,
+          `tournaments/${selectedMatch.id}/registrations`
+        );
+      }
+    );
+
+    const unsubSecret = onSnapshot(
+      doc(db, 'tournaments', selectedMatch.id, 'secrets', 'room'),
+      (snap) => {
+        if (snap.exists()) {
+          const s = snap.data() as TournamentRoomSecret;
+          setRoomIdInput(s.roomId || '');
+          setRoomPassInput(s.roomPassword || '');
+        } else {
+          setRoomIdInput('');
+          setRoomPassInput('');
+        }
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubReg();
+      unsubSecret();
+    };
+  }, [selectedMatch?.id]);
+
+  const handleUploadCoverFile = async (
+    file: File | undefined,
+    target: 'create' | 'edit'
+  ) => {
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setStatusFeedback('Only PNG, JPG, or WEBP cover images are supported.');
+      return;
+    }
+    if (file.size > 1_500_000) {
+      setStatusFeedback('Cover image must be under 1.5 MB.');
+      return;
+    }
+    setUploadingCover(target);
+    setStatusFeedback(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image file.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch('/api/admin/upload-cover', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ dataUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setStatusFeedback(data.error || 'Cover upload failed.');
+      } else {
+        if (target === 'create') {
+          setImageUrl(data.url);
+        } else {
+          setEditImageUrl(data.url);
+        }
+        setStatusFeedback('Match cover image uploaded. Save or Create to apply.');
+      }
+    } catch {
+      setStatusFeedback('Unable to upload cover image.');
+    } finally {
+      setUploadingCover(null);
+    }
+  };
+
+  const handleCreateMatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    setCreating(true);
+    const id = generateSafeId('match');
+    try {
+      const batch = writeBatch(db);
+      const docPayload: Record<string, unknown> = {
+        id,
+        title: title.trim().slice(0, 80),
+        mode,
+        mapName: mapName.trim().slice(0, 40),
+        entryFee: Math.max(0, Number(entryFee) || 0),
+        prizePool: Math.max(0, Number(prizePool) || 0),
+        perKillPrize: Math.max(0, Number(perKillPrize) || 0),
+        maxSlots: Math.max(2, Math.min(100, Number(maxSlots) || 48)),
+        joinedCount: 0,
+        status: 'upcoming',
+        scheduledAt: scheduledAt.trim().slice(0, 40),
+        rulesText: rulesText.trim().slice(0, 1000),
+        createdBy: adminUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (imageUrl.trim()) docPayload.imageUrl = imageUrl.trim().slice(0, 500);
+      if (prize1st.trim()) docPayload.prize1st = prize1st.trim().slice(0, 40);
+      if (prize2nd.trim()) docPayload.prize2nd = prize2nd.trim().slice(0, 40);
+      if (prize3rd.trim()) docPayload.prize3rd = prize3rd.trim().slice(0, 40);
+      if (startsAtIso.trim()) docPayload.startsAtIso = startsAtIso.trim().slice(0, 40);
+
+      batch.set(doc(db, 'tournaments', id), docPayload);
+      batch.set(doc(db, 'tournaments', id, 'secrets', 'room'), {
+        roomId: '',
+        roomPassword: '',
+        updatedAt: serverTimestamp(),
+      });
+      const notifId = generateSafeId('notif');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: 'all',
+        title: `New ${MODE_LABELS[mode]} Match Scheduled`,
+        body: `${title.trim()} (${scheduledAt.trim()}) · Prize Pool ৳${Number(prizePool) || 0}`,
+        category: 'match',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setTitle('');
+      setSelectedMatchId(id);
+      setStatusFeedback('New tournament created and announced to all players.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `tournaments/${id}`);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleSaveMatchDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedMatch || !editTitle.trim()) return;
+    setSavingMatchDetails(true);
+    setStatusFeedback(null);
+    try {
+      await updateDoc(doc(db, 'tournaments', selectedMatch.id), {
+        title: editTitle.trim().slice(0, 80),
+        mapName: editMapName.trim().slice(0, 40),
+        imageUrl: editImageUrl.trim() ? editImageUrl.trim().slice(0, 500) : deleteField(),
+        entryFee: Math.max(0, Number(editEntryFee) || 0),
+        prizePool: Math.max(0, Number(editPrizePool) || 0),
+        perKillPrize: Math.max(0, Number(editPerKillPrize) || 0),
+        prize1st: editPrize1st.trim() ? editPrize1st.trim().slice(0, 40) : deleteField(),
+        prize2nd: editPrize2nd.trim() ? editPrize2nd.trim().slice(0, 40) : deleteField(),
+        prize3rd: editPrize3rd.trim() ? editPrize3rd.trim().slice(0, 40) : deleteField(),
+        scheduledAt: editScheduledAt.trim().slice(0, 40),
+        startsAtIso: editStartsAtIso.trim() ? editStartsAtIso.trim().slice(0, 40) : deleteField(),
+        rulesText: editRulesText.trim().slice(0, 1000),
+        updatedAt: serverTimestamp(),
+      });
+      setStatusFeedback(`Updated cover, prizes, countdown, and rules for "${editTitle.trim()}".`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `tournaments/${selectedMatch.id}`);
+    } finally {
+      setSavingMatchDetails(false);
+    }
+  };
+
+  const handleUpdateMatchStatus = async (status: TournamentStatus) => {
+    if (!selectedMatch) return;
+    try {
+      await updateDoc(doc(db, 'tournaments', selectedMatch.id), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+      setStatusFeedback(`Match status updated to ${status.toUpperCase()}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `tournaments/${selectedMatch.id}`);
+    }
+  };
+
+  const handlePublishRoomCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedMatch) return;
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'tournaments', selectedMatch.id, 'secrets', 'room'), {
+        roomId: roomIdInput.trim(),
+        roomPassword: roomPassInput.trim(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'tournaments', selectedMatch.id), {
+        status: 'live',
+        updatedAt: serverTimestamp(),
+      });
+      for (const reg of registrations) {
+        const notifId = generateSafeId('notif');
+        batch.set(doc(db, 'notifications', notifId), {
+          id: notifId,
+          targetUid: reg.uid,
+          title: `Room Ready: ${selectedMatch.title}`,
+          body: 'Open the match lobby to view your Room ID and Password. Match is now LIVE.',
+          category: 'match',
+          isRead: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      setStatusFeedback('Room credentials published & joined players notified.');
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `tournaments/${selectedMatch.id}/secrets/room`
+      );
+    }
+  };
+
+  const handleCreditPrize = async (reg: Registration) => {
+    if (!selectedMatch) return;
+    const edit = payoutEdits[reg.uid] || { placement: '0', kills: '0', prizeWon: '0' };
+    const placement = Math.max(0, Number(edit.placement) || 0);
+    const kills = Math.max(0, Number(edit.kills) || 0);
+    const prizeWon = Math.max(0, Number(edit.prizeWon) || 0);
+
+    const deltaPrize = Number((prizeWon - reg.prizeWon).toFixed(2));
+    const deltaKills = kills - reg.kills;
+    const wasWinner = reg.placement === 1;
+    const isNowWinner = placement === 1;
+    const deltaWins = (isNowWinner ? 1 : 0) - (wasWinner ? 1 : 0);
+
+    setSavingId(reg.uid);
+    try {
+      const batch = writeBatch(db);
+      const regRef = doc(db, 'tournaments', selectedMatch.id, 'registrations', reg.uid);
+      const userRef = doc(db, 'users', reg.uid);
+
+      batch.update(regRef, {
+        placement,
+        kills,
+        prizeWon,
+        payoutCredited: prizeWon > 0 || reg.payoutCredited,
+        updatedAt: serverTimestamp(),
+      });
+
+      const targetPlayer = players.find((p) => p.uid === reg.uid);
+      const currentWallet = targetPlayer?.walletBalance ?? 0;
+      const currentEarned = targetPlayer?.totalEarned ?? 0;
+
+      batch.update(userRef, {
+        walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
+        totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
+        kills: increment(deltaKills),
+        wins: increment(deltaWins),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (deltaPrize > 0) {
+        const txId = generateSafeId('tx');
+        batch.set(doc(db, 'transactions', txId), {
+          id: txId,
+          uid: reg.uid,
+          playerCode: reg.playerCode,
+          accountName: reg.accountName,
+          type: 'win_payout',
+          amount: deltaPrize,
+          method: 'admin_payout',
+          tournamentId: selectedMatch.id,
+          status: 'approved',
+          adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const notifId = generateSafeId('notif');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: reg.uid,
+        title: `Match Result Posted: ${selectedMatch.title}`,
+        body: `Rank #${placement || '-'} · ${kills} Kills · Prize Credited: ৳${prizeWon}`,
+        category: 'finance',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+      setStatusFeedback(`Result & ৳${prizeWon} prize saved for ${reg.ffIgn} (${reg.playerCode}).`);
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `tournaments/${selectedMatch.id}/registrations/${reg.uid}`
+      );
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {statusFeedback && (
+        <div className="p-3 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-300">
+          {statusFeedback}
+        </div>
+      )}
+
+      <form
+        onSubmit={handleCreateMatch}
+        className="p-5 rounded-2xl glass-panel space-y-4"
+      >
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
+          <Plus className="w-4 h-4 text-emerald-400" />
+          <span>Schedule New Tournament</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">Match Title</span>
+            <input
+              type="text"
+              required
+              minLength={3}
+              maxLength={80}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Midnight Bermuda Clash"
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">Mode</span>
+            <select
+              value={mode}
+              onChange={(e) => {
+                const nextMode = e.target.value as TournamentMode;
+                setMode(nextMode);
+                setImageUrl(MODE_IMAGES[nextMode]);
+              }}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            >
+              <option value="br_solo">BR Solo</option>
+              <option value="br_duo">BR Duo</option>
+              <option value="lone_wolf">Lone Wolf</option>
+              <option value="cs">Clash Squad</option>
+            </select>
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">Map</span>
+            <input
+              type="text"
+              required
+              maxLength={40}
+              value={mapName}
+              onChange={(e) => setMapName(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">Schedule Label</span>
+            <input
+              type="text"
+              required
+              maxLength={40}
+              value={scheduledAt}
+              onChange={(e) => setScheduledAt(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">Entry Fee (৳)</span>
+            <input
+              type="number"
+              min={0}
+              required
+              value={entryFee}
+              onChange={(e) => setEntryFee(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">Total Prize Pool (৳)</span>
+            <input
+              type="number"
+              min={0}
+              required
+              value={prizePool}
+              onChange={(e) => setPrizePool(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">Per Kill (৳)</span>
+            <input
+              type="number"
+              min={0}
+              required
+              value={perKillPrize}
+              onChange={(e) => setPerKillPrize(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">Max Slots</span>
+            <input
+              type="number"
+              min={2}
+              max={100}
+              required
+              value={maxSlots}
+              onChange={(e) => setMaxSlots(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+        </div>
+
+        {/* 1st / 2nd / 3rd Prizes + Start Countdown */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <label className="block space-y-1">
+            <span className="text-amber-300 font-semibold">1st Prize</span>
+            <input
+              type="text"
+              maxLength={40}
+              value={prize1st}
+              onChange={(e) => setPrize1st(e.target.value)}
+              placeholder="৳800"
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-amber-400/30 text-white focus:outline-none focus:border-amber-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-cyan-300 font-semibold">2nd Prize</span>
+            <input
+              type="text"
+              maxLength={40}
+              value={prize2nd}
+              onChange={(e) => setPrize2nd(e.target.value)}
+              placeholder="৳450"
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-cyan-400/30 text-white focus:outline-none focus:border-cyan-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-300 font-semibold">3rd Prize</span>
+            <input
+              type="text"
+              maxLength={40}
+              value={prize3rd}
+              onChange={(e) => setPrize3rd(e.target.value)}
+              placeholder="৳250"
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-400/30 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <div className="sm:col-span-2 space-y-1">
+            <span className="text-emerald-100/80 flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 text-emerald-400" />
+              Countdown Start Time
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="datetime-local"
+                value={toDatetimeLocalValue(startsAtIso)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setStartsAtIso(v ? new Date(v).toISOString() : '');
+                }}
+                className="flex-1 min-w-[170px] px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white text-xs focus:outline-none focus:border-emerald-400"
+              />
+              {[
+                ['+30m', 30],
+                ['+1h', 60],
+                ['+2h', 120],
+                ['+6h', 360],
+              ].map(([lbl, mins]) => (
+                <button
+                  key={lbl as string}
+                  type="button"
+                  onClick={() => setStartsAtIso(addMinutesIso(mins as number))}
+                  className="px-2 py-2 rounded-lg glass-subpanel text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Cover Image Picker & Upload */}
+        <div className="p-3.5 rounded-xl glass-subpanel space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-white flex items-center gap-1.5">
+              <ImageIcon className="w-3.5 h-3.5 text-emerald-400" />
+              Match Cover Picture (Preset, URL, or Upload)
+            </span>
+            <label className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-semibold hover:bg-emerald-500/25 cursor-pointer inline-flex items-center gap-1.5">
+              <Upload className="w-3.5 h-3.5" />
+              <span>{uploadingCover === 'create' ? 'Uploading...' : 'Upload Picture'}</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                disabled={uploadingCover !== null}
+                onChange={(e) => {
+                  handleUploadCoverFile(e.target.files?.[0], 'create');
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {PRESET_MATCH_COVERS.map((preset) => (
+              <button
+                key={preset.url}
+                type="button"
+                onClick={() => setImageUrl(preset.url)}
+                className={`flex items-center gap-2 p-1.5 pr-3 rounded-lg border transition-colors cursor-pointer ${
+                  imageUrl === preset.url
+                    ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                    : 'bg-[#040807]/70 border-emerald-500/20 text-emerald-100/75 hover:text-white'
+                }`}
+              >
+                <img
+                  src={preset.url}
+                  alt={preset.label}
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-6 rounded object-cover"
+                />
+                <span className="text-[11px]">{preset.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-3">
+            <img
+              src={imageUrl || MODE_IMAGES[mode]}
+              alt="Cover preview"
+              referrerPolicy="no-referrer"
+              className="w-16 h-10 rounded-lg object-cover border border-emerald-500/30 shrink-0 bg-[#040807]"
+            />
+            <input
+              type="text"
+              maxLength={500}
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              placeholder="Custom cover image URL or /uploads/..."
+              className="flex-1 px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <input
+            type="text"
+            maxLength={1000}
+            value={rulesText}
+            onChange={(e) => setRulesText(e.target.value)}
+            placeholder="Match rules (displayed at bottom of match modal)..."
+            className="flex-1 px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+          />
+          <button
+            type="submit"
+            disabled={creating}
+            className="min-h-[44px] px-5 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            {creating ? 'Publishing...' : 'Create Tournament'}
+          </button>
+        </div>
+      </form>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-4 rounded-2xl glass-panel p-4 space-y-2 max-h-[600px] overflow-y-auto">
+          <div className="text-xs font-semibold text-emerald-200/70 px-2 pb-2 border-b border-emerald-500/20">
+            Select Match to Manage
+          </div>
+          {tournaments.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSelectedMatchId(t.id)}
+              className={`w-full text-left p-3 rounded-xl border text-xs transition-colors cursor-pointer ${
+                selectedMatch?.id === t.id
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-white'
+                  : 'glass-subpanel text-emerald-100/80 hover:border-emerald-400/40'
+              }`}
+            >
+              <div className="font-semibold truncate">{t.title}</div>
+              <div className="text-[11px] text-emerald-200/60 mt-1 flex items-center justify-between">
+                <span>
+                  {MODE_LABELS[t.mode]} · {t.status}
+                </span>
+                <span className="tabular-nums">
+                  {t.joinedCount}/{t.maxSlots}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        <div className="lg:col-span-8 rounded-2xl glass-panel p-5 space-y-6">
+          {selectedMatch ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-emerald-500/20">
+                <div>
+                  <div className="text-xs text-emerald-400 font-semibold">
+                    {MODE_LABELS[selectedMatch.mode]} · {selectedMatch.mapName}
+                  </div>
+                  <h3 className="text-base font-bold text-white">{selectedMatch.title}</h3>
+                </div>
+                <div className="flex items-center gap-1 p-1 glass-subpanel rounded-xl">
+                  {(['upcoming', 'live', 'completed', 'cancelled'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => handleUpdateMatchStatus(st)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold capitalize cursor-pointer ${
+                        selectedMatch.status === st
+                          ? 'bg-emerald-500 text-[#040807]'
+                          : 'text-emerald-100/70 hover:text-white'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Edit Existing / Default Match Cover, 1st/2nd/3rd Prizes, Countdown & Rules */}
+              <form
+                onSubmit={handleSaveMatchDetails}
+                className="p-4 rounded-xl glass-subpanel space-y-3 text-xs border border-emerald-500/25"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-white flex items-center gap-1.5">
+                    <Award className="w-4 h-4 text-amber-300" />
+                    Edit Match Cover Picture, 1st/2nd/3rd Prizes, Countdown & Rules
+                  </span>
+                  <label className="min-h-[32px] px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-semibold hover:bg-emerald-500/25 cursor-pointer inline-flex items-center gap-1.5">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingCover === 'edit' ? 'Uploading...' : 'Change Cover Pic'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      disabled={uploadingCover !== null}
+                      onChange={(e) => {
+                        handleUploadCoverFile(e.target.files?.[0], 'edit');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {PRESET_MATCH_COVERS.map((preset) => (
+                    <button
+                      key={preset.url}
+                      type="button"
+                      onClick={() => setEditImageUrl(preset.url)}
+                      className={`flex items-center gap-1.5 p-1 pr-2.5 rounded-lg border cursor-pointer ${
+                        editImageUrl === preset.url
+                          ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                          : 'bg-[#040807]/70 border-emerald-500/20 text-emerald-100/70 hover:text-white'
+                      }`}
+                    >
+                      <img
+                        src={preset.url}
+                        alt={preset.label}
+                        referrerPolicy="no-referrer"
+                        className="w-7 h-5 rounded object-cover"
+                      />
+                      <span className="text-[11px]">{preset.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <img
+                    src={editImageUrl || MODE_IMAGES[selectedMatch.mode]}
+                    alt="Selected match cover"
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-10 rounded-lg object-cover border border-emerald-500/30 shrink-0 bg-[#040807]"
+                  />
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={editImageUrl}
+                    onChange={(e) => setEditImageUrl(e.target.value)}
+                    placeholder="Cover image URL or /uploads/..."
+                    className="flex-1 px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="text-emerald-100/75">Title</span>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={80}
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-100/75">Map</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={40}
+                      value={editMapName}
+                      onChange={(e) => setEditMapName(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-100/75">Schedule Label</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={40}
+                      value={editScheduledAt}
+                      onChange={(e) => setEditScheduledAt(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="text-amber-300 font-semibold">1st Prize</span>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={editPrize1st}
+                      onChange={(e) => setEditPrize1st(e.target.value)}
+                      placeholder="৳800"
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-amber-400/30 text-white focus:outline-none focus:border-amber-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-cyan-300 font-semibold">2nd Prize</span>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={editPrize2nd}
+                      onChange={(e) => setEditPrize2nd(e.target.value)}
+                      placeholder="৳450"
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-cyan-400/30 text-white focus:outline-none focus:border-cyan-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-300 font-semibold">3rd Prize</span>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={editPrize3rd}
+                      onChange={(e) => setEditPrize3rd(e.target.value)}
+                      placeholder="৳250"
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-400/30 text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-100/75">Entry (৳)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editEntryFee}
+                      onChange={(e) => setEditEntryFee(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-100/75">Pool (৳)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editPrizePool}
+                      onChange={(e) => setEditPrizePool(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-100/75">Kill (৳)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editPerKillPrize}
+                      onChange={(e) => setEditPerKillPrize(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-emerald-100/75">Countdown Start:</span>
+                  <input
+                    type="datetime-local"
+                    value={toDatetimeLocalValue(editStartsAtIso)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setEditStartsAtIso(v ? new Date(v).toISOString() : '');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                  />
+                  {[
+                    ['+30m', 30],
+                    ['+1h', 60],
+                    ['+2h', 120],
+                    ['+6h', 360],
+                  ].map(([lbl, mins]) => (
+                    <button
+                      key={lbl as string}
+                      type="button"
+                      onClick={() => setEditStartsAtIso(addMinutesIso(mins as number))}
+                      className="px-2 py-1.5 rounded-lg bg-[#040807]/70 border border-emerald-500/25 text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                  <input
+                    type="text"
+                    maxLength={1000}
+                    value={editRulesText}
+                    onChange={(e) => setEditRulesText(e.target.value)}
+                    placeholder="Match rules (shown at bottom)..."
+                    className="flex-1 px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingMatchDetails}
+                    className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingMatchDetails ? 'Saving...' : 'Save Match Changes'}</span>
+                  </button>
+                </div>
+              </form>
+
+              <form
+                onSubmit={handlePublishRoomCredentials}
+                className="p-4 rounded-xl glass-subpanel space-y-3"
+              >
+                <div className="text-xs font-semibold text-white">
+                  Publish Room ID & Password (Starts Match & Alerts Joined Players)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={roomIdInput}
+                    onChange={(e) => setRoomIdInput(e.target.value)}
+                    placeholder="Custom Room ID"
+                    className="px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                  />
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={roomPassInput}
+                    onChange={(e) => setRoomPassInput(e.target.value)}
+                    placeholder="Room Password"
+                    className="px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer"
+                  >
+                    Launch & Send Room
+                  </button>
+                </div>
+              </form>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-bold text-white">
+                    Joined Participants & Win Payouts
+                  </h4>
+                  <span className="text-xs text-emerald-200/65 tabular-nums">
+                    {registrations.length} Joined
+                  </span>
+                </div>
+
+                {registrations.length === 0 ? (
+                  <div className="p-6 rounded-xl glass-subpanel text-center text-xs text-emerald-200/65">
+                    No players have joined this match yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-emerald-500/20">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20">
+                        <tr>
+                          <th className="py-2.5 px-3 font-medium">Player ID / Account</th>
+                          <th className="py-2.5 px-3 font-medium">FF IGN / UID</th>
+                          <th className="py-2.5 px-3 font-medium w-20">Rank</th>
+                          <th className="py-2.5 px-3 font-medium w-20">Kills</th>
+                          <th className="py-2.5 px-3 font-medium w-24">Prize (৳)</th>
+                          <th className="py-2.5 px-3 font-medium text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-emerald-500/15">
+                        {registrations.map((reg) => {
+                          const edit = payoutEdits[reg.uid] || {
+                            placement: String(reg.placement),
+                            kills: String(reg.kills),
+                            prizeWon: String(reg.prizeWon),
+                          };
+                          return (
+                            <tr key={reg.uid} className="hover:bg-emerald-500/10">
+                              <td className="py-2.5 px-3">
+                                <div className="text-emerald-400 font-semibold tabular-nums">
+                                  {reg.playerCode}
+                                </div>
+                                <div className="text-white">{reg.accountName}</div>
+                                <div className="text-[10px] text-emerald-200/50">
+                                  Slot #{reg.slotNumber}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className="text-white font-medium">{reg.ffIgn}</div>
+                                <div className="text-[11px] text-emerald-200/60 tabular-nums">
+                                  UID: {reg.ffUid}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={edit.placement}
+                                  onChange={(e) =>
+                                    setPayoutEdits((prev) => ({
+                                      ...prev,
+                                      [reg.uid]: { ...edit, placement: e.target.value },
+                                    }))
+                                  }
+                                  className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={edit.kills}
+                                  onChange={(e) =>
+                                    setPayoutEdits((prev) => ({
+                                      ...prev,
+                                      [reg.uid]: { ...edit, kills: e.target.value },
+                                    }))
+                                  }
+                                  className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={1000000}
+                                  value={edit.prizeWon}
+                                  onChange={(e) =>
+                                    setPayoutEdits((prev) => ({
+                                      ...prev,
+                                      [reg.uid]: { ...edit, prizeWon: e.target.value },
+                                    }))
+                                  }
+                                  className="w-20 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-emerald-400 font-semibold tabular-nums"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                <button
+                                  type="button"
+                                  disabled={savingId === reg.uid}
+                                  onClick={() => handleCreditPrize(reg)}
+                                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                                >
+                                  {savingId === reg.uid
+                                    ? 'Saving...'
+                                    : reg.payoutCredited
+                                      ? 'Update'
+                                      : 'Credit Prize'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="text-xs text-emerald-200/65">
+              Create a tournament above to begin managing lobbies.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AdminFinanceSection({
+  transactions,
+  players,
+}: {
+  transactions: TransactionRecord[];
+  players: UserProfile[];
+}) {
+  const [filter, setFilter] = useState<'pending' | 'all'>('pending');
+  const [processingId, setProcessingId] = useState<string | null>(null);
+
+  const visibleTx = useMemo(() => {
+    const relevant = transactions.filter(
+      (t) => t.type === 'deposit' || t.type === 'withdrawal'
+    );
+    return filter === 'pending'
+      ? relevant.filter((t) => t.status === 'pending')
+      : relevant;
+  }, [transactions, filter]);
+
+  const handleDecision = async (
+    tx: TransactionRecord,
+    decision: 'approved' | 'rejected'
+  ) => {
+    setProcessingId(tx.id);
+    try {
+      const batch = writeBatch(db);
+      const txRef = doc(db, 'transactions', tx.id);
+      const userRef = doc(db, 'users', tx.uid);
+      const userDoc = players.find((p) => p.uid === tx.uid);
+
+      batch.update(txRef, {
+        status: decision,
+        adminNote:
+          decision === 'approved'
+            ? `Approved by Admin (${tx.type})`
+            : `Rejected by Admin (${tx.type})`,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (tx.type === 'deposit' && decision === 'approved' && userDoc) {
+        batch.update(userRef, {
+          walletBalance: Number((userDoc.walletBalance + tx.amount).toFixed(2)),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (tx.type === 'withdrawal' && decision === 'rejected' && userDoc) {
+        batch.update(userRef, {
+          walletBalance: Number((userDoc.walletBalance + tx.amount).toFixed(2)),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const notifId = generateSafeId('notif');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: tx.uid,
+        title: `${tx.type === 'deposit' ? 'Deposit' : 'Withdrawal'} ${
+          decision === 'approved' ? 'Approved' : 'Rejected'
+        }`,
+        body:
+          decision === 'approved'
+            ? `Your ৳${tx.amount} ${tx.type} via ${tx.method.toUpperCase()} has been processed.`
+            : `Your ৳${tx.amount} ${tx.type} was rejected.${
+                tx.type === 'withdrawal' ? ' Funds refunded to wallet.' : ''
+              }`,
+        category: 'finance',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `transactions/${tx.id}`);
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl glass-panel overflow-hidden">
+      <div className="px-6 py-4 border-b border-emerald-500/20 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-bold text-white">
+          Deposit & Withdrawal Verification Queue
+        </h2>
+        <div className="flex items-center gap-1 p-1 glass-subpanel rounded-xl">
+          <button
+            type="button"
+            onClick={() => setFilter('pending')}
+            className={`px-3 py-1.5 text-xs rounded-lg font-medium cursor-pointer ${
+              filter === 'pending'
+                ? 'bg-emerald-500 text-[#040807] font-semibold'
+                : 'text-emerald-100/70 hover:text-white'
+            }`}
+          >
+            Pending Only
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className={`px-3 py-1.5 text-xs rounded-lg font-medium cursor-pointer ${
+              filter === 'all'
+                ? 'bg-emerald-500 text-[#040807] font-semibold'
+                : 'text-emerald-100/70 hover:text-white'
+            }`}
+          >
+            All Requests
+          </button>
+        </div>
+      </div>
+
+      {visibleTx.length === 0 ? (
+        <div className="p-8 text-center text-xs text-emerald-200/65">
+          No {filter === 'pending' ? 'pending' : ''} deposit or withdrawal requests.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20">
+              <tr>
+                <th className="py-2.5 px-4 font-medium">Player ID</th>
+                <th className="py-2.5 px-4 font-medium">Type & Method</th>
+                <th className="py-2.5 px-4 font-medium">Account / TrxID</th>
+                <th className="py-2.5 px-4 font-medium text-right">Amount</th>
+                <th className="py-2.5 px-4 font-medium">Status</th>
+                <th className="py-2.5 px-4 font-medium text-right">Controls</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-emerald-500/15">
+              {visibleTx.map((tx) => (
+                <tr key={tx.id} className="hover:bg-emerald-500/10">
+                  <td className="py-3 px-4">
+                    <div className="text-emerald-400 font-semibold tabular-nums">
+                      {tx.playerCode}
+                    </div>
+                    <div className="text-white">{tx.accountName}</div>
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="text-white font-medium capitalize">{tx.type}</div>
+                    <div className="text-[11px] text-emerald-200/60 uppercase">{tx.method}</div>
+                  </td>
+                  <td className="py-3 px-4 text-emerald-100/80">
+                    <div>{tx.accountNumber || '—'}</div>
+                    <div className="text-[11px] text-emerald-200/50">{tx.trxReference || '—'}</div>
+                  </td>
+                  <td className="py-3 px-4 text-right font-bold text-white tabular-nums">
+                    ৳{tx.amount.toLocaleString()}
+                  </td>
+                  <td className="py-3 px-4">
+                    <span
+                      className={
+                        tx.status === 'approved'
+                          ? 'text-emerald-400 font-semibold'
+                          : tx.status === 'rejected'
+                            ? 'text-red-400 font-semibold'
+                            : 'text-amber-300 font-semibold'
+                      }
+                    >
+                      {tx.status.charAt(0).toUpperCase() + tx.status.slice(1)}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-right">
+                    {tx.status === 'pending' ? (
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={processingId === tx.id}
+                          onClick={() => handleDecision(tx, 'approved')}
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Approve</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={processingId === tx.id}
+                          onClick={() => handleDecision(tx, 'rejected')}
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-500 cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Reject</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-emerald-200/50">Processed</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminAlertsSection({ players }: { players: UserProfile[] }) {
+  const [target, setTarget] = useState('all');
+  const [category, setCategory] = useState<NotificationCategory>('system');
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sentOk, setSentOk] = useState(false);
+
+  const handleBroadcast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !body.trim()) return;
+    setSending(true);
+    setSentOk(false);
+    const id = generateSafeId('notif');
+    try {
+      await setDoc(doc(db, 'notifications', id), {
+        id,
+        targetUid: target,
+        title: title.trim(),
+        body: body.trim(),
+        category,
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      setTitle('');
+      setBody('');
+      setSentOk(true);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `notifications/${id}`);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleBroadcast}
+      className="max-w-2xl p-6 rounded-2xl glass-panel space-y-4"
+    >
+      <div className="flex items-center gap-2 text-sm font-bold text-white">
+        <BellPlus className="w-4 h-4 text-emerald-400" />
+        <span>Dispatch Real-Time Notification</span>
+      </div>
+
+      {sentOk && (
+        <div className="p-3 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-300">
+          Alert dispatched in real time.
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <label className="block space-y-1">
+          <span className="text-emerald-100/80">Target Audience</span>
+          <select
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+          >
+            <option value="all">All Operators (Broadcast)</option>
+            {players.map((p) => (
+              <option key={p.uid} value={p.uid}>
+                {p.playerCode} — {p.displayName}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="block space-y-1">
+          <span className="text-emerald-100/80">Category</span>
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value as NotificationCategory)}
+            className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+          >
+            <option value="system">System Announcement</option>
+            <option value="match">Tournament Schedule</option>
+            <option value="finance">Wallet / Payout</option>
+            <option value="security">Security Notice</option>
+          </select>
+        </label>
+      </div>
+
+      <label className="block space-y-1 text-xs">
+        <span className="text-emerald-100/80">Alert Headline</span>
+        <input
+          type="text"
+          required
+          maxLength={80}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="e.g. Weekend Mega Clash Registration Open"
+          className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+        />
+      </label>
+
+      <label className="block space-y-1 text-xs">
+        <span className="text-emerald-100/80">Message</span>
+        <textarea
+          required
+          rows={3}
+          maxLength={300}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder="Write concise tournament or payout alert..."
+          className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+        />
+      </label>
+
+      <button
+        type="submit"
+        disabled={sending}
+        className="min-h-[44px] px-5 py-2.5 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50"
+      >
+        {sending ? 'Dispatching...' : 'Send Notification'}
+      </button>
+    </form>
+  );
+}
+
+function AdminGatewaySection({
+  paymentMethods,
+}: {
+  paymentMethods: PaymentMethodConfig[];
+}) {
+  const [drafts, setDrafts] = useState<
+    Record<
+      GatewayMethodId,
+      {
+        enabled: boolean;
+        receivingNumber: string;
+        accountType: string;
+        instructions: string;
+      }
+    >
+  >(() => {
+    const initial = {} as Record<
+      GatewayMethodId,
+      { enabled: boolean; receivingNumber: string; accountType: string; instructions: string }
+    >;
+    for (const meta of GATEWAY_METHODS_META) {
+      const existing = paymentMethods.find((m) => m.id === meta.id);
+      initial[meta.id] = {
+        enabled: existing?.enabled ?? false,
+        receivingNumber: existing?.receivingNumber ?? '',
+        accountType: existing?.accountType ?? meta.defaultType,
+        instructions: existing?.instructions ?? '',
+      };
+    }
+    return initial;
+  });
+
+  useEffect(() => {
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (const meta of GATEWAY_METHODS_META) {
+        const existing = paymentMethods.find((m) => m.id === meta.id);
+        if (existing) {
+          next[meta.id] = {
+            enabled: existing.enabled,
+            receivingNumber: existing.receivingNumber,
+            accountType: existing.accountType,
+            instructions: existing.instructions || '',
+          };
+        }
+      }
+      return next;
+    });
+  }, [paymentMethods]);
+
+  const [savingMethod, setSavingMethod] = useState<GatewayMethodId | null>(null);
+  const [gatewayMsg, setGatewayMsg] = useState<string | null>(null);
+
+  // Auto-Verify Receipt Pool
+  const [receipts, setReceipts] = useState<GatewayReceipt[]>([]);
+  const [smsText, setSmsText] = useState('');
+  const [rMethod, setRMethod] = useState<GatewayMethodId>('bkash');
+  const [rAmount, setRAmount] = useState('200');
+  const [rTrxId, setRTrxId] = useState('');
+  const [rSender, setRSender] = useState('');
+  const [savingReceipt, setSavingReceipt] = useState(false);
+
+  useEffect(() => {
+    const q = query(collection(db, 'gatewayReceipts'), orderBy('createdAt', 'desc'));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setReceipts(snap.docs.map((d) => d.data() as GatewayReceipt));
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'gatewayReceipts');
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  const handleSaveChannel = async (id: GatewayMethodId) => {
+    const meta = GATEWAY_METHODS_META.find((m) => m.id === id)!;
+    const d = drafts[id];
+    if (d.enabled && d.receivingNumber.trim().length < 3) {
+      setGatewayMsg(`Enter a valid receiving number/ID before enabling ${meta.label}.`);
+      return;
+    }
+
+    setSavingMethod(id);
+    setGatewayMsg(null);
+    try {
+      await setDoc(doc(db, 'paymentMethods', id), {
+        id,
+        label: meta.label,
+        enabled: d.enabled,
+        receivingNumber: d.receivingNumber.trim().slice(0, 60),
+        accountType: (d.accountType.trim() || meta.defaultType).slice(0, 30),
+        instructions: d.instructions.trim().slice(0, 200),
+        updatedAt: serverTimestamp(),
+      });
+      setGatewayMsg(
+        `${meta.shortTag} saved: ${
+          d.enabled ? `OPEN (${d.receivingNumber.trim()})` : 'COMING SOON (Disabled)'
+        }.`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `paymentMethods/${id}`);
+    } finally {
+      setSavingMethod(null);
+    }
+  };
+
+  const handleParseSms = () => {
+    const raw = smsText.trim();
+    if (!raw) return;
+
+    const lower = raw.toLowerCase();
+    if (lower.includes('nagad')) setRMethod('nagad');
+    else if (lower.includes('rocket')) setRMethod('rocket');
+    else if (lower.includes('binance') || lower.includes('usdt')) setRMethod('binance');
+    else if (lower.includes('upi')) setRMethod('upi');
+    else setRMethod('bkash');
+
+    const amtMatch = raw.match(/(?:tk|bdt|৳|inr|rs\.?|usdt)\s*([\d,]+(?:\.\d{1,2})?)/i);
+    if (amtMatch) {
+      const cleaned = amtMatch[1].replace(/,/g, '');
+      setRAmount(String(Math.round(Number(cleaned))));
+    }
+
+    const trxMatch = raw.match(/(?:trxid|txn\s*id|txnid|trxnid|ref)[:\s#-]*([A-Z0-9_-]{4,40})/i);
+    if (trxMatch) {
+      setRTrxId(trxMatch[1].toUpperCase());
+    }
+
+    const senderMatch = raw.match(/from\s+(\+?[\d]{6,15})/i);
+    if (senderMatch) {
+      setRSender(senderMatch[1]);
+    }
+  };
+
+  const handleAddReceipt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trxKey = rTrxId
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '');
+    const amount = Math.round(Number(rAmount));
+
+    if (trxKey.length < 4 || trxKey.length > 40) {
+      setGatewayMsg('TrxID must be 4–40 characters (letters/numbers).');
+      return;
+    }
+    if (!Number.isFinite(amount) || amount < 10 || amount > 100000) {
+      setGatewayMsg('Receipt amount must be between ৳10 and ৳100,000.');
+      return;
+    }
+
+    setSavingReceipt(true);
+    setGatewayMsg(null);
+    try {
+      await setDoc(doc(db, 'gatewayReceipts', trxKey), {
+        trxKey,
+        method: rMethod,
+        amount,
+        senderNumber: rSender.trim().slice(0, 40),
+        claimed: false,
+        createdAt: serverTimestamp(),
+      });
+      setRTrxId('');
+      setRSender('');
+      setSmsText('');
+      setGatewayMsg(
+        `Synced TrxID "${trxKey}" (৳${amount} · ${rMethod.toUpperCase()}) for instant auto-verification!`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `gatewayReceipts/${trxKey}`);
+    } finally {
+      setSavingReceipt(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {gatewayMsg && (
+        <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-400/45 text-xs text-emerald-200">
+          {gatewayMsg}
+        </div>
+      )}
+
+      {/* 1. Payment Methods Configuration */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <CreditCard className="w-4 h-4 text-emerald-400" />
+              <span>Payment Channels & Receiving Numbers</span>
+            </div>
+            <p className="text-xs text-emerald-200/65 mt-0.5">
+              Only enabled methods open for Auto Payment. Disabled methods show a Coming Soon popup to players.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {GATEWAY_METHODS_META.map((meta) => {
+            const draft = drafts[meta.id];
+            return (
+              <div
+                key={meta.id}
+                className={`p-4 rounded-xl border space-y-3 text-xs ${
+                  draft.enabled
+                    ? 'glass-subpanel border-emerald-400/45'
+                    : 'bg-[#040807]/60 border-emerald-500/15'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-white">{meta.label}</div>
+                    <div className="text-[11px] text-emerald-200/60">
+                      Status: {draft.enabled ? 'Open for Players' : 'Coming Soon Popup'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDrafts((prev) => ({
+                        ...prev,
+                        [meta.id]: { ...prev[meta.id], enabled: !prev[meta.id].enabled },
+                      }))
+                    }
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-lg font-semibold cursor-pointer transition-colors ${
+                      draft.enabled
+                        ? 'bg-emerald-500 text-[#040807]'
+                        : 'bg-[#040807] border border-emerald-500/30 text-emerald-200'
+                    }`}
+                  >
+                    {draft.enabled ? 'Enabled' : 'Disabled'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <label className="sm:col-span-2 block space-y-1">
+                    <span className="text-emerald-100/80">Receiving Number / ID</span>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={draft.receivingNumber}
+                      onChange={(e) =>
+                        setDrafts((prev) => ({
+                          ...prev,
+                          [meta.id]: { ...prev[meta.id], receivingNumber: e.target.value },
+                        }))
+                      }
+                      placeholder={meta.placeholder}
+                      className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-100/80">Account Type</span>
+                    <input
+                      type="text"
+                      maxLength={30}
+                      value={draft.accountType}
+                      onChange={(e) =>
+                        setDrafts((prev) => ({
+                          ...prev,
+                          [meta.id]: { ...prev[meta.id], accountType: e.target.value },
+                        }))
+                      }
+                      placeholder={meta.defaultType}
+                      className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={draft.instructions}
+                    onChange={(e) =>
+                      setDrafts((prev) => ({
+                        ...prev,
+                        [meta.id]: { ...prev[meta.id], instructions: e.target.value },
+                      }))
+                    }
+                    placeholder="Optional note (e.g. Use Send Money only)"
+                    className="flex-1 px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingMethod === meta.id}
+                    onClick={() => handleSaveChannel(meta.id)}
+                    className="min-h-[38px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingMethod === meta.id ? 'Saving...' : 'Save'}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 2. Sync Received Payments (Auto-Verify TrxID Pool) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form
+          onSubmit={handleAddReceipt}
+          className="lg:col-span-5 p-5 rounded-2xl glass-panel space-y-4 text-xs"
+        >
+          <div className="flex items-center gap-2 text-sm font-bold text-white">
+            <Zap className="w-4 h-4 text-cyan-300" />
+            <span>Sync Incoming Payment (Auto-Verify Feed)</span>
+          </div>
+          <p className="text-emerald-200/65 leading-relaxed">
+            Paste a payment SMS or enter the received TrxID and amount. When the player submits this TrxID, their wallet is credited automatically in seconds.
+          </p>
+
+          <div className="space-y-1.5">
+            <span className="text-emerald-100/80">Paste bKash / Nagad / Rocket SMS (Optional)</span>
+            <textarea
+              rows={2}
+              value={smsText}
+              onChange={(e) => setSmsText(e.target.value)}
+              placeholder="You have received Tk 500.00 from 017XXXXXXXX. TrxID BKS94M2X8Q..."
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+            <button
+              type="button"
+              onClick={handleParseSms}
+              className="px-3 py-1.5 rounded-lg glass-subpanel text-cyan-300 font-semibold hover:text-white cursor-pointer"
+            >
+              Auto-Extract TrxID & Amount
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="block space-y-1">
+              <span className="text-emerald-100/80">Method</span>
+              <select
+                value={rMethod}
+                onChange={(e) => setRMethod(e.target.value as GatewayMethodId)}
+                className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              >
+                {GATEWAY_METHODS_META.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.shortTag}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="text-emerald-100/80">Amount (৳)</span>
+              <input
+                type="number"
+                min={10}
+                max={100000}
+                required
+                value={rAmount}
+                onChange={(e) => setRAmount(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="block space-y-1">
+              <span className="text-emerald-100/80">Received TrxID *</span>
+              <input
+                type="text"
+                required
+                minLength={4}
+                maxLength={40}
+                value={rTrxId}
+                onChange={(e) => setRTrxId(e.target.value)}
+                placeholder="BKS94M2X8Q"
+                className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white uppercase focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-emerald-100/80">Sender (Optional)</span>
+              <input
+                type="text"
+                maxLength={40}
+                value={rSender}
+                onChange={(e) => setRSender(e.target.value)}
+                placeholder="017XXXXXXXX"
+                className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingReceipt}
+            className="w-full min-h-[42px] py-2 px-4 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-bold hover:brightness-110 cursor-pointer disabled:opacity-50"
+          >
+            {savingReceipt ? 'Syncing Receipt...' : 'Add to Auto-Verify Pool'}
+          </button>
+        </form>
+
+        <div className="lg:col-span-7 rounded-2xl glass-panel overflow-hidden">
+          <div className="px-5 py-4 border-b border-emerald-500/20 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-white">Synced Incoming Receipts</h3>
+            <span className="text-xs text-emerald-200/65 tabular-nums">
+              {receipts.length} Total
+            </span>
+          </div>
+
+          {receipts.length === 0 ? (
+            <div className="p-8 text-center text-xs text-emerald-200/65">
+              No incoming TrxIDs synced yet. Any player deposit without a matching synced TrxID goes straight to the Pending Finance queue.
+            </div>
+          ) : (
+            <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20 sticky top-0">
+                  <tr>
+                    <th className="py-2.5 px-3 font-medium">TrxID</th>
+                    <th className="py-2.5 px-3 font-medium">Channel</th>
+                    <th className="py-2.5 px-3 font-medium text-right">Amount</th>
+                    <th className="py-2.5 px-3 font-medium">State</th>
+                    <th className="py-2.5 px-3 font-medium text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-emerald-500/15">
+                  {receipts.map((rec) => (
+                    <tr key={rec.trxKey} className="hover:bg-emerald-500/10">
+                      <td className="py-2.5 px-3 font-semibold text-white">{rec.trxKey}</td>
+                      <td className="py-2.5 px-3 uppercase text-emerald-200/80">{rec.method}</td>
+                      <td className="py-2.5 px-3 text-right font-bold text-emerald-400 tabular-nums">
+                        ৳{rec.amount.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {rec.claimed ? (
+                          <span className="text-cyan-300 font-semibold">Auto-Credited</span>
+                        ) : (
+                          <span className="text-emerald-400">Ready</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {!rec.claimed && (
+                          <button
+                            type="button"
+                            onClick={() => deleteDoc(doc(db, 'gatewayReceipts', rec.trxKey))}
+                            className="p-1.5 rounded text-red-400 hover:bg-red-500/15 cursor-pointer"
+                            aria-label="Remove receipt"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function AdminSettingsSection({
+  appConfig,
+  onPreviewWelcomePopup,
+}: {
+  appConfig: AppConfig;
+  onPreviewWelcomePopup: () => void;
+}) {
+  const [supportTelegram, setSupportTelegram] = useState(appConfig.supportTelegram);
+  const [popupEnabled, setPopupEnabled] = useState(appConfig.popupEnabled);
+  const [welcomeTitle, setWelcomeTitle] = useState(appConfig.welcomeTitle);
+  const [welcomeBody, setWelcomeBody] = useState(appConfig.welcomeBody);
+  const [officialChannelLabel, setOfficialChannelLabel] = useState(
+    appConfig.officialChannelLabel || DEFAULT_APP_CONFIG.officialChannelLabel
+  );
+  const [officialChannelUrl, setOfficialChannelUrl] = useState(appConfig.officialChannelUrl);
+  const [supportGroupLabel, setSupportGroupLabel] = useState(
+    appConfig.supportGroupLabel || DEFAULT_APP_CONFIG.supportGroupLabel
+  );
+  const [supportGroupUrl, setSupportGroupUrl] = useState(appConfig.supportGroupUrl);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSupportTelegram(appConfig.supportTelegram || '');
+    setPopupEnabled(appConfig.popupEnabled ?? true);
+    setWelcomeTitle(appConfig.welcomeTitle || DEFAULT_APP_CONFIG.welcomeTitle);
+    setWelcomeBody(appConfig.welcomeBody || DEFAULT_APP_CONFIG.welcomeBody);
+    setOfficialChannelLabel(
+      appConfig.officialChannelLabel || DEFAULT_APP_CONFIG.officialChannelLabel
+    );
+    setOfficialChannelUrl(appConfig.officialChannelUrl || '');
+    setSupportGroupLabel(
+      appConfig.supportGroupLabel || DEFAULT_APP_CONFIG.supportGroupLabel
+    );
+    setSupportGroupUrl(appConfig.supportGroupUrl || '');
+  }, [appConfig]);
+
+  const resolvedSupportLink = normalizeExternalTelegramUrl(supportTelegram);
+  const resolvedChannelLink = normalizeExternalTelegramUrl(officialChannelUrl);
+  const resolvedGroupLink = normalizeExternalTelegramUrl(supportGroupUrl);
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const cleanTitle = welcomeTitle.trim().slice(0, 100) || DEFAULT_APP_CONFIG.welcomeTitle;
+      const cleanBody = welcomeBody.trim().slice(0, 1000) || DEFAULT_APP_CONFIG.welcomeBody;
+      const cleanChannelLabel =
+        officialChannelLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.officialChannelLabel;
+      const cleanGroupLabel =
+        supportGroupLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.supportGroupLabel;
+
+      await setDoc(doc(db, 'appSettings', 'public'), {
+        supportTelegram: supportTelegram.trim().slice(0, 64),
+        popupEnabled: Boolean(popupEnabled),
+        welcomeTitle: cleanTitle,
+        welcomeBody: cleanBody,
+        officialChannelLabel: cleanChannelLabel,
+        officialChannelUrl: officialChannelUrl.trim().slice(0, 200),
+        supportGroupLabel: cleanGroupLabel,
+        supportGroupUrl: supportGroupUrl.trim().slice(0, 200),
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback('Support Telegram & Welcome Popup settings saved live for all players.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSaveSettings} className="space-y-6">
+      {feedback && (
+        <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-400/40 text-xs text-emerald-200 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{feedback}</span>
+        </div>
+      )}
+
+      {/* 1. Floating Support Button Config */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Headphones className="w-4 h-4 text-emerald-400" />
+              <span>Floating Telegram Support Button</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              Enter your Telegram username (e.g. @sksaiful_support). The floating support button at the bottom of the app will open this chat directly.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Support Admin Telegram Username</span>
+            <input
+              type="text"
+              maxLength={64}
+              value={supportTelegram}
+              onChange={(e) => setSupportTelegram(e.target.value)}
+              placeholder="@ffops_support or https://t.me/ffops_support"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <div className="p-3 rounded-xl glass-subpanel space-y-1">
+            <div className="text-[11px] text-emerald-200/60">Active Floating Button Destination</div>
+            <div className="text-xs font-semibold text-emerald-300 break-all">
+              {resolvedSupportLink || 'Not configured yet (shows setup prompt until entered)'}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Post-Login Welcome Popup Config */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Sparkles className="w-4 h-4 text-cyan-300" />
+              <span>Post-Login Welcome Popup & Community Links</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              Players see this popup right after signing in. Customize the app introduction and the two bottom links from here.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onPreviewWelcomePopup}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg glass-subpanel text-cyan-300 hover:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Preview Popup</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPopupEnabled((v) => !v)}
+              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg font-semibold cursor-pointer transition-colors ${
+                popupEnabled
+                  ? 'bg-emerald-500 text-[#040807]'
+                  : 'bg-[#040807] border border-emerald-500/30 text-emerald-200'
+              }`}
+            >
+              {popupEnabled ? 'Popup On' : 'Popup Off'}
+            </button>
+          </div>
+        </div>
+
+        <label className="block space-y-1.5">
+          <span className="text-emerald-100/80 font-medium">Popup Headline *</span>
+          <input
+            type="text"
+            required
+            maxLength={100}
+            value={welcomeTitle}
+            onChange={(e) => setWelcomeTitle(e.target.value)}
+            placeholder="Welcome to FF-OPS Arena"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+          />
+        </label>
+
+        <label className="block space-y-1.5">
+          <span className="text-emerald-100/80 font-medium">About App / Notice Message *</span>
+          <textarea
+            rows={4}
+            required
+            maxLength={1000}
+            value={welcomeBody}
+            onChange={(e) => setWelcomeBody(e.target.value)}
+            placeholder="Write about rules, daily matches, fast payouts, or announcements..."
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
+          />
+        </label>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-4 rounded-xl glass-subpanel space-y-3">
+            <div className="flex items-center gap-2 font-semibold text-emerald-300">
+              <Send className="w-3.5 h-3.5" />
+              <span>Button 1: Official Channel</span>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-emerald-100/75">Button Label</span>
+              <input
+                type="text"
+                required
+                maxLength={40}
+                value={officialChannelLabel}
+                onChange={(e) => setOfficialChannelLabel(e.target.value)}
+                placeholder="Join Official Channel"
+                className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-emerald-100/75">Channel Username or URL</span>
+              <input
+                type="text"
+                maxLength={200}
+                value={officialChannelUrl}
+                onChange={(e) => setOfficialChannelUrl(e.target.value)}
+                placeholder="@ffops_channel or https://t.me/ffops_channel"
+                className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+            <div className="text-[11px] text-emerald-200/60 break-all">
+              Link: {resolvedChannelLink || 'Not set yet'}
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl glass-subpanel space-y-3">
+            <div className="flex items-center gap-2 font-semibold text-cyan-300">
+              <Users className="w-3.5 h-3.5" />
+              <span>Button 2: Support Group</span>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-emerald-100/75">Button Label</span>
+              <input
+                type="text"
+                required
+                maxLength={40}
+                value={supportGroupLabel}
+                onChange={(e) => setSupportGroupLabel(e.target.value)}
+                placeholder="Support Group"
+                className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-emerald-100/75">Support Group Username or URL</span>
+              <input
+                type="text"
+                maxLength={200}
+                value={supportGroupUrl}
+                onChange={(e) => setSupportGroupUrl(e.target.value)}
+                placeholder="@ffops_support_group or https://t.me/..."
+                className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+            <div className="text-[11px] text-emerald-200/60 break-all">
+              Link: {resolvedGroupLink || 'Not set yet'}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(16,185,129,0.28)]"
+        >
+          <Save className="w-4 h-4" />
+          <span>{saving ? 'Saving Settings...' : 'Save App & Support Settings'}</span>
+        </button>
+      </section>
+    </form>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "FF-OPS // Free Fire Tournament Arena",
+  "description": "Competitive Free Fire esports tournament platform featuring BR Solo, BR Duo, Lone Wolf, and Clash Squad modes, live leaderboards, wallet gateway, real-time player chat, and a secure admin command center.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

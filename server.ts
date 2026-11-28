@@ -1,0 +1,377 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import express from 'express';
+
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.json({ limit: '2mb' }));
+
+const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
+if (!fs.existsSync(UPLOADS_DIR)) {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+app.use('/uploads', express.static(UPLOADS_DIR));
+
+// Ephemeral in-memory HMAC signing secret fallback if ADMIN_SESSION_SECRET is not provided
+const SIGNING_SECRET =
+  process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.length >= 16
+    ? process.env.ADMIN_SESSION_SECRET
+    : crypto.randomBytes(32).toString('hex');
+
+// First-run claimed admin hash (used only when process.env.ADMIN_SECRET_PASSWORD is empty)
+let claimedAdminHash: { salt: string; hash: string } | null = null;
+
+// Simple in-memory rate limit for admin unlock attempts
+const attemptTracker = new Map<string, { count: number; resetAt: number }>();
+
+// In-memory auto-payment gateway sessions (short-lived 10 minutes)
+interface AutoGatewaySession {
+  sessionId: string;
+  gatewayOrderId: string;
+  method: 'bkash' | 'nagad' | 'rocket' | 'card';
+  amount: number;
+  accountNumber: string;
+  otp: string;
+  expiresAt: number;
+  consumed: boolean;
+}
+const autoGatewaySessions = new Map<string, AutoGatewaySession>();
+
+function isRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const entry = attemptTracker.get(ip);
+  if (!entry || now > entry.resetAt) {
+    attemptTracker.set(ip, { count: 1, resetAt: now + 60_000 });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > 12;
+}
+
+function hashPasswordScrypt(password: string, salt: string): string {
+  return crypto.scryptSync(password, salt, 64).toString('hex');
+}
+
+function constantTimeCompare(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function createAdminToken(operatorUid: string): { token: string; expiresAt: number } {
+  const expiresAt = Date.now() + 1000 * 60 * 60 * 4; // 4 hours
+  const payloadObj = { uid: operatorUid, exp: expiresAt, nonce: crypto.randomBytes(8).toString('hex') };
+  const payloadB64 = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SIGNING_SECRET).update(payloadB64).digest('base64url');
+  return { token: `${payloadB64}.${sig}`, expiresAt };
+}
+
+function verifyAdminToken(token: string): { valid: boolean; uid?: string; expiresAt?: number } {
+  const parts = token.split('.');
+  if (parts.length !== 2) return { valid: false };
+  const [payloadB64, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SIGNING_SECRET).update(payloadB64).digest('base64url');
+  if (!constantTimeCompare(sig, expectedSig)) return { valid: false };
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+      return { valid: false };
+    }
+    return { valid: true, uid: String(parsed.uid || ''), expiresAt: parsed.exp };
+  } catch {
+    return { valid: false };
+  }
+}
+
+function hasEnvAdminPassword(): boolean {
+  return typeof process.env.ADMIN_SECRET_PASSWORD === 'string' && process.env.ADMIN_SECRET_PASSWORD.trim().length > 0;
+}
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/status', (_req, res) => {
+  const envConfigured = hasEnvAdminPassword();
+  const configured = envConfigured || claimedAdminHash !== null;
+  res.json({
+    configured,
+    source: envConfigured ? 'env' : claimedAdminHash ? 'claimed' : 'unconfigured',
+  });
+});
+
+app.post('/api/admin/bootstrap', (req, res) => {
+  if (hasEnvAdminPassword() || claimedAdminHash !== null) {
+    res.status(409).json({ error: 'Admin secret password is already configured.' });
+    return;
+  }
+  const { password, operatorUid } = req.body ?? {};
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    res.status(400).json({ error: 'Secret password must be between 6 and 128 characters.' });
+    return;
+  }
+  if (typeof operatorUid !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(operatorUid)) {
+    res.status(400).json({ error: 'Valid signed-in operator UID is required.' });
+    return;
+  }
+
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = hashPasswordScrypt(password, salt);
+  claimedAdminHash = { salt, hash };
+
+  const session = createAdminToken(operatorUid);
+  res.json(session);
+});
+
+app.post('/api/admin/unlock', (req, res) => {
+  const clientIp = req.ip || 'unknown';
+  if (isRateLimited(clientIp)) {
+    res.status(429).json({ error: 'Too many attempts. Wait 60 seconds and try again.' });
+    return;
+  }
+
+  const { password, operatorUid } = req.body ?? {};
+  if (typeof password !== 'string' || password.length === 0 || password.length > 128) {
+    res.status(400).json({ error: 'Password is required.' });
+    return;
+  }
+  if (typeof operatorUid !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(operatorUid)) {
+    res.status(400).json({ error: 'Valid signed-in operator UID is required.' });
+    return;
+  }
+
+  if (hasEnvAdminPassword()) {
+    const envDigest = crypto.createHash('sha256').update(process.env.ADMIN_SECRET_PASSWORD!.trim()).digest('hex');
+    const inputDigest = crypto.createHash('sha256').update(password).digest('hex');
+    if (!constantTimeCompare(envDigest, inputDigest)) {
+      res.status(401).json({ error: 'Invalid admin secret password.' });
+      return;
+    }
+    const session = createAdminToken(operatorUid);
+    res.json(session);
+    return;
+  }
+
+  if (claimedAdminHash) {
+    const candidateHash = hashPasswordScrypt(password, claimedAdminHash.salt);
+    if (!constantTimeCompare(candidateHash, claimedAdminHash.hash)) {
+      res.status(401).json({ error: 'Invalid admin secret password.' });
+      return;
+    }
+    const session = createAdminToken(operatorUid);
+    res.json(session);
+    return;
+  }
+
+  res.status(428).json({ error: 'Admin secret password has not been initialized yet.' });
+});
+
+app.get('/api/admin/verify', (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ valid: false });
+    return;
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  const result = verifyAdminToken(token);
+  if (!result.valid) {
+    res.status(401).json({ valid: false });
+    return;
+  }
+  res.json(result);
+});
+
+app.post('/api/admin/upload-cover', (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Admin token required.' });
+    return;
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  const authRes = verifyAdminToken(token);
+  if (!authRes.valid) {
+    res.status(401).json({ error: 'Invalid or expired admin session.' });
+    return;
+  }
+
+  const { dataUrl } = req.body ?? {};
+  if (typeof dataUrl !== 'string') {
+    res.status(400).json({ error: 'Image dataUrl is required.' });
+    return;
+  }
+
+  const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) {
+    res.status(400).json({ error: 'Only PNG, JPG, or WEBP images are allowed.' });
+    return;
+  }
+
+  const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length > 1_500_000) {
+    res.status(400).json({ error: 'Image must be under 1.5 MB.' });
+    return;
+  }
+
+  const filename = `cover-${crypto.randomBytes(6).toString('hex')}.${ext}`;
+  const outPath = path.join(UPLOADS_DIR, filename);
+  fs.writeFileSync(outPath, buffer);
+  res.json({ url: `/uploads/${filename}` });
+});
+
+// Manual Payment Gateway Session
+app.post('/api/gateway/checkout', (req, res) => {
+  const { method, amount, accountNumber } = req.body ?? {};
+  const allowedMethods = new Set(['bkash', 'nagad', 'rocket', 'card']);
+  if (typeof method !== 'string' || !allowedMethods.has(method)) {
+    res.status(400).json({ error: 'Unsupported payment method.' });
+    return;
+  }
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 10 || amount > 100000) {
+    res.status(400).json({ error: 'Amount must be between 10 and 100,000.' });
+    return;
+  }
+  if (typeof accountNumber !== 'string' || accountNumber.trim().length < 4 || accountNumber.trim().length > 40) {
+    res.status(400).json({ error: 'Valid sender wallet/card reference is required.' });
+    return;
+  }
+
+  const gatewayOrderId = `GW-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const merchantTargets: Record<string, string> = {
+    bkash: '01700-884422 (bKash Merchant)',
+    nagad: '01800-884422 (Nagad Merchant)',
+    rocket: '01900-8844229 (Rocket Merchant)',
+    card: 'FF-OPS Instant Gateway Checkout',
+  };
+
+  res.json({
+    gatewayOrderId,
+    merchantTarget: merchantTargets[method],
+    amount,
+    method,
+    createdAt: new Date().toISOString(),
+  });
+});
+
+// Auto Payment Gateway: Initiate Instant Checkout Session
+app.post('/api/gateway/auto-checkout', (req, res) => {
+  const { method, amount, accountNumber } = req.body ?? {};
+  const allowedMethods = new Set(['bkash', 'nagad', 'rocket', 'card']);
+  if (typeof method !== 'string' || !allowedMethods.has(method)) {
+    res.status(400).json({ error: 'Unsupported payment method.' });
+    return;
+  }
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 10 || amount > 25000) {
+    res.status(400).json({ error: 'Auto gateway supports ৳10 to ৳25,000 per transaction.' });
+    return;
+  }
+  if (typeof accountNumber !== 'string' || accountNumber.trim().length < 4 || accountNumber.trim().length > 40) {
+    res.status(400).json({ error: 'Valid wallet number or card last-4 digits required.' });
+    return;
+  }
+
+  const sessionId = crypto.randomBytes(8).toString('hex');
+  const gatewayOrderId = `GW-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = Date.now() + 1000 * 60 * 10;
+
+  autoGatewaySessions.set(sessionId, {
+    sessionId,
+    gatewayOrderId,
+    method: method as AutoGatewaySession['method'],
+    amount,
+    accountNumber: accountNumber.trim(),
+    otp,
+    expiresAt,
+    consumed: false,
+  });
+
+  res.json({
+    sessionId,
+    gatewayOrderId,
+    method,
+    amount,
+    accountNumber: accountNumber.trim(),
+    verificationCode: otp,
+    expiresAt,
+  });
+});
+
+// Auto Payment Gateway: Verify OTP & Issue Verified AUTO Reference
+app.post('/api/gateway/auto-verify', (req, res) => {
+  const { sessionId, otp } = req.body ?? {};
+  if (typeof sessionId !== 'string' || typeof otp !== 'string') {
+    res.status(400).json({ error: 'Session ID and verification code are required.' });
+    return;
+  }
+
+  const session = autoGatewaySessions.get(sessionId);
+  if (!session) {
+    res.status(404).json({ error: 'Checkout session not found or expired.' });
+    return;
+  }
+  if (session.consumed || Date.now() > session.expiresAt) {
+    autoGatewaySessions.delete(sessionId);
+    res.status(410).json({ error: 'Checkout session expired. Start a new payment.' });
+    return;
+  }
+  if (!constantTimeCompare(otp.trim(), session.otp)) {
+    res.status(401).json({ error: 'Invalid verification code.' });
+    return;
+  }
+
+  session.consumed = true;
+  autoGatewaySessions.delete(sessionId);
+
+  const trxReference = `AUTO-${session.gatewayOrderId.replace('GW-', '')}`;
+  res.json({
+    verified: true,
+    trxReference,
+    gatewayOrderId: session.gatewayOrderId,
+    method: session.method,
+    amount: session.amount,
+    accountNumber: session.accountNumber,
+  });
+});
+
+async function startServer() {
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      const indexHtml = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexHtml)) {
+        res.sendFile(indexHtml);
+      } else {
+        res.status(404).send('Build output not found.');
+      }
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

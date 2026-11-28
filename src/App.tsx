@@ -38,6 +38,7 @@ import { DepositView } from './components/DepositView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { ProfileView } from './components/ProfileView';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { TournamentsView } from './components/TournamentsView';
 import {
   auth,
@@ -406,7 +407,8 @@ export default function App() {
             ))}
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={() => signOut(auth)}
@@ -418,6 +420,7 @@ export default function App() {
           </div>
         </div>
       </header>
+      <OfflineIndicator />
 
       {/* Workspace Info Strip */}
       <div className="relative z-10 border-b border-emerald-500/15 bg-[#050C0A]/65 backdrop-blur-lg">

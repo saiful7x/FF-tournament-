@@ -15,6 +15,7 @@ import {
 import { auth, googleProvider } from '../lib/firebase';
 import { BinaryRain } from './BinaryRain';
 import { AmbientLighting, CyberCore3D } from './CyberScene3D';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 import { TypewriterText } from './TypewriterText';
 
 export function AuthGate() {
@@ -104,10 +105,14 @@ export function AuthGate() {
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           {/* Primary Auth Console (First in DOM so it leads cleanly on mobile & desktop) */}
           <div className="lg:col-span-5 p-6 lg:p-9 flex flex-col justify-center space-y-5 border-b lg:border-b-0 lg:border-r border-emerald-500/20">
+            <OfflineIndicator />
             <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-xs text-emerald-400 font-semibold">
-                <ShieldCheck className="w-4 h-4" />
-                <span>FF-OPS Arena</span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs text-emerald-400 font-semibold">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>FF-OPS Arena</span>
+                </div>
+                <PWAInstallButton />
               </div>
               <h1 className="text-xl lg:text-2xl font-bold text-white">
                 {mode === 'login' ? 'Operator Sign In' : 'Create Player Account'}

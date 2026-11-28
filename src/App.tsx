@@ -476,6 +476,7 @@ export default function App() {
           <TournamentsView
             profile={profile}
             tournaments={tournaments}
+            appConfig={appConfig}
             isAdmin={isFirebaseAdmin}
             onNavigateDeposit={() => setActiveTab('deposit')}
           />

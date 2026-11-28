@@ -1,0 +1,136 @@
+name: Build Android APK & AAB
+
+on:
+  push:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies and build web bundle
+        run: |
+          npm install
+          npx vite build
+
+      - name: Add Capacitor Android project
+        run: |
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap add android
+          for dir in android/app/src/main/res/mipmap-*; do
+            [ -d "$dir" ] || continue
+            if [ -f "public/pwa-512x512.png" ]; then
+              cp -f public/pwa-512x512.png "$dir/ic_launcher.png"
+              cp -f public/pwa-512x512.png "$dir/ic_launcher_round.png"
+            fi
+            if [ -f "public/pwa-maskable-512x512.png" ]; then
+              cp -f public/pwa-maskable-512x512.png "$dir/ic_launcher_foreground.png"
+            fi
+          done
+          npx cap sync android
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Build signed Release APK and AAB
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="${{ github.workspace }}/android/release.jks"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            KEY_PASS="$ANDROID_KEY_PASSWORD"
+          else
+            KS_PASS="ffops_ci_store_2026"
+            KEY_ALIAS="ffops"
+            KEY_PASS="ffops_ci_store_2026"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "$KEY_ALIAS" \
+              -storepass "$KS_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=FF-OPS Arena, OU=Esports, O=FF-OPS, L=Dhaka, S=Dhaka, C=BD"
+          fi
+
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
+
+          mkdir -p ../release-artifacts
+          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          AAB_FILE=$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
+
+          if [ -z "$APK_FILE" ] || [ -z "$AAB_FILE" ]; then
+            echo "Build failed: APK or AAB output not found."
+            exit 1
+          fi
+
+          if ! "$APKSIGNER" verify "$APK_FILE" >/dev/null 2>&1; then
+            "$ZIPALIGN" -f -p 4 "$APK_FILE" ../release-artifacts/aligned.apk
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-pass "pass:$KS_PASS" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "pass:$KEY_PASS" \
+              --out ../release-artifacts/FF-OPS-release.apk \
+              ../release-artifacts/aligned.apk
+            rm -f ../release-artifacts/aligned.apk
+          else
+            cp "$APK_FILE" ../release-artifacts/FF-OPS-release.apk
+          fi
+
+          cp "$AAB_FILE" ../release-artifacts/FF-OPS-release.aab
+          if ! jarsigner -verify ../release-artifacts/FF-OPS-release.aab >/dev/null 2>&1; then
+            jarsigner -keystore "$KEYSTORE_PATH" -storepass "$KS_PASS" -keypass "$KEY_PASS" ../release-artifacts/FF-OPS-release.aab "$KEY_ALIAS"
+          fi
+
+          "$APKSIGNER" verify ../release-artifacts/FF-OPS-release.apk
+          jarsigner -verify ../release-artifacts/FF-OPS-release.aab
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FF-OPS-release-apk
+          path: release-artifacts/FF-OPS-release.apk
+          if-no-files-found: error
+
+      - name: Upload Release AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FF-OPS-release-aab
+          path: release-artifacts/FF-OPS-release.aab
+          if-no-files-found: error

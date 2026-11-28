@@ -32,9 +32,12 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
+  AppConfig,
+  DEFAULT_APP_CONFIG,
   MODE_IMAGES,
   MODE_LABELS,
   Registration,
+  sanitizeDisplayImageUrl,
   SlotBooking,
   Tournament,
   TournamentMode,
@@ -48,6 +51,7 @@ import { TiltCard3D } from './TiltCard3D';
 interface TournamentsViewProps {
   profile: UserProfile;
   tournaments: Tournament[];
+  appConfig: AppConfig;
   isAdmin: boolean;
   onNavigateDeposit: () => void;
 }
@@ -123,6 +127,7 @@ const MODE_THEME: Record<
 export function TournamentsView({
   profile,
   tournaments,
+  appConfig,
   isAdmin,
   onNavigateDeposit,
 }: TournamentsViewProps) {
@@ -131,7 +136,23 @@ export function TournamentsView({
   const [selectedTournamentId, setSelectedTournamentId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [bannerImgFailed, setBannerImgFailed] = useState(false);
   const nowMs = useNowTick();
+
+  useEffect(() => {
+    setBannerImgFailed(false);
+  }, [appConfig.arenaBannerImage]);
+
+  const defaultBannerImage =
+    DEFAULT_APP_CONFIG.arenaBannerImage || './src/assets/images/hero_tactical_arena_1795866094051.jpg';
+  const bannerImageSrc = bannerImgFailed
+    ? defaultBannerImage
+    : sanitizeDisplayImageUrl(appConfig.arenaBannerImage, defaultBannerImage);
+  const bannerTag = (appConfig.arenaBannerTag || '').trim() || DEFAULT_APP_CONFIG.arenaBannerTag;
+  const bannerTitle =
+    (appConfig.arenaBannerTitle || '').trim() || DEFAULT_APP_CONFIG.arenaBannerTitle;
+  const bannerSubtitle =
+    (appConfig.arenaBannerSubtitle || '').trim() || DEFAULT_APP_CONFIG.arenaBannerSubtitle;
 
   const selectedTournament = useMemo(
     () => tournaments.find((t) => t.id === selectedTournamentId) || null,
@@ -284,13 +305,13 @@ export function TournamentsView({
             <div className="lg:col-span-7 p-6 lg:p-8 flex flex-col justify-between space-y-5 relative z-10">
               <div className="space-y-3">
                 <div className="text-xs text-emerald-400 font-semibold">
-                  Active Tournament Operations
+                  {bannerTag}
                 </div>
                 <h1 className="text-2xl lg:text-3xl font-bold text-white leading-tight [text-wrap:balance]">
-                  Deploy Into Verified Free Fire Custom Rooms
+                  {bannerTitle}
                 </h1>
                 <p className="text-xs lg:text-sm text-emerald-100/80 leading-relaxed max-w-xl">
-                  Pick your custom slot in BR Solo, BR Duo, Lone Wolf, and Clash Squad lobbies. Inspect 1st/2nd/3rd prizes, watch live countdowns, and receive automated payouts.
+                  {bannerSubtitle}
                 </p>
               </div>
 
@@ -314,10 +335,11 @@ export function TournamentsView({
 
             <div className="lg:col-span-5 relative min-h-[210px] lg:min-h-[260px] flex items-center justify-center">
               <img
-                src="./src/assets/images/hero_tactical_arena_1795866094051.jpg"
-                alt="FF-OPS Arena Command"
+                src={bannerImageSrc}
+                alt={bannerTitle || 'FF-OPS Arena Command'}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover opacity-55"
+                onError={() => setBannerImgFailed(true)}
+                className="w-full h-full object-cover opacity-60"
               />
               <div className="absolute inset-0 bg-gradient-to-r from-[#091310] via-[#091310]/45 to-emerald-950/30 lg:block hidden" />
               <div className="absolute inset-0 bg-gradient-to-t from-[#091310] via-transparent to-transparent lg:hidden" />

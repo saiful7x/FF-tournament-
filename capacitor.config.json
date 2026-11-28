@@ -1,0 +1,12 @@
+{
+  "appId": "com.ffops.arena",
+  "appName": "FF-OPS",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#040807"
+  }
+}

@@ -275,7 +275,8 @@ service cloud.firestore {
           'supportTelegram', 'welcomeTitle', 'welcomeBody',
           'officialChannelLabel', 'officialChannelUrl',
           'supportGroupLabel', 'supportGroupUrl',
-          'popupEnabled', 'updatedAt'
+          'popupEnabled', 'arenaBannerImage', 'arenaBannerTag',
+          'arenaBannerTitle', 'arenaBannerSubtitle', 'updatedAt'
         ]) &&
         data.supportTelegram is string && data.supportTelegram.size() <= 64 &&
         data.welcomeTitle is string && data.welcomeTitle.size() >= 1 && data.welcomeTitle.size() <= 100 &&
@@ -285,6 +286,10 @@ service cloud.firestore {
         data.supportGroupLabel is string && data.supportGroupLabel.size() >= 1 && data.supportGroupLabel.size() <= 40 &&
         data.supportGroupUrl is string && data.supportGroupUrl.size() <= 200 &&
         data.popupEnabled is bool &&
+        (!('arenaBannerImage' in data) || (data.arenaBannerImage is string && data.arenaBannerImage.size() <= 500)) &&
+        (!('arenaBannerTag' in data) || (data.arenaBannerTag is string && data.arenaBannerTag.size() <= 60)) &&
+        (!('arenaBannerTitle' in data) || (data.arenaBannerTitle is string && data.arenaBannerTitle.size() <= 120)) &&
+        (!('arenaBannerSubtitle' in data) || (data.arenaBannerSubtitle is string && data.arenaBannerSubtitle.size() <= 300)) &&
         data.updatedAt is timestamp;
     }
 

@@ -62,6 +62,7 @@ import {
   PaymentMethodConfig,
   PRESET_MATCH_COVERS,
   Registration,
+  sanitizeDisplayImageUrl,
   Tournament,
   TournamentMode,
   TournamentRoomSecret,
@@ -362,8 +363,8 @@ export function AdminPanel({
                   : 'text-emerald-100/70 hover:text-white'
               }`}
             >
-              <Headphones className="w-3.5 h-3.5" />
-              <span>Support & Popup</span>
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>Banner & Support</span>
             </button>
             <button
               type="button"
@@ -439,6 +440,7 @@ export function AdminPanel({
       {section === 'settings' && (
         <AdminSettingsSection
           appConfig={appConfig}
+          adminToken={adminToken}
           onPreviewWelcomePopup={onPreviewWelcomePopup}
         />
       )}
@@ -2603,11 +2605,32 @@ function AdminGatewaySection({
 
 function AdminSettingsSection({
   appConfig,
+  adminToken,
   onPreviewWelcomePopup,
 }: {
   appConfig: AppConfig;
+  adminToken: string;
   onPreviewWelcomePopup: () => void;
 }) {
+  const defaultBannerImg =
+    DEFAULT_APP_CONFIG.arenaBannerImage || './src/assets/images/hero_tactical_arena_1795866094051.jpg';
+  const [arenaBannerImage, setArenaBannerImage] = useState(
+    appConfig.arenaBannerImage || defaultBannerImg
+  );
+  const [arenaBannerTag, setArenaBannerTag] = useState(
+    appConfig.arenaBannerTag || DEFAULT_APP_CONFIG.arenaBannerTag || 'Active Tournament Operations'
+  );
+  const [arenaBannerTitle, setArenaBannerTitle] = useState(
+    appConfig.arenaBannerTitle ||
+      DEFAULT_APP_CONFIG.arenaBannerTitle ||
+      'Deploy Into Verified Free Fire Custom Rooms'
+  );
+  const [arenaBannerSubtitle, setArenaBannerSubtitle] = useState(
+    appConfig.arenaBannerSubtitle || DEFAULT_APP_CONFIG.arenaBannerSubtitle || ''
+  );
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [bannerPreviewFailed, setBannerPreviewFailed] = useState(false);
+
   const [supportTelegram, setSupportTelegram] = useState(appConfig.supportTelegram);
   const [popupEnabled, setPopupEnabled] = useState(appConfig.popupEnabled);
   const [welcomeTitle, setWelcomeTitle] = useState(appConfig.welcomeTitle);
@@ -2624,6 +2647,19 @@ function AdminSettingsSection({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
+    setArenaBannerImage(appConfig.arenaBannerImage || defaultBannerImg);
+    setArenaBannerTag(
+      appConfig.arenaBannerTag || DEFAULT_APP_CONFIG.arenaBannerTag || 'Active Tournament Operations'
+    );
+    setArenaBannerTitle(
+      appConfig.arenaBannerTitle ||
+        DEFAULT_APP_CONFIG.arenaBannerTitle ||
+        'Deploy Into Verified Free Fire Custom Rooms'
+    );
+    setArenaBannerSubtitle(
+      appConfig.arenaBannerSubtitle || DEFAULT_APP_CONFIG.arenaBannerSubtitle || ''
+    );
+    setBannerPreviewFailed(false);
     setSupportTelegram(appConfig.supportTelegram || '');
     setPopupEnabled(appConfig.popupEnabled ?? true);
     setWelcomeTitle(appConfig.welcomeTitle || DEFAULT_APP_CONFIG.welcomeTitle);
@@ -2636,11 +2672,61 @@ function AdminSettingsSection({
       appConfig.supportGroupLabel || DEFAULT_APP_CONFIG.supportGroupLabel
     );
     setSupportGroupUrl(appConfig.supportGroupUrl || '');
-  }, [appConfig]);
+  }, [appConfig, defaultBannerImg]);
 
   const resolvedSupportLink = normalizeExternalTelegramUrl(supportTelegram);
   const resolvedChannelLink = normalizeExternalTelegramUrl(officialChannelUrl);
   const resolvedGroupLink = normalizeExternalTelegramUrl(supportGroupUrl);
+  const resolvedBannerPreview = bannerPreviewFailed
+    ? defaultBannerImg
+    : sanitizeDisplayImageUrl(arenaBannerImage, defaultBannerImg);
+
+  const handleUploadBannerFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setFeedback('Only PNG, JPG, or WEBP banner images are supported.');
+      return;
+    }
+    if (file.size > 1_500_000) {
+      setFeedback('Banner image must be under 1.5 MB.');
+      return;
+    }
+    setUploadingBanner(true);
+    setFeedback(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image file.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch('/api/admin/upload-cover', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ dataUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setFeedback(
+          data.error ||
+            'Banner upload endpoint unavailable here. Paste a direct HTTPS image URL or pick a preset below.'
+        );
+      } else {
+        setArenaBannerImage(data.url);
+        setBannerPreviewFailed(false);
+        setFeedback('Arena banner picture uploaded. Click "Save App & Banner Settings" to publish.');
+      }
+    } catch {
+      setFeedback(
+        'Upload server unreachable (static mode). Paste a direct HTTPS image URL or choose a preset image.'
+      );
+    } finally {
+      setUploadingBanner(false);
+    }
+  };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2653,6 +2739,20 @@ function AdminSettingsSection({
         officialChannelLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.officialChannelLabel;
       const cleanGroupLabel =
         supportGroupLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.supportGroupLabel;
+      const cleanBannerImage =
+        sanitizeDisplayImageUrl(arenaBannerImage, defaultBannerImg).slice(0, 500);
+      const cleanBannerTag =
+        arenaBannerTag.trim().slice(0, 60) ||
+        DEFAULT_APP_CONFIG.arenaBannerTag ||
+        'Active Tournament Operations';
+      const cleanBannerTitle =
+        arenaBannerTitle.trim().slice(0, 120) ||
+        DEFAULT_APP_CONFIG.arenaBannerTitle ||
+        'Deploy Into Verified Free Fire Custom Rooms';
+      const cleanBannerSubtitle =
+        arenaBannerSubtitle.trim().slice(0, 300) ||
+        DEFAULT_APP_CONFIG.arenaBannerSubtitle ||
+        '';
 
       await setDoc(doc(db, 'appSettings', 'public'), {
         supportTelegram: supportTelegram.trim().slice(0, 64),
@@ -2663,9 +2763,13 @@ function AdminSettingsSection({
         officialChannelUrl: officialChannelUrl.trim().slice(0, 200),
         supportGroupLabel: cleanGroupLabel,
         supportGroupUrl: supportGroupUrl.trim().slice(0, 200),
+        arenaBannerImage: cleanBannerImage,
+        arenaBannerTag: cleanBannerTag,
+        arenaBannerTitle: cleanBannerTitle,
+        arenaBannerSubtitle: cleanBannerSubtitle,
         updatedAt: serverTimestamp(),
       });
-      setFeedback('Support Telegram & Welcome Popup settings saved live for all players.');
+      setFeedback('Arena Banner, Support & Welcome Popup settings saved live for all players.');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
     } finally {
@@ -2681,6 +2785,156 @@ function AdminSettingsSection({
           <span>{feedback}</span>
         </div>
       )}
+
+      {/* 0. Arena Hero Banner Config */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <ImageIcon className="w-4 h-4 text-emerald-400" />
+              <span>Arena Page Hero Banner</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              Change the main showcase banner picture and headline displayed at the top of the Arena page.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-semibold hover:bg-emerald-500/25 cursor-pointer inline-flex items-center gap-1.5">
+              <Upload className="w-3.5 h-3.5" />
+              <span>{uploadingBanner ? 'Uploading...' : 'Upload Banner'}</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                disabled={uploadingBanner}
+                onChange={(e) => {
+                  handleUploadBannerFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setArenaBannerImage(defaultBannerImg);
+                setArenaBannerTag(DEFAULT_APP_CONFIG.arenaBannerTag || '');
+                setArenaBannerTitle(DEFAULT_APP_CONFIG.arenaBannerTitle || '');
+                setArenaBannerSubtitle(DEFAULT_APP_CONFIG.arenaBannerSubtitle || '');
+                setBannerPreviewFailed(false);
+              }}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg glass-subpanel text-emerald-100/80 hover:text-white cursor-pointer"
+            >
+              Reset Default
+            </button>
+          </div>
+        </div>
+
+        {/* Live Preview Card */}
+        <div className="rounded-xl overflow-hidden border border-emerald-500/25 bg-[#040807]/85 grid grid-cols-1 md:grid-cols-12 items-stretch">
+          <div className="md:col-span-7 p-4 flex flex-col justify-center space-y-1.5">
+            <div className="text-[11px] font-semibold text-emerald-400">
+              {arenaBannerTag.trim() || DEFAULT_APP_CONFIG.arenaBannerTag}
+            </div>
+            <div className="text-sm sm:text-base font-bold text-white leading-snug">
+              {arenaBannerTitle.trim() || DEFAULT_APP_CONFIG.arenaBannerTitle}
+            </div>
+            <p className="text-[11px] text-emerald-100/75 line-clamp-3">
+              {arenaBannerSubtitle.trim() || DEFAULT_APP_CONFIG.arenaBannerSubtitle}
+            </p>
+          </div>
+          <div className="md:col-span-5 relative h-36 md:h-auto min-h-[130px]">
+            <img
+              src={resolvedBannerPreview}
+              alt="Arena Banner Preview"
+              referrerPolicy="no-referrer"
+              onError={() => setBannerPreviewFailed(true)}
+              className="w-full h-full object-cover opacity-80"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#040807] via-transparent to-transparent md:block hidden" />
+          </div>
+        </div>
+
+        {/* Preset Thumbnails */}
+        <div className="space-y-1.5">
+          <span className="text-emerald-100/80 font-medium block">Quick Banner Presets</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {PRESET_MATCH_COVERS.map((preset) => (
+              <button
+                key={preset.url}
+                type="button"
+                onClick={() => {
+                  setArenaBannerImage(preset.url);
+                  setBannerPreviewFailed(false);
+                }}
+                className={`flex items-center gap-2 p-1.5 pr-3 rounded-lg border transition-colors cursor-pointer ${
+                  arenaBannerImage === preset.url
+                    ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                    : 'bg-[#040807]/70 border-emerald-500/20 text-emerald-100/75 hover:text-white'
+                }`}
+              >
+                <img
+                  src={preset.url}
+                  alt={preset.label}
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-6 rounded object-cover"
+                />
+                <span className="text-[11px]">{preset.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Banner Image URL or Path</span>
+            <input
+              type="text"
+              maxLength={500}
+              value={arenaBannerImage}
+              onChange={(e) => {
+                setArenaBannerImage(e.target.value);
+                setBannerPreviewFailed(false);
+              }}
+              placeholder="https://... or ./src/assets/images/..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Banner Tag / Eyebrow</span>
+            <input
+              type="text"
+              maxLength={60}
+              value={arenaBannerTag}
+              onChange={(e) => setArenaBannerTag(e.target.value)}
+              placeholder="Active Tournament Operations"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1.5 md:col-span-2">
+            <span className="text-emerald-100/80 font-medium">Banner Headline</span>
+            <input
+              type="text"
+              maxLength={120}
+              value={arenaBannerTitle}
+              onChange={(e) => setArenaBannerTitle(e.target.value)}
+              placeholder="Deploy Into Verified Free Fire Custom Rooms"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1.5 md:col-span-2">
+            <span className="text-emerald-100/80 font-medium">Banner Subtitle</span>
+            <textarea
+              rows={2}
+              maxLength={300}
+              value={arenaBannerSubtitle}
+              onChange={(e) => setArenaBannerSubtitle(e.target.value)}
+              placeholder="Short description shown under the Arena banner headline..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+        </div>
+      </section>
 
       {/* 1. Floating Support Button Config */}
       <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">

@@ -25,6 +25,10 @@ export interface AppConfig {
   supportGroupLabel: string;
   supportGroupUrl: string;
   popupEnabled: boolean;
+  arenaBannerImage?: string;
+  arenaBannerTag?: string;
+  arenaBannerTitle?: string;
+  arenaBannerSubtitle?: string;
   updatedAt?: unknown;
 }
 
@@ -38,7 +42,29 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   supportGroupLabel: 'Support Group',
   supportGroupUrl: '',
   popupEnabled: true,
+  arenaBannerImage: './src/assets/images/hero_tactical_arena_1795866094051.jpg',
+  arenaBannerTag: 'Active Tournament Operations',
+  arenaBannerTitle: 'Deploy Into Verified Free Fire Custom Rooms',
+  arenaBannerSubtitle:
+    'Pick your custom slot in BR Solo, BR Duo, Lone Wolf, and Clash Squad lobbies. Inspect 1st/2nd/3rd prizes, watch live countdowns, and receive automated payouts.',
 };
+
+export function sanitizeDisplayImageUrl(raw: string | undefined, fallback: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('./') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 export function normalizeExternalTelegramUrl(raw?: string): string | null {
   const trimmed = (raw || '').trim();

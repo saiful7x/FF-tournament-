@@ -281,7 +281,7 @@
     },
     "AppConfig": {
       "title": "AppConfig",
-      "description": "Admin-managed floating Telegram support handle and post-login welcome popup settings.",
+      "description": "Admin-managed Arena banner, floating Telegram support handle, and post-login welcome popup settings.",
       "type": "object",
       "properties": {
         "supportTelegram": { "type": "string", "maxLength": 64 },
@@ -292,6 +292,10 @@
         "supportGroupLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
         "supportGroupUrl": { "type": "string", "maxLength": 200 },
         "popupEnabled": { "type": "boolean" },
+        "arenaBannerImage": { "type": "string", "maxLength": 500 },
+        "arenaBannerTag": { "type": "string", "maxLength": 60 },
+        "arenaBannerTitle": { "type": "string", "maxLength": 120 },
+        "arenaBannerSubtitle": { "type": "string", "maxLength": 300 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [

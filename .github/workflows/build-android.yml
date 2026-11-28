@@ -28,28 +28,33 @@ jobs:
 
       - name: Install dependencies and build web bundle
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npx vite build
 
       - name: Add Capacitor Android project
         run: |
-          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
           npx cap add android
-          for dir in android/app/src/main/res/mipmap-*; do
-            [ -d "$dir" ] || continue
-            if [ -f "public/pwa-512x512.png" ]; then
-              cp -f public/pwa-512x512.png "$dir/ic_launcher.png"
-              cp -f public/pwa-512x512.png "$dir/ic_launcher_round.png"
-            fi
-            if [ -f "public/pwa-maskable-512x512.png" ]; then
-              cp -f public/pwa-maskable-512x512.png "$dir/ic_launcher_foreground.png"
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            dir="android/app/src/main/res/mipmap-$density"
+            if [ -d "$dir" ]; then
+              if [ -f "public/pwa-512x512.png" ]; then
+                cp -f public/pwa-512x512.png "$dir/ic_launcher.png"
+                cp -f public/pwa-512x512.png "$dir/ic_launcher_round.png"
+              fi
+              if [ -f "public/pwa-maskable-512x512.png" ]; then
+                cp -f public/pwa-maskable-512x512.png "$dir/ic_launcher_foreground.png"
+              fi
             fi
           done
           npx cap sync android
 
       - name: Accept Android SDK licenses
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -x "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          fi
 
       - name: Build signed Release APK and AAB
         env:
@@ -58,6 +63,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           KEYSTORE_PATH="${{ github.workspace }}/android/release.jks"
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
@@ -91,8 +97,8 @@ jobs:
           mkdir -p ../release-artifacts
           APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           AAB_FILE=$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name zipalign | sort -V | tail -n 1)
+          APKSIGNER=$(find "$ANDROID_SDK/build-tools" -name apksigner | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$ANDROID_SDK/build-tools" -name zipalign | sort -V | tail -n 1)
 
           if [ -z "$APK_FILE" ] || [ -z "$AAB_FILE" ]; then
             echo "Build failed: APK or AAB output not found."
@@ -114,12 +120,12 @@ jobs:
           fi
 
           cp "$AAB_FILE" ../release-artifacts/FF-OPS-release.aab
-          if ! jarsigner -verify ../release-artifacts/FF-OPS-release.aab >/dev/null 2>&1; then
+          if ! jarsigner -verify ../release-artifacts/FF-OPS-release.aab | grep -q "jar verified"; then
             jarsigner -keystore "$KEYSTORE_PATH" -storepass "$KS_PASS" -keypass "$KEY_PASS" ../release-artifacts/FF-OPS-release.aab "$KEY_ALIAS"
           fi
 
           "$APKSIGNER" verify ../release-artifacts/FF-OPS-release.apk
-          jarsigner -verify ../release-artifacts/FF-OPS-release.aab
+          jarsigner -verify ../release-artifacts/FF-OPS-release.aab | grep "jar verified"
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4

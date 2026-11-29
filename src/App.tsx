@@ -80,6 +80,8 @@ export default function App() {
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>([]);
   const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP_CONFIG);
 
+  const [isListedAdmin, setIsListedAdmin] = useState(false);
+
   const [welcomePopupOpen, setWelcomePopupOpen] = useState(false);
   const [popupLinkNotice, setPopupLinkNotice] = useState<string | null>(null);
   const [supportTipOpen, setSupportTipOpen] = useState(false);
@@ -93,17 +95,9 @@ export default function App() {
   const initialNotifLoadRef = useRef(true);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const refCode = params.get('ref');
-    if (refCode) {
-      try {
-        localStorage.setItem('ff_ops_ref', refCode.slice(0, 32));
-      } catch {
-        // ignore storage errors
-      }
-      window.history.replaceState({}, document.title, window.location.pathname);
-    }
-  }, []);
+    const activeTheme = appConfig.appTheme || 'emerald_ops';
+    document.documentElement.dataset.theme = activeTheme;
+  }, [appConfig.appTheme]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
@@ -111,6 +105,7 @@ export default function App() {
       setAuthReady(true);
       if (!user) {
         setProfile(null);
+        setIsListedAdmin(false);
         setTournaments([]);
         setPlayers([]);
         setTransactions([]);
@@ -128,12 +123,13 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // Strict admin visibility: ONLY verified sksaifulvip4@gmail.com sees Admin button & Admin panel
-  const isFirebaseAdmin = Boolean(
+  // Admin visibility: Primary verified super admin OR any Sub-Admin registered in /admins/{uid}
+  const isPrimarySuperAdmin = Boolean(
     firebaseUser &&
       firebaseUser.emailVerified &&
       firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
   );
+  const isFirebaseAdmin = isPrimarySuperAdmin || isListedAdmin;
 
   // Ensure non-admin can never stay on 'admin' tab
   useEffect(() => {
@@ -174,8 +170,12 @@ export default function App() {
             wins: 0,
             kills: 0,
             isBlocked: false,
+            isChatMuted: false,
             blockReason: '',
-            role: 'player',
+            role: isPrimarySuperAdmin ? 'admin' : 'player',
+            referredByUid: '',
+            referredByCode: '',
+            referralEarnings: 0,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -307,7 +307,18 @@ export default function App() {
       }
     );
 
+    const unsubAdminDoc = onSnapshot(
+      doc(db, 'admins', uid),
+      (snap) => {
+        setIsListedAdmin(snap.exists());
+      },
+      () => {
+        setIsListedAdmin(false);
+      }
+    );
+
     return () => {
+      unsubAdminDoc();
       unsubProfile();
       unsubTournaments();
       unsubPlayers();
@@ -337,9 +348,11 @@ export default function App() {
     [appConfig.supportGroupUrl]
   );
 
+  const activeTheme = appConfig.appTheme || 'emerald_ops';
+
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#040807] text-[#ECFDF5] flex items-center justify-center p-6">
+      <div className="min-h-screen theme-surface flex items-center justify-center p-6">
         <div className="text-xs text-emerald-400">Initializing FF-OPS Terminal...</div>
       </div>
     );
@@ -351,9 +364,9 @@ export default function App() {
 
   if (!profile) {
     return (
-      <div className="min-h-screen bg-[#040807] text-[#ECFDF5] flex items-center justify-center p-6">
-        <AmbientLighting />
-        <BinaryRain opacity={0.18} />
+      <div className="min-h-screen theme-surface flex items-center justify-center p-6">
+        <AmbientLighting theme={activeTheme} />
+        <BinaryRain opacity={0.18} theme={activeTheme} />
         <div className="relative z-10 text-xs text-emerald-400">
           Syncing operator profile and unique Player ID...
         </div>
@@ -377,12 +390,12 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen relative bg-[#040807] text-[#ECFDF5] flex flex-col cyber-grid-bg">
-      <AmbientLighting />
-      <BinaryRain opacity={0.14} />
+    <div className="min-h-screen relative theme-surface flex flex-col cyber-grid-bg">
+      <AmbientLighting theme={activeTheme} />
+      <BinaryRain opacity={0.14} theme={activeTheme} />
 
       {/* Clean Non-Sticky Top Bar (3-Zone Contract) */}
-      <header className="relative z-20 bg-[#050C0A]/75 backdrop-blur-xl border-b border-emerald-500/20">
+      <header className="relative z-20 bg-black/65 backdrop-blur-xl border-b border-emerald-500/20">
         <div className="max-w-7xl mx-auto px-4 lg:px-8 h-14 flex items-center justify-between gap-8">
           <button
             type="button"
@@ -430,7 +443,7 @@ export default function App() {
       <OfflineIndicator />
 
       {/* Workspace Info Strip */}
-      <div className="relative z-10 border-b border-emerald-500/15 bg-[#050C0A]/65 backdrop-blur-lg">
+      <div className="relative z-10 border-b border-emerald-500/15 bg-black/50 backdrop-blur-lg">
         <div className="max-w-7xl mx-auto px-4 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-4 text-xs">
           <div className="flex flex-wrap items-center gap-2 text-emerald-100/70">
             <span className="text-white font-semibold">{profile.displayName}</span>
@@ -505,6 +518,7 @@ export default function App() {
           <ChatView
             profile={profile}
             tournaments={tournaments}
+            players={players}
             isAdmin={isFirebaseAdmin}
           />
         )}
@@ -523,6 +537,7 @@ export default function App() {
             currentProfile={profile}
             currentEmail={firebaseUser.email || ''}
             isFirebaseAdmin={isFirebaseAdmin}
+            isPrimarySuperAdmin={isPrimarySuperAdmin}
             players={players}
             tournaments={tournaments}
             paymentMethods={paymentMethods}
@@ -595,7 +610,7 @@ export default function App() {
       {/* Fixed Glassmorphic Bottom Icon Navigation Bar */}
       <nav
         aria-label="Primary Bottom Navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 bg-[#050C0A]/85 backdrop-blur-xl border-t border-emerald-500/25 shadow-[0_-12px_40px_rgba(0,0,0,0.65)]"
+        className="fixed bottom-0 left-0 right-0 z-40 bg-black/80 backdrop-blur-xl border-t border-emerald-500/25 shadow-[0_-12px_40px_rgba(0,0,0,0.65)]"
       >
         <div
           className={`max-w-3xl mx-auto grid items-center h-16 px-1 ${

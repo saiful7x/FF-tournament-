@@ -1,7 +1,30 @@
 import { useEffect, useRef } from 'react';
+import { AppThemeId } from '../lib/types';
 
-export function BinaryRain({ opacity = 0.22 }: { opacity?: number }) {
+const RAIN_PALETTES: Record<
+  AppThemeId,
+  { fade: string; bright: string; primary: string }
+> = {
+  emerald_ops: { fade: 'rgba(4, 8, 7, 0.16)', bright: '#6EE7B7', primary: '#10B981' },
+  crimson_fury: { fade: 'rgba(11, 4, 6, 0.16)', bright: '#FDA4AF', primary: '#F43F5E' },
+  cyber_blue: { fade: 'rgba(4, 8, 16, 0.16)', bright: '#7DD3FC', primary: '#0EA5E9' },
+  royal_gold: { fade: 'rgba(9, 7, 4, 0.16)', bright: '#FDE047', primary: '#F59E0B' },
+  violet_storm: { fade: 'rgba(7, 4, 12, 0.16)', bright: '#D8B4FE', primary: '#A855F7' },
+};
+
+export function BinaryRain({
+  opacity = 0.22,
+  theme = 'emerald_ops',
+}: {
+  opacity?: number;
+  theme?: AppThemeId;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const paletteRef = useRef(RAIN_PALETTES[theme] || RAIN_PALETTES.emerald_ops);
+
+  useEffect(() => {
+    paletteRef.current = RAIN_PALETTES[theme] || RAIN_PALETTES.emerald_ops;
+  }, [theme]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -40,7 +63,8 @@ export function BinaryRain({ opacity = 0.22 }: { opacity?: number }) {
       if (timestamp - lastTime < frameInterval) return;
       lastTime = timestamp;
 
-      ctx.fillStyle = 'rgba(4, 8, 7, 0.16)';
+      const palette = paletteRef.current;
+      ctx.fillStyle = palette.fade;
       ctx.fillRect(0, 0, width, height);
 
       ctx.font = `500 ${fontSize}px "JetBrains Mono", monospace`;
@@ -50,7 +74,7 @@ export function BinaryRain({ opacity = 0.22 }: { opacity?: number }) {
         const x = i * fontSize;
         const y = drops[i] * fontSize;
 
-        ctx.fillStyle = Math.random() > 0.85 ? '#6EE7B7' : '#10B981';
+        ctx.fillStyle = Math.random() > 0.85 ? palette.bright : palette.primary;
         ctx.fillText(bit, x, y);
 
         if (y > height && Math.random() > 0.975) {

@@ -32,17 +32,24 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() &&
-        request.auth.token.email_verified == true && (
-          request.auth.token.email == 'sksaifulvip4@gmail.com' ||
-          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        );
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true &&
+          request.auth.token.email == 'sksaifulvip4@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
     }
 
     function isNotBlocked() {
       return isVerified() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBlocked == false;
+    }
+
+    function isNotChatMuted() {
+      return isNotBlocked() && (
+        !('isChatMuted' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isChatMuted == false
+      );
     }
 
     // 3. Entity Validation Blueprints
@@ -54,8 +61,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'playerCode', 'displayName', 'ffIgn', 'ffUid', 'photoURL',
           'walletBalance', 'totalEarned', 'matchesPlayed', 'wins', 'kills',
-          'isBlocked', 'blockReason', 'role', 'lastMatchId', 'lastTxId',
-          'createdAt', 'updatedAt'
+          'isBlocked', 'isChatMuted', 'blockReason', 'role',
+          'referredByUid', 'referredByCode', 'referralEarnings',
+          'lastMatchId', 'lastTxId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 && data.playerCode.matches('^[A-Z0-9\\-]+$') &&
@@ -69,8 +77,12 @@ service cloud.firestore {
         data.wins is number && data.wins >= 0 && data.wins <= 100000 &&
         data.kills is number && data.kills >= 0 && data.kills <= 1000000 &&
         data.isBlocked is bool &&
+        (!('isChatMuted' in data) || data.isChatMuted is bool) &&
         (!('blockReason' in data) || (data.blockReason is string && data.blockReason.size() <= 200)) &&
         data.role in ['player', 'admin'] &&
+        (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
+        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 20)) &&
+        (!('referralEarnings' in data) || (data.referralEarnings is number && data.referralEarnings >= 0 && data.referralEarnings <= 10000000)) &&
         (!('lastMatchId' in data) || (data.lastMatchId is string && data.lastMatchId.size() <= 128)) &&
         (!('lastTxId' in data) || (data.lastTxId is string && data.lastTxId.size() <= 128)) &&
         data.createdAt is timestamp &&
@@ -83,6 +95,37 @@ service cloud.firestore {
         isValidId(data.uid) &&
         data.email is string && data.email.size() <= 120 &&
         (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'playerCode', 'roleType', 'grantedBy', 'grantedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 120 &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 60)) &&
+        (!('playerCode' in data) || (data.playerCode is string && data.playerCode.size() <= 20)) &&
+        (!('roleType' in data) || data.roleType in ['super_admin', 'sub_admin']) &&
+        (!('grantedBy' in data) || (data.grantedBy is string && data.grantedBy.size() <= 128)) &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidReferralRecord(data) {
+      return data.keys().hasAll([
+          'uid', 'playerCode', 'displayName', 'referrerUid',
+          'referrerCode', 'totalCommissionEarned', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'playerCode', 'displayName', 'referrerUid',
+          'referrerCode', 'totalCommissionEarned', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        isValidId(data.referrerUid) &&
+        data.referrerCode is string && data.referrerCode.size() >= 4 && data.referrerCode.size() <= 20 &&
+        data.totalCommissionEarned is number && data.totalCommissionEarned >= 0 && data.totalCommissionEarned <= 10000000 &&
+        data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
@@ -216,19 +259,22 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'uid', 'playerCode', 'accountName', 'type', 'amount',
           'method', 'accountNumber', 'trxReference', 'trxKey', 'tournamentId',
+          'sourceUid', 'sourceTxId',
           'status', 'adminNote', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.uid) &&
         data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 &&
         data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 50 &&
-        data.type in ['deposit', 'withdrawal', 'entry_fee', 'win_payout', 'refund'] &&
+        data.type in ['deposit', 'withdrawal', 'entry_fee', 'win_payout', 'refund', 'referral_commission'] &&
         data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
-        data.method in ['bkash', 'nagad', 'rocket', 'binance', 'upi', 'card', 'wallet', 'admin_payout'] &&
+        data.method in ['bkash', 'nagad', 'rocket', 'binance', 'upi', 'card', 'wallet', 'admin_payout', 'referral'] &&
         (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 40)) &&
         (!('trxReference' in data) || (data.trxReference is string && data.trxReference.size() <= 60)) &&
         (!('trxKey' in data) || (data.trxKey is string && data.trxKey.size() >= 4 && data.trxKey.size() <= 40 && data.trxKey.matches('^[A-Z0-9_\\-]+$'))) &&
         (!('tournamentId' in data) || (data.tournamentId is string && data.tournamentId.size() <= 128)) &&
+        (!('sourceUid' in data) || (data.sourceUid is string && data.sourceUid.size() <= 128)) &&
+        (!('sourceTxId' in data) || (data.sourceTxId is string && data.sourceTxId.size() <= 128)) &&
         data.status in ['pending', 'approved', 'rejected'] &&
         (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 200)) &&
         data.createdAt is timestamp &&
@@ -240,7 +286,9 @@ service cloud.firestore {
           'id', 'channelId', 'uid', 'playerCode', 'senderName', 'isAdminSender', 'text', 'createdAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'channelId', 'uid', 'playerCode', 'senderName', 'isAdminSender', 'text', 'createdAt'
+          'id', 'channelId', 'uid', 'playerCode', 'senderName', 'isAdminSender', 'text',
+          'replyToId', 'replyToUid', 'replyToPlayerCode', 'replyToSender', 'replyToText',
+          'createdAt'
         ]) &&
         isValidId(data.id) &&
         data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 64 && data.channelId.matches('^[a-zA-Z0-9_\\-]+$') &&
@@ -249,7 +297,26 @@ service cloud.firestore {
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
         data.isAdminSender is bool &&
         data.text is string && data.text.size() >= 1 && data.text.size() <= 400 &&
+        (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128)) &&
+        (!('replyToUid' in data) || (data.replyToUid is string && data.replyToUid.size() <= 128)) &&
+        (!('replyToPlayerCode' in data) || (data.replyToPlayerCode is string && data.replyToPlayerCode.size() <= 20)) &&
+        (!('replyToSender' in data) || (data.replyToSender is string && data.replyToSender.size() <= 50)) &&
+        (!('replyToText' in data) || (data.replyToText is string && data.replyToText.size() <= 200)) &&
         data.createdAt is timestamp;
+    }
+
+    function isValidChatMeta(data) {
+      return data.keys().hasAll(['channelId', 'pinnedUpdatedAt']) &&
+        data.keys().hasOnly([
+          'channelId', 'pinnedMessageId', 'pinnedText', 'pinnedSenderName',
+          'pinnedSenderUid', 'pinnedUpdatedAt'
+        ]) &&
+        data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 64 && data.channelId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        (!('pinnedMessageId' in data) || (data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128)) &&
+        (!('pinnedText' in data) || (data.pinnedText is string && data.pinnedText.size() <= 400)) &&
+        (!('pinnedSenderName' in data) || (data.pinnedSenderName is string && data.pinnedSenderName.size() <= 50)) &&
+        (!('pinnedSenderUid' in data) || (data.pinnedSenderUid is string && data.pinnedSenderUid.size() <= 128)) &&
+        data.pinnedUpdatedAt is timestamp;
     }
 
     function isValidNotification(data) {
@@ -275,7 +342,7 @@ service cloud.firestore {
           'supportTelegram', 'welcomeTitle', 'welcomeBody',
           'officialChannelLabel', 'officialChannelUrl',
           'supportGroupLabel', 'supportGroupUrl',
-          'popupEnabled', 'arenaBannerImage', 'arenaBannerTag',
+          'popupEnabled', 'appTheme', 'arenaBannerImage', 'arenaBannerTag',
           'arenaBannerTitle', 'arenaBannerSubtitle', 'updatedAt'
         ]) &&
         data.supportTelegram is string && data.supportTelegram.size() <= 64 &&
@@ -286,6 +353,7 @@ service cloud.firestore {
         data.supportGroupLabel is string && data.supportGroupLabel.size() >= 1 && data.supportGroupLabel.size() <= 40 &&
         data.supportGroupUrl is string && data.supportGroupUrl.size() <= 200 &&
         data.popupEnabled is bool &&
+        (!('appTheme' in data) || data.appTheme in ['emerald_ops', 'crimson_fury', 'cyber_blue', 'royal_gold', 'violet_storm']) &&
         (!('arenaBannerImage' in data) || (data.arenaBannerImage is string && data.arenaBannerImage.size() <= 500)) &&
         (!('arenaBannerTag' in data) || (data.arenaBannerTag is string && data.arenaBannerTag.size() <= 60)) &&
         (!('arenaBannerTitle' in data) || (data.arenaBannerTitle is string && data.arenaBannerTitle.size() <= 120)) &&
@@ -295,14 +363,21 @@ service cloud.firestore {
 
     // 4. Collection Rules
 
-    // Admins registry
+    // Admins & Sub-Admins registry
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isValidId(uid) &&
+        isAdmin() &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == uid &&
+        incoming().grantedAt == request.time;
+      allow delete: if isValidId(uid) &&
+        isAdmin() &&
+        existing().email != 'sksaifulvip4@gmail.com';
     }
 
-    // Public admin-managed support Telegram & welcome popup config (PII-free)
+    // Public admin-managed support Telegram, app theme, banner & welcome popup config (PII-free)
     match /appSettings/{settingId} {
       allow get: if isValidId(settingId) && settingId == 'public' && isSignedIn();
       allow list: if isAdmin();
@@ -392,25 +467,75 @@ service cloud.firestore {
       allow update, delete: if isValidId(trxKey) && isAdmin();
     }
 
+    // Code-based Referral Attribution & Commission Tracking
+    match /referrals/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (
+        isAdmin() ||
+        resource.data.referrerUid == request.auth.uid ||
+        uid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isAdmin() ||
+        resource.data.referrerUid == request.auth.uid ||
+        resource.data.uid == request.auth.uid
+      );
+
+      allow create: if isValidId(uid) &&
+        isNotBlocked() &&
+        isOwner(uid) &&
+        isValidReferralRecord(incoming()) &&
+        incoming().uid == uid &&
+        incoming().referrerUid != uid &&
+        incoming().totalCommissionEarned == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(incoming().referrerUid)) &&
+        get(/databases/$(database)/documents/users/$(incoming().referrerUid)).data.playerCode == incoming().referrerCode &&
+        getAfter(/databases/$(database)/documents/users/$(uid)).data.referredByUid == incoming().referrerUid;
+
+      allow update: if isValidId(uid) &&
+        isVerified() &&
+        isValidReferralRecord(incoming()) && (
+          isAdmin() ||
+          (
+            isNotBlocked() &&
+            isOwner(uid) &&
+            incoming().uid == existing().uid &&
+            incoming().referrerUid == existing().referrerUid &&
+            incoming().referrerCode == existing().referrerCode &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['totalCommissionEarned', 'updatedAt']) &&
+            incoming().totalCommissionEarned > existing().totalCommissionEarned &&
+            incoming().totalCommissionEarned <= existing().totalCommissionEarned + 5001
+          )
+        );
+
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
     // Public player profiles & stats (PII-free)
     match /users/{userId} {
       allow get: if isValidId(userId) && isVerified();
       allow list: if isVerified();
 
       allow create: if isValidId(userId) &&
-        isOwner(userId) &&
         isVerified() &&
         isValidUserProfile(incoming()) &&
         incoming().uid == userId &&
-        incoming().role == 'player' &&
         incoming().isBlocked == false &&
+        (!('isChatMuted' in incoming()) || incoming().isChatMuted == false) &&
         incoming().walletBalance == 0 &&
         incoming().totalEarned == 0 &&
         incoming().matchesPlayed == 0 &&
         incoming().wins == 0 &&
         incoming().kills == 0 &&
+        (!('referralEarnings' in incoming()) || incoming().referralEarnings == 0) &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time && (
+          (isOwner(userId) && incoming().role == 'player') ||
+          isAdmin()
+        );
 
       allow update: if isValidId(userId) &&
         isVerified() &&
@@ -424,6 +549,7 @@ service cloud.firestore {
             isOwner(userId) &&
             incoming().role == existing().role &&
             incoming().isBlocked == existing().isBlocked &&
+            (!('isChatMuted' in incoming()) || incoming().isChatMuted == (('isChatMuted' in existing()) ? existing().isChatMuted : false)) &&
             incoming().totalEarned == existing().totalEarned &&
             incoming().wins == existing().wins &&
             incoming().kills == existing().kills && (
@@ -432,6 +558,22 @@ service cloud.firestore {
                 incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ffIgn', 'ffUid', 'photoURL', 'updatedAt']) &&
                 incoming().walletBalance == existing().walletBalance &&
                 incoming().matchesPlayed == existing().matchesPlayed
+              ) ||
+              // Action: Redeem someone else's referral code (one-time, cannot self-refer)
+              (
+                existing().isBlocked == false &&
+                (!('referredByUid' in existing()) || existing().referredByUid == '') &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['referredByUid', 'referredByCode', 'updatedAt']) &&
+                incoming().walletBalance == existing().walletBalance &&
+                incoming().matchesPlayed == existing().matchesPlayed &&
+                'referredByUid' in incoming() &&
+                'referredByCode' in incoming() &&
+                isValidId(incoming().referredByUid) &&
+                incoming().referredByUid != userId &&
+                exists(/databases/$(database)/documents/users/$(incoming().referredByUid)) &&
+                get(/databases/$(database)/documents/users/$(incoming().referredByUid)).data.playerCode == incoming().referredByCode &&
+                existsAfter(/databases/$(database)/documents/referrals/$(userId)) &&
+                getAfter(/databases/$(database)/documents/referrals/$(userId)).data.referrerUid == incoming().referredByUid
               ) ||
               // Action: Atomic tournament join debit
               (
@@ -475,6 +617,36 @@ service cloud.firestore {
                 incoming().walletBalance == existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount
               )
             )
+          ) ||
+          // Action: Atomic 5% Referral Commission credit from referred player's instant auto-gateway deposit
+          (
+            isNotBlocked() &&
+            userId != request.auth.uid &&
+            'referredByUid' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referredByUid == userId &&
+            incoming().role == existing().role &&
+            incoming().isBlocked == existing().isBlocked &&
+            incoming().totalEarned == existing().totalEarned &&
+            incoming().wins == existing().wins &&
+            incoming().kills == existing().kills &&
+            incoming().matchesPlayed == existing().matchesPlayed &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'referralEarnings', 'lastTxId', 'updatedAt']) &&
+            'lastTxId' in incoming() &&
+            isValidId(incoming().lastTxId) &&
+            !exists(/databases/$(database)/documents/transactions/$(incoming().lastTxId)) &&
+            existsAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)) &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.uid == userId &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'referral_commission' &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.sourceUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.status == 'approved' &&
+            'sourceTxId' in getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data &&
+            existsAfter(/databases/$(database)/documents/transactions/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.sourceTxId)) &&
+            getAfter(/databases/$(database)/documents/transactions/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.sourceTxId)).data.uid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/transactions/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.sourceTxId)).data.type == 'deposit' &&
+            getAfter(/databases/$(database)/documents/transactions/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.sourceTxId)).data.status == 'approved' &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount <= getAfter(/databases/$(database)/documents/transactions/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.sourceTxId)).data.amount * 0.05 + 0.01 &&
+            incoming().walletBalance == existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount &&
+            incoming().referralEarnings == (('referralEarnings' in existing() ? existing().referralEarnings : 0) + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount)
           )
         );
 
@@ -485,7 +657,8 @@ service cloud.firestore {
         allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && (isOwner(userId) || isAdmin());
         allow list: if isAdmin();
         allow create: if isValidId(userId) && isValidId(docId) && docId == 'info' &&
-          isOwner(userId) && isVerified() &&
+          isVerified() &&
+          (isOwner(userId) || isAdmin()) &&
           isValidUserPrivateInfo(incoming()) &&
           incoming().uid == userId &&
           incoming().updatedAt == request.time;
@@ -613,7 +786,7 @@ service cloud.firestore {
       }
     }
 
-    // Financial transactions (Deposits, Withdrawals, Entry Fees, Win Payouts)
+    // Financial transactions (Deposits, Withdrawals, Entry Fees, Win Payouts, Referral Commissions)
     match /transactions/{txId} {
       allow get: if isValidId(txId) && isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
       allow list: if isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
@@ -670,6 +843,24 @@ service cloud.firestore {
                 existsAfter(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)/registrations/$(request.auth.uid))
               )
             )
+          ) ||
+          // Atomic 5% referral commission ledger entry created alongside depositor's instant verified deposit
+          (
+            isNotBlocked() &&
+            incoming().type == 'referral_commission' &&
+            incoming().status == 'approved' &&
+            incoming().method == 'referral' &&
+            'sourceUid' in incoming() &&
+            incoming().sourceUid == request.auth.uid &&
+            'sourceTxId' in incoming() &&
+            isValidId(incoming().sourceTxId) &&
+            'referredByUid' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+            incoming().uid == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referredByUid &&
+            existsAfter(/databases/$(database)/documents/transactions/$(incoming().sourceTxId)) &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().sourceTxId)).data.uid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().sourceTxId)).data.type == 'deposit' &&
+            getAfter(/databases/$(database)/documents/transactions/$(incoming().sourceTxId)).data.status == 'approved' &&
+            incoming().amount <= getAfter(/databases/$(database)/documents/transactions/$(incoming().sourceTxId)).data.amount * 0.05 + 0.01
           )
         );
 
@@ -693,7 +884,7 @@ service cloud.firestore {
       allow list: if isVerified();
 
       allow create: if isValidId(messageId) &&
-        isNotBlocked() &&
+        (isAdmin() || isNotChatMuted()) &&
         isValidChatMessage(incoming()) &&
         incoming().id == messageId &&
         incoming().uid == request.auth.uid &&
@@ -702,6 +893,18 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    // Telegram-style Pinned Message Metadata per Chat Channel
+    match /chatMeta/{channelId} {
+      allow get: if isValidId(channelId) && isVerified();
+      allow list: if isVerified();
+      allow create, update: if isValidId(channelId) &&
+        isAdmin() &&
+        isValidChatMeta(incoming()) &&
+        incoming().channelId == channelId &&
+        incoming().pinnedUpdatedAt == request.time;
+      allow delete: if isValidId(channelId) && isAdmin();
     }
 
     // Real-Time Notifications

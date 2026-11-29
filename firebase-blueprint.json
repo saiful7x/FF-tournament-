@@ -17,8 +17,12 @@
         "wins": { "type": "number" },
         "kills": { "type": "number" },
         "isBlocked": { "type": "boolean" },
+        "isChatMuted": { "type": "boolean" },
         "blockReason": { "type": "string", "maxLength": 200 },
         "role": { "type": "string", "enum": ["player", "admin"] },
+        "referredByUid": { "type": "string", "maxLength": 128 },
+        "referredByCode": { "type": "string", "maxLength": 20 },
+        "referralEarnings": { "type": "number" },
         "lastMatchId": { "type": "string", "maxLength": 128 },
         "lastTxId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -53,14 +57,34 @@
     },
     "AdminRecord": {
       "title": "AdminRecord",
-      "description": "Trusted admin registry document.",
+      "description": "Trusted admin and sub-admin registry document.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "playerCode": { "type": "string", "maxLength": 20 },
+        "roleType": { "type": "string", "enum": ["super_admin", "sub_admin"] },
+        "grantedBy": { "type": "string", "maxLength": 128 },
         "grantedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "grantedAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Code-based referral relationship tracking 5% deposit commission earned for the referrer.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerCode": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "referrerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerCode": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "totalCommissionEarned": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "playerCode", "displayName", "referrerUid", "referrerCode", "totalCommissionEarned", "createdAt", "updatedAt"]
     },
     "Tournament": {
       "title": "Tournament",
@@ -223,13 +247,15 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "playerCode": { "type": "string", "minLength": 4, "maxLength": 20 },
         "accountName": { "type": "string", "minLength": 1, "maxLength": 50 },
-        "type": { "type": "string", "enum": ["deposit", "withdrawal", "entry_fee", "win_payout", "refund"] },
+        "type": { "type": "string", "enum": ["deposit", "withdrawal", "entry_fee", "win_payout", "refund", "referral_commission"] },
         "amount": { "type": "number" },
-        "method": { "type": "string", "enum": ["bkash", "nagad", "rocket", "binance", "upi", "card", "wallet", "admin_payout"] },
+        "method": { "type": "string", "enum": ["bkash", "nagad", "rocket", "binance", "upi", "card", "wallet", "admin_payout", "referral"] },
         "accountNumber": { "type": "string", "maxLength": 40 },
         "trxReference": { "type": "string", "maxLength": 60 },
         "trxKey": { "type": "string", "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
         "tournamentId": { "type": "string", "maxLength": 128 },
+        "sourceUid": { "type": "string", "maxLength": 128 },
+        "sourceTxId": { "type": "string", "maxLength": 128 },
         "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "adminNote": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -250,7 +276,7 @@
     },
     "ChatMessage": {
       "title": "ChatMessage",
-      "description": "Real-time global group chat message.",
+      "description": "Real-time global group chat message with optional reply metadata.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -260,9 +286,28 @@
         "senderName": { "type": "string", "minLength": 1, "maxLength": 50 },
         "isAdminSender": { "type": "boolean" },
         "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "replyToUid": { "type": "string", "maxLength": 128 },
+        "replyToPlayerCode": { "type": "string", "maxLength": 20 },
+        "replyToSender": { "type": "string", "maxLength": 50 },
+        "replyToText": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "channelId", "uid", "playerCode", "senderName", "isAdminSender", "text", "createdAt"]
+    },
+    "ChatMeta": {
+      "title": "ChatMeta",
+      "description": "Telegram-style pinned post metadata per chat channel managed by admins.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "pinnedMessageId": { "type": "string", "maxLength": 128 },
+        "pinnedText": { "type": "string", "maxLength": 400 },
+        "pinnedSenderName": { "type": "string", "maxLength": 50 },
+        "pinnedSenderUid": { "type": "string", "maxLength": 128 },
+        "pinnedUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelId", "pinnedUpdatedAt"]
     },
     "NotificationItem": {
       "title": "NotificationItem",
@@ -292,6 +337,7 @@
         "supportGroupLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
         "supportGroupUrl": { "type": "string", "maxLength": 200 },
         "popupEnabled": { "type": "boolean" },
+        "appTheme": { "type": "string", "enum": ["emerald_ops", "crimson_fury", "cyber_blue", "royal_gold", "violet_storm"] },
         "arenaBannerImage": { "type": "string", "maxLength": 500 },
         "arenaBannerTag": { "type": "string", "maxLength": 60 },
         "arenaBannerTitle": { "type": "string", "maxLength": 120 },
@@ -360,13 +406,21 @@
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Real-time global group chat messages."
     },
+    "/chatMeta/{channelId}": {
+      "schema": { "$ref": "#/entities/ChatMeta" },
+      "description": "Pinned post metadata per chat channel."
+    },
+    "/referrals/{uid}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Referral code attribution and 5% deposit commission totals."
+    },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/NotificationItem" },
       "description": "User-targeted and broadcast notifications."
     },
     "/appSettings/{settingId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
-      "description": "Public admin-configured support Telegram and post-login popup links."
+      "description": "Public admin-configured support Telegram, theme, banner, and post-login popup links."
     }
   }
 }

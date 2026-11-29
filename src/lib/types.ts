@@ -1,10 +1,73 @@
 export type TournamentMode = 'br_solo' | 'br_duo' | 'lone_wolf' | 'cs';
 export type TournamentStatus = 'upcoming' | 'live' | 'completed' | 'cancelled';
-export type TransactionType = 'deposit' | 'withdrawal' | 'entry_fee' | 'win_payout' | 'refund';
+export type TransactionType =
+  | 'deposit'
+  | 'withdrawal'
+  | 'entry_fee'
+  | 'win_payout'
+  | 'refund'
+  | 'referral_commission';
 export type GatewayMethodId = 'bkash' | 'nagad' | 'rocket' | 'binance' | 'upi';
-export type PaymentMethod = GatewayMethodId | 'card' | 'wallet' | 'admin_payout';
+export type PaymentMethod = GatewayMethodId | 'card' | 'wallet' | 'admin_payout' | 'referral';
 export type TransactionStatus = 'pending' | 'approved' | 'rejected';
 export type NotificationCategory = 'match' | 'finance' | 'security' | 'system';
+
+export type AppThemeId =
+  | 'emerald_ops'
+  | 'crimson_fury'
+  | 'cyber_blue'
+  | 'royal_gold'
+  | 'violet_storm';
+
+export const APP_THEMES: Array<{
+  id: AppThemeId;
+  label: string;
+  description: string;
+  accentHex: string;
+  secondaryHex: string;
+  bgHex: string;
+}> = [
+  {
+    id: 'emerald_ops',
+    label: 'Emerald Ops',
+    description: 'Signature tactical matrix green & cyan HUD',
+    accentHex: '#10B981',
+    secondaryHex: '#22D3EE',
+    bgHex: '#040807',
+  },
+  {
+    id: 'crimson_fury',
+    label: 'Crimson Fury',
+    description: 'High-heat battle scarlet & ember glow',
+    accentHex: '#F43F5E',
+    secondaryHex: '#FB923C',
+    bgHex: '#0B0406',
+  },
+  {
+    id: 'cyber_blue',
+    label: 'Cyber Blue',
+    description: 'Electric cobalt & arctic neon wireframe',
+    accentHex: '#38BDF8',
+    secondaryHex: '#818CF8',
+    bgHex: '#040810',
+  },
+  {
+    id: 'royal_gold',
+    label: 'Royal Gold',
+    description: 'Championship amber gold & obsidian black',
+    accentHex: '#F59E0B',
+    secondaryHex: '#FDE047',
+    bgHex: '#090704',
+  },
+  {
+    id: 'violet_storm',
+    label: 'Violet Storm',
+    description: 'Esports neon purple & plasma magenta',
+    accentHex: '#A855F7',
+    secondaryHex: '#EC4899',
+    bgHex: '#07040C',
+  },
+];
 
 export interface PaymentMethodConfig {
   id: GatewayMethodId;
@@ -25,6 +88,7 @@ export interface AppConfig {
   supportGroupLabel: string;
   supportGroupUrl: string;
   popupEnabled: boolean;
+  appTheme?: AppThemeId;
   arenaBannerImage?: string;
   arenaBannerTag?: string;
   arenaBannerTitle?: string;
@@ -42,6 +106,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   supportGroupLabel: 'Support Group',
   supportGroupUrl: '',
   popupEnabled: true,
+  appTheme: 'emerald_ops',
   arenaBannerImage: './src/assets/images/hero_tactical_arena_1795866094051.jpg',
   arenaBannerTag: 'Active Tournament Operations',
   arenaBannerTitle: 'Deploy Into Verified Free Fire Custom Rooms',
@@ -172,10 +237,35 @@ export interface UserProfile {
   wins: number;
   kills: number;
   isBlocked: boolean;
+  isChatMuted?: boolean;
   blockReason?: string;
   role: 'player' | 'admin';
+  referredByUid?: string;
+  referredByCode?: string;
+  referralEarnings?: number;
   lastMatchId?: string;
   lastTxId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AdminRecord {
+  uid: string;
+  email: string;
+  displayName?: string;
+  playerCode?: string;
+  roleType?: 'super_admin' | 'sub_admin';
+  grantedBy?: string;
+  grantedAt?: unknown;
+}
+
+export interface ReferralRecord {
+  uid: string;
+  playerCode: string;
+  displayName: string;
+  referrerUid: string;
+  referrerCode: string;
+  totalCommissionEarned: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -255,6 +345,8 @@ export interface TransactionRecord {
   trxReference?: string;
   trxKey?: string;
   tournamentId?: string;
+  sourceUid?: string;
+  sourceTxId?: string;
   status: TransactionStatus;
   adminNote?: string;
   createdAt?: unknown;
@@ -269,7 +361,21 @@ export interface ChatMessage {
   senderName: string;
   isAdminSender: boolean;
   text: string;
+  replyToId?: string;
+  replyToUid?: string;
+  replyToPlayerCode?: string;
+  replyToSender?: string;
+  replyToText?: string;
   createdAt?: unknown;
+}
+
+export interface ChatMeta {
+  channelId: string;
+  pinnedMessageId?: string;
+  pinnedText?: string;
+  pinnedSenderName?: string;
+  pinnedSenderUid?: string;
+  pinnedUpdatedAt?: unknown;
 }
 
 export interface NotificationItem {

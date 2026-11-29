@@ -68,14 +68,41 @@ export function AuthGate() {
           });
           nativeSocialLoginReady = true;
         }
-        const response = await SocialLogin.login({
-          provider: 'google',
-          options: {
-            style: 'standard',
-          },
-        });
-        const idToken =
-          response.result.responseType === 'online' ? response.result.idToken : null;
+
+        const attemptNativeLogin = async (style: 'bottom' | 'standard') => {
+          const response = await SocialLogin.login({
+            provider: 'google',
+            options:
+              style === 'bottom'
+                ? {
+                    style: 'bottom',
+                    filterByAuthorizedAccounts: false,
+                    autoSelectEnabled: false,
+                    forcePrompt: true,
+                  }
+                : {
+                    style: 'standard',
+                  },
+          });
+          return response.result.responseType === 'online' ? response.result.idToken : null;
+        };
+
+        let idToken: string | null = null;
+        try {
+          // Bottom sheet GetGoogleIdOption avoids MIUI/Android GetSignInWithGoogleOption reauth loops
+          idToken = await attemptNativeLogin('bottom');
+        } catch (firstErr) {
+          const firstMsg =
+            firstErr instanceof Error ? firstErr.message : String(firstErr || '');
+          const lowerFirst = firstMsg.toLowerCase();
+          if (lowerFirst.includes('cancel') || lowerFirst.includes('dismiss')) {
+            throw firstErr;
+          }
+          // Clear any cached Credential Manager token and retry once with standard Google picker
+          await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+          idToken = await attemptNativeLogin('standard');
+        }
+
         if (!idToken) {
           throw new Error('Google ID token was not returned by Android Credential Manager.');
         }
@@ -85,15 +112,18 @@ export function AuthGate() {
         await signInWithPopup(auth, googleProvider);
       }
     } catch (err) {
-      const rawMessage = err instanceof Error ? err.message : String(err || 'Google authentication failed.');
+      const rawMessage =
+        err instanceof Error ? err.message : String(err || 'Google authentication failed.');
       const lower = rawMessage.toLowerCase();
       if (
+        lower.includes('[16]') ||
+        lower.includes('reauth failed') ||
         lower.includes('28444') ||
         lower.includes('developer console') ||
         lower.includes('developer_error')
       ) {
         setErrorMsg(
-          'Android APK Google Sign-In needs your APK SHA-1 fingerprint added in Firebase Console (Project Settings > Add Android app: com.ffops.arena). Copy the SHA-1 from your GitHub Actions build summary, or use Email & Password below.'
+          'Android APK Google Sign-In failed ([16] SHA-1 / OAuth mismatch). Fix: Open Firebase Console → Project Settings → Your Apps → Add Android app "com.ffops.arena" with the SHA-1 printed in your latest GitHub Actions build summary (and save a fixed ANDROID_KEYSTORE_BASE64 secret so SHA-1 stays permanent). You can also Sign In / Sign Up right below using Email & Password!'
         );
       } else if (!lower.includes('cancel') && !lower.includes('dismiss')) {
         setErrorMsg(rawMessage);

@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { deleteApp, initializeApp } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
   deleteField,
   doc,
+  getDoc,
   increment,
   onSnapshot,
   orderBy,
@@ -17,6 +26,7 @@ import {
   Award,
   Ban,
   BellPlus,
+  Check,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -26,6 +36,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   Lock,
+  Palette,
   Plus,
   Save,
   Search,
@@ -37,20 +48,27 @@ import {
   Trophy,
   Unlock,
   Upload,
+  UserCog,
+  UserPlus,
   Users,
   Wallet,
   XCircle,
   Zap,
 } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
+  generatePlayerCode,
   generateSafeId,
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
 import {
+  AdminRecord,
+  APP_THEMES,
   AppConfig,
+  AppThemeId,
   DEFAULT_APP_CONFIG,
   GATEWAY_METHODS_META,
   GatewayMethodId,
@@ -75,6 +93,7 @@ interface AdminPanelProps {
   currentProfile: UserProfile;
   currentEmail: string;
   isFirebaseAdmin: boolean;
+  isPrimarySuperAdmin: boolean;
   players: UserProfile[];
   tournaments: Tournament[];
   paymentMethods: PaymentMethodConfig[];
@@ -86,6 +105,7 @@ export function AdminPanel({
   currentProfile,
   currentEmail,
   isFirebaseAdmin,
+  isPrimarySuperAdmin,
   players,
   tournaments,
   paymentMethods,
@@ -102,14 +122,22 @@ export function AdminPanel({
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
-  const [section, setSection] = useState<'users' | 'matches' | 'gateway' | 'finance' | 'alerts' | 'settings'>('users');
+  const [section, setSection] = useState<
+    'users' | 'admins' | 'matches' | 'gateway' | 'finance' | 'alerts' | 'settings'
+  >('users');
   const [showGuide, setShowGuide] = useState(false);
   const [allTransactions, setAllTransactions] = useState<TransactionRecord[]>([]);
 
   useEffect(() => {
     let active = true;
     fetch('/api/admin/status')
-      .then((res) => res.json())
+      .then(async (res) => {
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) {
+          throw new Error('non_json');
+        }
+        return res.json();
+      })
       .then((data) => {
         if (!active) return;
         setAuthStatus({
@@ -120,12 +148,15 @@ export function AdminPanel({
       })
       .catch(() => {
         if (!active) return;
+        if (Capacitor.isNativePlatform() && isFirebaseAdmin) {
+          setAdminToken('native-firebase-admin');
+        }
         setAuthStatus({ loading: false, configured: true, source: 'env' });
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [isFirebaseAdmin]);
 
   useEffect(() => {
     if (!adminToken || !isFirebaseAdmin) return;
@@ -308,6 +339,18 @@ export function AdminPanel({
             </button>
             <button
               type="button"
+              onClick={() => setSection('admins')}
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                section === 'admins'
+                  ? 'bg-emerald-500 text-[#040807] font-semibold'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
+              <UserCog className="w-3.5 h-3.5" />
+              <span>Sub-Admins</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setSection('matches')}
               className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                 section === 'matches'
@@ -363,8 +406,8 @@ export function AdminPanel({
                   : 'text-emerald-100/70 hover:text-white'
               }`}
             >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>Banner & Support</span>
+              <Palette className="w-3.5 h-3.5" />
+              <span>Theme, Banner & Support</span>
             </button>
             <button
               type="button"
@@ -387,9 +430,9 @@ export function AdminPanel({
         {showGuide && (
           <div className="p-4 rounded-xl glass-subpanel grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-emerald-100/80">
             <div>
-              <div className="text-emerald-400 font-semibold mb-1">1. Users & UID Control</div>
+              <div className="text-emerald-400 font-semibold mb-1">1. Users & Sub-Admins</div>
               <p className="leading-relaxed">
-                Search any player by their FF-XXXXXX Unique ID, Firebase UID, or FF IGN to inspect balance and block/unban access.
+                Search players by FF-XXXXXX ID, block/unban access, or create/promote Sub-Admin accounts that get full Admin Panel access on sign-in.
               </p>
             </div>
             <div>
@@ -399,15 +442,15 @@ export function AdminPanel({
               </p>
             </div>
             <div>
-              <div className="text-emerald-400 font-semibold mb-1">3. Auto Payment Gateway & TrxID Sync</div>
+              <div className="text-emerald-400 font-semibold mb-1">3. Gateway & 5% Referral Commission</div>
               <p className="leading-relaxed">
-                Enable payment methods and set your receiving numbers in Gateway. Sync incoming TrxIDs (or paste SMS) so users who paid get credited automatically within seconds; unpaid TrxIDs enter Pending.
+                Enable payment methods and sync TrxIDs. Approved deposits automatically credit 5% referral commission to the depositor&apos;s referrer.
               </p>
             </div>
             <div>
-              <div className="text-emerald-400 font-semibold mb-1">4. Floating Support & Welcome Popup</div>
+              <div className="text-emerald-400 font-semibold mb-1">4. App Theme, Banner & Support</div>
               <p className="leading-relaxed">
-                Configure your Telegram support handle for the floating bottom support button and customize the post-login popup message, Official Channel, and Support Group buttons anytime.
+                Switch the global app color theme, update the Arena banner photo, configure Telegram support, and manage the Welcome Popup live.
               </p>
             </div>
           </div>
@@ -416,6 +459,14 @@ export function AdminPanel({
 
       {section === 'users' && (
         <AdminUsersSection players={players} allTransactions={allTransactions} />
+      )}
+
+      {section === 'admins' && (
+        <AdminSubAdminsSection
+          currentProfile={currentProfile}
+          isPrimarySuperAdmin={isPrimarySuperAdmin}
+          players={players}
+        />
       )}
 
       {section === 'matches' && (
@@ -1854,7 +1905,10 @@ function AdminFinanceSection({
       const batch = writeBatch(db);
       const txRef = doc(db, 'transactions', tx.id);
       const userRef = doc(db, 'users', tx.uid);
-      const userDoc = players.find((p) => p.uid === tx.uid);
+      const freshUserSnap = await getDoc(userRef);
+      const userDoc = freshUserSnap.exists()
+        ? (freshUserSnap.data() as UserProfile)
+        : players.find((p) => p.uid === tx.uid);
 
       batch.update(txRef, {
         status: decision,
@@ -1867,14 +1921,71 @@ function AdminFinanceSection({
 
       if (tx.type === 'deposit' && decision === 'approved' && userDoc) {
         batch.update(userRef, {
-          walletBalance: Number((userDoc.walletBalance + tx.amount).toFixed(2)),
+          walletBalance: Number((Number(userDoc.walletBalance || 0) + tx.amount).toFixed(2)),
           updatedAt: serverTimestamp(),
         });
+
+        // Credit 5% referral commission to referrer if depositor redeemed a referral code
+        const referrerUid = userDoc.referredByUid || '';
+        const commission = Math.round(tx.amount * 5) / 100;
+        if (referrerUid && referrerUid !== tx.uid && commission > 0) {
+          const referrerSnap = await getDoc(doc(db, 'users', referrerUid));
+          if (referrerSnap.exists()) {
+            const referrerData = referrerSnap.data() as UserProfile;
+            const commTxId = generateSafeId('ref');
+            const prevBalance = Number(referrerData.walletBalance || 0);
+            const prevRefEarnings = Number(referrerData.referralEarnings || 0);
+
+            batch.set(doc(db, 'transactions', commTxId), {
+              id: commTxId,
+              uid: referrerUid,
+              playerCode: referrerData.playerCode,
+              accountName: referrerData.displayName,
+              type: 'referral_commission',
+              amount: commission,
+              method: 'referral',
+              trxReference: `REF-${userDoc.playerCode}`,
+              sourceUid: tx.uid,
+              sourceTxId: tx.id,
+              status: 'approved',
+              adminNote: `5% Referral Commission from ${userDoc.playerCode}`,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+
+            batch.update(doc(db, 'users', referrerUid), {
+              walletBalance: Number((prevBalance + commission).toFixed(2)),
+              referralEarnings: Number((prevRefEarnings + commission).toFixed(2)),
+              lastTxId: commTxId,
+              updatedAt: serverTimestamp(),
+            });
+
+            const refRecordSnap = await getDoc(doc(db, 'referrals', tx.uid));
+            if (refRecordSnap.exists()) {
+              const prevEarned = Number(refRecordSnap.data().totalCommissionEarned || 0);
+              batch.update(doc(db, 'referrals', tx.uid), {
+                totalCommissionEarned: Number((prevEarned + commission).toFixed(2)),
+                updatedAt: serverTimestamp(),
+              });
+            }
+
+            const refNotifId = generateSafeId('notif');
+            batch.set(doc(db, 'notifications', refNotifId), {
+              id: refNotifId,
+              targetUid: referrerUid,
+              title: '5% Referral Commission Credited!',
+              body: `You earned ৳${commission.toLocaleString()} commission from ${userDoc.playerCode}'s ৳${tx.amount.toLocaleString()} deposit.`,
+              category: 'finance',
+              isRead: false,
+              createdAt: serverTimestamp(),
+            });
+          }
+        }
       }
 
       if (tx.type === 'withdrawal' && decision === 'rejected' && userDoc) {
         batch.update(userRef, {
-          walletBalance: Number((userDoc.walletBalance + tx.amount).toFixed(2)),
+          walletBalance: Number((Number(userDoc.walletBalance || 0) + tx.amount).toFixed(2)),
           updatedAt: serverTimestamp(),
         });
       }
@@ -2631,6 +2742,9 @@ function AdminSettingsSection({
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [bannerPreviewFailed, setBannerPreviewFailed] = useState(false);
 
+  const [appTheme, setAppTheme] = useState<AppThemeId>(
+    appConfig.appTheme || DEFAULT_APP_CONFIG.appTheme || 'emerald_ops'
+  );
   const [supportTelegram, setSupportTelegram] = useState(appConfig.supportTelegram);
   const [popupEnabled, setPopupEnabled] = useState(appConfig.popupEnabled);
   const [welcomeTitle, setWelcomeTitle] = useState(appConfig.welcomeTitle);
@@ -2644,9 +2758,11 @@ function AdminSettingsSection({
   );
   const [supportGroupUrl, setSupportGroupUrl] = useState(appConfig.supportGroupUrl);
   const [saving, setSaving] = useState(false);
+  const [applyingThemeId, setApplyingThemeId] = useState<AppThemeId | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
+    setAppTheme(appConfig.appTheme || DEFAULT_APP_CONFIG.appTheme || 'emerald_ops');
     setArenaBannerImage(appConfig.arenaBannerImage || defaultBannerImg);
     setArenaBannerTag(
       appConfig.arenaBannerTag || DEFAULT_APP_CONFIG.arenaBannerTag || 'Active Tournament Operations'
@@ -2728,48 +2844,70 @@ function AdminSettingsSection({
     }
   };
 
+  const buildSettingsPayload = (themeToSave: AppThemeId) => {
+    const cleanTitle = welcomeTitle.trim().slice(0, 100) || DEFAULT_APP_CONFIG.welcomeTitle;
+    const cleanBody = welcomeBody.trim().slice(0, 1000) || DEFAULT_APP_CONFIG.welcomeBody;
+    const cleanChannelLabel =
+      officialChannelLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.officialChannelLabel;
+    const cleanGroupLabel =
+      supportGroupLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.supportGroupLabel;
+    const cleanBannerImage = sanitizeDisplayImageUrl(arenaBannerImage, defaultBannerImg).slice(
+      0,
+      500
+    );
+    const cleanBannerTag =
+      arenaBannerTag.trim().slice(0, 60) ||
+      DEFAULT_APP_CONFIG.arenaBannerTag ||
+      'Active Tournament Operations';
+    const cleanBannerTitle =
+      arenaBannerTitle.trim().slice(0, 120) ||
+      DEFAULT_APP_CONFIG.arenaBannerTitle ||
+      'Deploy Into Verified Free Fire Custom Rooms';
+    const cleanBannerSubtitle =
+      arenaBannerSubtitle.trim().slice(0, 300) ||
+      DEFAULT_APP_CONFIG.arenaBannerSubtitle ||
+      '';
+
+    return {
+      supportTelegram: supportTelegram.trim().slice(0, 64),
+      popupEnabled: Boolean(popupEnabled),
+      welcomeTitle: cleanTitle,
+      welcomeBody: cleanBody,
+      officialChannelLabel: cleanChannelLabel,
+      officialChannelUrl: officialChannelUrl.trim().slice(0, 200),
+      supportGroupLabel: cleanGroupLabel,
+      supportGroupUrl: supportGroupUrl.trim().slice(0, 200),
+      appTheme: themeToSave,
+      arenaBannerImage: cleanBannerImage,
+      arenaBannerTag: cleanBannerTag,
+      arenaBannerTitle: cleanBannerTitle,
+      arenaBannerSubtitle: cleanBannerSubtitle,
+      updatedAt: serverTimestamp(),
+    };
+  };
+
+  const handleApplyThemeLive = async (themeId: AppThemeId) => {
+    setAppTheme(themeId);
+    setApplyingThemeId(themeId);
+    setFeedback(null);
+    try {
+      await setDoc(doc(db, 'appSettings', 'public'), buildSettingsPayload(themeId));
+      const meta = APP_THEMES.find((t) => t.id === themeId);
+      setFeedback(`App theme switched live to "${meta?.label || themeId}" for all players!`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
+    } finally {
+      setApplyingThemeId(null);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setFeedback(null);
     try {
-      const cleanTitle = welcomeTitle.trim().slice(0, 100) || DEFAULT_APP_CONFIG.welcomeTitle;
-      const cleanBody = welcomeBody.trim().slice(0, 1000) || DEFAULT_APP_CONFIG.welcomeBody;
-      const cleanChannelLabel =
-        officialChannelLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.officialChannelLabel;
-      const cleanGroupLabel =
-        supportGroupLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.supportGroupLabel;
-      const cleanBannerImage =
-        sanitizeDisplayImageUrl(arenaBannerImage, defaultBannerImg).slice(0, 500);
-      const cleanBannerTag =
-        arenaBannerTag.trim().slice(0, 60) ||
-        DEFAULT_APP_CONFIG.arenaBannerTag ||
-        'Active Tournament Operations';
-      const cleanBannerTitle =
-        arenaBannerTitle.trim().slice(0, 120) ||
-        DEFAULT_APP_CONFIG.arenaBannerTitle ||
-        'Deploy Into Verified Free Fire Custom Rooms';
-      const cleanBannerSubtitle =
-        arenaBannerSubtitle.trim().slice(0, 300) ||
-        DEFAULT_APP_CONFIG.arenaBannerSubtitle ||
-        '';
-
-      await setDoc(doc(db, 'appSettings', 'public'), {
-        supportTelegram: supportTelegram.trim().slice(0, 64),
-        popupEnabled: Boolean(popupEnabled),
-        welcomeTitle: cleanTitle,
-        welcomeBody: cleanBody,
-        officialChannelLabel: cleanChannelLabel,
-        officialChannelUrl: officialChannelUrl.trim().slice(0, 200),
-        supportGroupLabel: cleanGroupLabel,
-        supportGroupUrl: supportGroupUrl.trim().slice(0, 200),
-        arenaBannerImage: cleanBannerImage,
-        arenaBannerTag: cleanBannerTag,
-        arenaBannerTitle: cleanBannerTitle,
-        arenaBannerSubtitle: cleanBannerSubtitle,
-        updatedAt: serverTimestamp(),
-      });
-      setFeedback('Arena Banner, Support & Welcome Popup settings saved live for all players.');
+      await setDoc(doc(db, 'appSettings', 'public'), buildSettingsPayload(appTheme));
+      setFeedback('Theme, Arena Banner, Support & Welcome Popup settings saved live for all players.');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
     } finally {
@@ -2785,6 +2923,71 @@ function AdminSettingsSection({
           <span>{feedback}</span>
         </div>
       )}
+
+      {/* App Color Theme Selector */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Palette className="w-4 h-4 text-emerald-400" />
+              <span>App Color Theme Control</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              Tap any theme below to switch the entire app&apos;s look &amp; colors live for every player.
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-lg glass-subpanel text-[11px] font-semibold text-emerald-300">
+            Active: {APP_THEMES.find((t) => t.id === appTheme)?.label || 'Emerald Ops'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {APP_THEMES.map((themeItem) => {
+            const isSelected = appTheme === themeItem.id;
+            const isBusy = applyingThemeId === themeItem.id;
+            return (
+              <button
+                key={themeItem.id}
+                type="button"
+                disabled={Boolean(applyingThemeId)}
+                onClick={() => handleApplyThemeLive(themeItem.id)}
+                className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-3 min-h-[112px] ${
+                  isSelected
+                    ? 'bg-emerald-500/20 border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.28)]'
+                    : 'glass-subpanel border-emerald-500/20 hover:border-emerald-400/55'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-4 h-4 rounded-full border border-white/30"
+                      style={{ backgroundColor: themeItem.accentHex }}
+                    />
+                    <span
+                      className="w-4 h-4 rounded-full border border-white/30"
+                      style={{ backgroundColor: themeItem.secondaryHex }}
+                    />
+                    <span
+                      className="w-4 h-4 rounded-full border border-white/25"
+                      style={{ backgroundColor: themeItem.bgHex }}
+                    />
+                  </div>
+                  {isSelected && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                </div>
+
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    {isBusy ? 'Applying...' : themeItem.label}
+                  </div>
+                  <div className="text-[11px] text-emerald-200/65 mt-0.5 leading-snug">
+                    {themeItem.description}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* 0. Arena Hero Banner Config */}
       <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
@@ -3111,5 +3314,421 @@ function AdminSettingsSection({
         </button>
       </section>
     </form>
+  );
+}
+
+function AdminSubAdminsSection({
+  currentProfile,
+  isPrimarySuperAdmin,
+  players,
+}: {
+  currentProfile: UserProfile;
+  isPrimarySuperAdmin: boolean;
+  players: UserProfile[];
+}) {
+  const [adminList, setAdminList] = useState<AdminRecord[]>([]);
+  const [nameInput, setNameInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const [selectedPromoteUid, setSelectedPromoteUid] = useState('');
+  const [promoting, setPromoting] = useState(false);
+  const [revokingUid, setRevokingUid] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    const unsub = onSnapshot(
+      collection(db, 'admins'),
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as AdminRecord);
+        setAdminList(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'admins');
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  const adminUidSet = useMemo(() => new Set(adminList.map((a) => a.uid)), [adminList]);
+
+  const promotablePlayers = useMemo(
+    () =>
+      players.filter(
+        (p) => !adminUidSet.has(p.uid) && p.role !== 'admin' && p.uid !== currentProfile.uid
+      ),
+    [players, adminUidSet, currentProfile.uid]
+  );
+
+  const handleCreateSubAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+    const cleanName = nameInput.trim().slice(0, 50);
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!cleanName || !cleanEmail || passwordInput.length < 6) {
+      setFeedback({
+        type: 'err',
+        text: 'Enter Name, valid Email, and Password (minimum 6 characters).',
+      });
+      return;
+    }
+
+    setCreating(true);
+    const secondaryName = `subadmin_creator_${Date.now()}`;
+    const secApp = initializeApp(firebaseConfig, secondaryName);
+    const secAuth = getAuth(secApp);
+
+    try {
+      const cred = await createUserWithEmailAndPassword(secAuth, cleanEmail, passwordInput);
+      const newUid = cred.user.uid;
+      await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+
+      const playerCode = generatePlayerCode(newUid);
+      const batch = writeBatch(db);
+
+      batch.set(doc(db, 'admins', newUid), {
+        uid: newUid,
+        email: cleanEmail,
+        displayName: cleanName,
+        playerCode,
+        roleType: 'sub_admin',
+        grantedBy: currentProfile.uid,
+        grantedAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'users', newUid), {
+        uid: newUid,
+        playerCode,
+        displayName: cleanName,
+        ffIgn: '',
+        ffUid: '',
+        photoURL: '',
+        walletBalance: 0,
+        totalEarned: 0,
+        matchesPlayed: 0,
+        wins: 0,
+        kills: 0,
+        isBlocked: false,
+        isChatMuted: false,
+        blockReason: '',
+        role: 'admin',
+        referredByUid: '',
+        referredByCode: '',
+        referralEarnings: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'users', newUid, 'private', 'info'), {
+        uid: newUid,
+        email: cleanEmail,
+        updatedAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+
+      setNameInput('');
+      setEmailInput('');
+      setPasswordInput('');
+      setFeedback({
+        type: 'ok',
+        text: `Sub-Admin account created! Login Email: ${cleanEmail} (${playerCode}). Logging in with this account opens full Admin controls.`,
+      });
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      const message = err instanceof Error ? err.message : String(err);
+      if (code === 'auth/email-already-in-use') {
+        setFeedback({
+          type: 'err',
+          text: 'This email already exists. Have them sign in once, then promote their account using "Promote Existing Player" below.',
+        });
+      } else if (code === 'auth/operation-not-allowed') {
+        setFeedback({
+          type: 'err',
+          text: 'Enable Email/Password sign-in in Firebase Console -> Authentication -> Sign-in method to create email Sub-Admins, or promote an existing Google-signed-in player below.',
+        });
+      } else {
+        setFeedback({ type: 'err', text: message });
+      }
+    } finally {
+      await signOut(secAuth).catch(() => {});
+      await deleteApp(secApp).catch(() => {});
+      setCreating(false);
+    }
+  };
+
+  const handlePromotePlayer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPromoteUid) return;
+    const target = players.find((p) => p.uid === selectedPromoteUid);
+    if (!target) return;
+
+    setPromoting(true);
+    setFeedback(null);
+    try {
+      let resolvedEmail = `${target.playerCode.toLowerCase()}@ffops.local`;
+      const privSnap = await getDoc(doc(db, 'users', target.uid, 'private', 'info'));
+      if (privSnap.exists()) {
+        const privEmail = String(privSnap.data().email || '').trim();
+        if (privEmail) resolvedEmail = privEmail;
+      }
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'admins', target.uid), {
+        uid: target.uid,
+        email: resolvedEmail,
+        displayName: target.displayName,
+        playerCode: target.playerCode,
+        roleType: 'sub_admin',
+        grantedBy: currentProfile.uid,
+        grantedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', target.uid), {
+        role: 'admin',
+        updatedAt: serverTimestamp(),
+      });
+      const notifId = generateSafeId('notif');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: target.uid,
+        title: 'Sub-Admin Access Granted',
+        body: 'You have been promoted to Sub-Admin. Open the Admin tab to manage tournaments, finances, chat, and settings.',
+        category: 'security',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+
+      setSelectedPromoteUid('');
+      setFeedback({
+        type: 'ok',
+        text: `${target.displayName} (${target.playerCode}) is now a Sub-Admin with full Admin Panel access.`,
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `admins/${selectedPromoteUid}`);
+    } finally {
+      setPromoting(false);
+    }
+  };
+
+  const handleRevokeAdmin = async (record: AdminRecord) => {
+    if (record.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+      setFeedback({
+        type: 'err',
+        text: 'Primary Super Admin cannot be revoked.',
+      });
+      return;
+    }
+
+    setRevokingUid(record.uid);
+    setFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'admins', record.uid));
+      const userSnap = await getDoc(doc(db, 'users', record.uid));
+      if (userSnap.exists()) {
+        batch.update(doc(db, 'users', record.uid), {
+          role: 'player',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      setFeedback({
+        type: 'ok',
+        text: `Revoked Sub-Admin access for ${record.displayName || record.email}.`,
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `admins/${record.uid}`);
+    } finally {
+      setRevokingUid(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6 text-xs">
+      {feedback && (
+        <div
+          className={`p-3.5 rounded-xl border leading-relaxed ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-950/60 border-emerald-400/45 text-emerald-200'
+              : 'bg-red-950/60 border-red-500/45 text-red-200'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left: Create New Sub-Admin Account + Promote Existing Player */}
+        <div className="lg:col-span-5 space-y-6">
+          <form onSubmit={handleCreateSubAdmin} className="p-5 rounded-2xl glass-panel space-y-4">
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <UserPlus className="w-4 h-4 text-emerald-400" />
+              <span>Create Sub-Admin Account</span>
+            </div>
+            <p className="text-emerald-200/70 leading-relaxed">
+              Create a dedicated Sub-Admin email &amp; password account. Signing in with this
+              account grants full Admin Panel controls without touching your Super Admin session.
+            </p>
+
+            <label className="block space-y-1">
+              <span className="text-emerald-100/80">Sub-Admin Name *</span>
+              <input
+                type="text"
+                required
+                maxLength={50}
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder="e.g. Match Moderator 1"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-emerald-100/80">Login Email *</span>
+              <input
+                type="email"
+                required
+                maxLength={120}
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="subadmin@ffops.arena"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-emerald-100/80">Password * (min 6 characters)</span>
+              <input
+                type="password"
+                required
+                minLength={6}
+                maxLength={64}
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                placeholder="Create strong password"
+                className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={creating}
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50"
+            >
+              {creating ? 'Creating Sub-Admin...' : 'Create Sub-Admin Account'}
+            </button>
+          </form>
+
+          <form onSubmit={handlePromotePlayer} className="p-5 rounded-2xl glass-panel space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <ShieldCheck className="w-4 h-4 text-cyan-300" />
+              <span>Promote Existing Player to Sub-Admin</span>
+            </div>
+            <p className="text-emerald-200/65 leading-relaxed">
+              Already signed in via Google or Email? Pick their Player ID below to grant full Admin Panel access immediately.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                value={selectedPromoteUid}
+                onChange={(e) => setSelectedPromoteUid(e.target.value)}
+                className="flex-1 px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              >
+                <option value="">Select player ({promotablePlayers.length})...</option>
+                {promotablePlayers.map((p) => (
+                  <option key={p.uid} value={p.uid}>
+                    {p.playerCode} — {p.displayName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={promoting || !selectedPromoteUid}
+                className="min-h-[42px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] font-bold hover:bg-emerald-400 cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                {promoting ? 'Promoting...' : 'Promote'}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* Right: Active Sub-Admins Directory */}
+        <div className="lg:col-span-7 rounded-2xl glass-panel overflow-hidden">
+          <div className="px-5 py-4 border-b border-emerald-500/20 flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-white">Active Admin &amp; Sub-Admin Roster</h3>
+              <p className="text-[11px] text-emerald-200/60 mt-0.5">
+                Primary Super Admin ({BOOTSTRAPPED_ADMIN_EMAIL}) is permanently protected.
+                {isPrimarySuperAdmin ? ' · Signed in as Super Admin' : ''}
+              </p>
+            </div>
+            <span className="text-xs text-emerald-300 font-semibold tabular-nums">
+              {adminList.length} Listed
+            </span>
+          </div>
+
+          <div className="divide-y divide-emerald-500/15">
+            {/* Primary Super Admin Always Shown */}
+            <div className="p-4 flex items-center justify-between gap-3 bg-emerald-500/10">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-white font-bold">Primary Super Admin</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500 text-[#040807] text-[10px] font-bold">
+                    SUPER ADMIN
+                  </span>
+                </div>
+                <div className="text-emerald-300/85 mt-0.5 truncate">{BOOTSTRAPPED_ADMIN_EMAIL}</div>
+              </div>
+              <span className="text-[11px] text-emerald-300 font-semibold shrink-0">Protected</span>
+            </div>
+
+            {adminList.filter(
+              (a) => a.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+            ).length === 0 ? (
+              <div className="p-8 text-center text-emerald-200/65">
+                No additional Sub-Admins added yet. Create or promote one on the left.
+              </div>
+            ) : (
+              adminList
+                .filter((a) => a.email.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase())
+                .map((record) => (
+                  <div
+                    key={record.uid}
+                    className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-emerald-500/10"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-white font-semibold">
+                          {record.displayName || 'Sub-Admin'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 text-[10px] font-bold">
+                          SUB-ADMIN
+                        </span>
+                        {record.playerCode && (
+                          <span className="text-emerald-400 font-semibold tabular-nums">
+                            {record.playerCode}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-emerald-200/70 mt-0.5 truncate">{record.email}</div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={revokingUid === record.uid}
+                      onClick={() => handleRevokeAdmin(record)}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-red-600/90 text-white font-semibold hover:bg-red-500 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{revokingUid === record.uid ? 'Revoking...' : 'Revoke'}</span>
+                    </button>
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

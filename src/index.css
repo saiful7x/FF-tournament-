@@ -1,12 +1,133 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --theme-bg: #040807;
+  --theme-text: #ecfdf5;
+  --theme-grid-rgba: rgba(16, 185, 129, 0.06);
+  --theme-panel-bg: rgba(9, 19, 16, 0.74);
+  --theme-panel-border: rgba(16, 185, 129, 0.22);
+  --theme-panel-inset: rgba(52, 211, 153, 0.12);
+  --theme-subpanel-bg: rgba(5, 12, 10, 0.8);
+  --theme-subpanel-border: rgba(16, 185, 129, 0.16);
+  --theme-scroll-thumb: #134e4a;
+  --theme-scroll-hover: #10b981;
+}
+
+:root[data-theme="crimson_fury"] {
+  --color-emerald-50: #fff1f2;
+  --color-emerald-100: #ffe4e6;
+  --color-emerald-200: #fecdd3;
+  --color-emerald-300: #fda4af;
+  --color-emerald-400: #fb7185;
+  --color-emerald-500: #f43f5e;
+  --color-emerald-600: #e11d48;
+  --color-emerald-700: #be123c;
+  --color-emerald-900: #881337;
+  --color-emerald-950: #4c0519;
+  --color-cyan-200: #fed7aa;
+  --color-cyan-300: #fdba74;
+  --color-cyan-400: #fb923c;
+  --color-cyan-500: #f97316;
+  --theme-bg: #0b0406;
+  --theme-text: #fff1f2;
+  --theme-grid-rgba: rgba(244, 63, 94, 0.07);
+  --theme-panel-bg: rgba(22, 8, 12, 0.78);
+  --theme-panel-border: rgba(244, 63, 94, 0.25);
+  --theme-panel-inset: rgba(251, 113, 133, 0.12);
+  --theme-subpanel-bg: rgba(14, 5, 8, 0.84);
+  --theme-subpanel-border: rgba(244, 63, 94, 0.18);
+  --theme-scroll-thumb: #881337;
+  --theme-scroll-hover: #f43f5e;
+}
+
+:root[data-theme="cyber_blue"] {
+  --color-emerald-50: #f0f9ff;
+  --color-emerald-100: #e0f2fe;
+  --color-emerald-200: #bae6fd;
+  --color-emerald-300: #7dd3fc;
+  --color-emerald-400: #38bdf8;
+  --color-emerald-500: #0ea5e9;
+  --color-emerald-600: #0284c7;
+  --color-emerald-700: #0369a1;
+  --color-emerald-900: #0c4a6e;
+  --color-emerald-950: #082f49;
+  --color-cyan-200: #c7d2fe;
+  --color-cyan-300: #a5b4fc;
+  --color-cyan-400: #818cf8;
+  --color-cyan-500: #6366f1;
+  --theme-bg: #040810;
+  --theme-text: #f0f9ff;
+  --theme-grid-rgba: rgba(56, 189, 248, 0.07);
+  --theme-panel-bg: rgba(7, 15, 28, 0.78);
+  --theme-panel-border: rgba(56, 189, 248, 0.24);
+  --theme-panel-inset: rgba(125, 211, 252, 0.12);
+  --theme-subpanel-bg: rgba(5, 10, 20, 0.84);
+  --theme-subpanel-border: rgba(56, 189, 248, 0.18);
+  --theme-scroll-thumb: #0c4a6e;
+  --theme-scroll-hover: #38bdf8;
+}
+
+:root[data-theme="royal_gold"] {
+  --color-emerald-50: #fffbeb;
+  --color-emerald-100: #fef3c7;
+  --color-emerald-200: #fde68a;
+  --color-emerald-300: #fcd34d;
+  --color-emerald-400: #fbbf24;
+  --color-emerald-500: #f59e0b;
+  --color-emerald-600: #d97706;
+  --color-emerald-700: #b45309;
+  --color-emerald-900: #78350f;
+  --color-emerald-950: #451a03;
+  --color-cyan-200: #fef08a;
+  --color-cyan-300: #fde047;
+  --color-cyan-400: #facc15;
+  --color-cyan-500: #eab308;
+  --theme-bg: #090704;
+  --theme-text: #fffbeb;
+  --theme-grid-rgba: rgba(245, 158, 11, 0.07);
+  --theme-panel-bg: rgba(20, 15, 7, 0.78);
+  --theme-panel-border: rgba(245, 158, 11, 0.25);
+  --theme-panel-inset: rgba(251, 191, 36, 0.12);
+  --theme-subpanel-bg: rgba(13, 10, 5, 0.84);
+  --theme-subpanel-border: rgba(245, 158, 11, 0.18);
+  --theme-scroll-thumb: #78350f;
+  --theme-scroll-hover: #f59e0b;
+}
+
+:root[data-theme="violet_storm"] {
+  --color-emerald-50: #faf5ff;
+  --color-emerald-100: #f3e8ff;
+  --color-emerald-200: #e9d5ff;
+  --color-emerald-300: #d8b4fe;
+  --color-emerald-400: #c084fc;
+  --color-emerald-500: #a855f7;
+  --color-emerald-600: #9333ea;
+  --color-emerald-700: #7e22ce;
+  --color-emerald-900: #581c87;
+  --color-emerald-950: #3b0764;
+  --color-cyan-200: #fbcfe8;
+  --color-cyan-300: #f9a8d4;
+  --color-cyan-400: #f472b6;
+  --color-cyan-500: #ec4899;
+  --theme-bg: #07040c;
+  --theme-text: #faf5ff;
+  --theme-grid-rgba: rgba(168, 85, 247, 0.07);
+  --theme-panel-bg: rgba(16, 8, 26, 0.78);
+  --theme-panel-border: rgba(168, 85, 247, 0.25);
+  --theme-panel-inset: rgba(192, 132, 252, 0.12);
+  --theme-subpanel-bg: rgba(11, 5, 18, 0.84);
+  --theme-subpanel-border: rgba(168, 85, 247, 0.18);
+  --theme-scroll-thumb: #581c87;
+  --theme-scroll-hover: #a855f7;
+}
+
 @layer base {
   html,
   body {
     font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    background-color: #040807;
-    color: #ecfdf5;
+    background-color: var(--theme-bg);
+    color: var(--theme-text);
     letter-spacing: 0.01em;
   }
 
@@ -22,28 +143,34 @@
   font-variant-numeric: tabular-nums;
 }
 
+.theme-surface {
+  background-color: var(--theme-bg);
+  color: var(--theme-text);
+}
+
 .cyber-grid-bg {
+  background-color: var(--theme-bg);
   background-image:
-    linear-gradient(to right, rgba(16, 185, 129, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(16, 185, 129, 0.06) 1px, transparent 1px);
+    linear-gradient(to right, var(--theme-grid-rgba) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--theme-grid-rgba) 1px, transparent 1px);
   background-size: 36px 36px;
 }
 
 .glass-panel {
-  background: rgba(9, 19, 16, 0.72);
+  background: var(--theme-panel-bg);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(16, 185, 129, 0.2);
+  border: 1px solid var(--theme-panel-border);
   box-shadow:
     0 20px 50px -24px rgba(0, 0, 0, 0.85),
-    inset 0 1px 0 0 rgba(52, 211, 153, 0.12);
+    inset 0 1px 0 0 var(--theme-panel-inset);
 }
 
 .glass-subpanel {
-  background: rgba(5, 12, 10, 0.78);
+  background: var(--theme-subpanel-bg);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(16, 185, 129, 0.14);
+  border: 1px solid var(--theme-subpanel-border);
 }
 
 @keyframes blink-cursor {
@@ -107,21 +234,21 @@
   }
 }
 
-/* Custom emerald dark scrollbar */
+/* Theme-aware dark scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #040807;
+  background: var(--theme-bg);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #134e4a;
+  background: var(--theme-scroll-thumb);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #10b981;
+  background: var(--theme-scroll-hover);
 }

@@ -298,80 +298,16 @@ export function TournamentsView({
 
   return (
     <div className="space-y-8">
-      {/* Hero 3D Tactical Showcase */}
-      <TiltCard3D className="rounded-2xl glass-panel">
-        <section className="relative overflow-hidden rounded-2xl">
-          <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-            <div className="lg:col-span-7 p-6 lg:p-8 flex flex-col justify-between space-y-5 relative z-10">
-              <div className="space-y-3">
-                <div className="text-xs text-emerald-400 font-semibold">
-                  {bannerTag}
-                </div>
-                <h1 className="text-2xl lg:text-3xl font-bold text-white leading-tight [text-wrap:balance]">
-                  {bannerTitle}
-                </h1>
-                <p className="text-xs lg:text-sm text-emerald-100/80 leading-relaxed max-w-xl">
-                  {bannerSubtitle}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter('upcoming')}
-                  className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_24px_rgba(16,185,129,0.35)]"
-                >
-                  Browse Open Matches
-                </button>
-                <button
-                  type="button"
-                  onClick={onNavigateDeposit}
-                  className="min-h-[44px] px-4 py-2 rounded-lg glass-subpanel text-emerald-100 text-xs font-medium hover:border-emerald-400/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Deposit Funds
-                </button>
-              </div>
-            </div>
-
-            <div className="lg:col-span-5 relative min-h-[210px] lg:min-h-[260px] flex items-center justify-center">
-              <img
-                src={bannerImageSrc}
-                alt={bannerTitle || 'FF-OPS Arena Command'}
-                referrerPolicy="no-referrer"
-                onError={() => setBannerImgFailed(true)}
-                className="w-full h-full object-cover opacity-60"
-              />
-              <div className="absolute inset-0 bg-gradient-to-r from-[#091310] via-[#091310]/45 to-emerald-950/30 lg:block hidden" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#091310] via-transparent to-transparent lg:hidden" />
-              <CyberCore3D className="absolute z-10 scale-90" />
-            </div>
-          </div>
-        </section>
-      </TiltCard3D>
-
-      {/* 4-Column Glassmorphic KPI Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl glass-panel space-y-1">
-          <div className="text-xs text-emerald-200/65">Open & Live Matches</div>
-          <div className="text-xl font-bold text-white tabular-nums">{activeCount}</div>
-        </div>
-        <div className="p-4 rounded-xl glass-panel space-y-1">
-          <div className="text-xs text-emerald-200/65">Active Prize Pool</div>
-          <div className="text-xl font-bold text-emerald-400 tabular-nums">
-            ৳{totalPrizePool.toLocaleString()}
-          </div>
-        </div>
-        <div className="p-4 rounded-xl glass-panel space-y-1">
-          <div className="text-xs text-emerald-200/65">Wallet Balance</div>
-          <div className="text-xl font-bold text-white tabular-nums">
-            ৳{profile.walletBalance.toLocaleString()}
-          </div>
-        </div>
-        <div className="p-4 rounded-xl glass-panel space-y-1">
-          <div className="text-xs text-emerald-200/65">Your Unique Player ID</div>
-          <div className="text-xl font-bold text-emerald-400 tabular-nums">
-            {profile.playerCode}
-          </div>
+      {/* Top Arena Banner Photo Only (Clean Visual Showcase) */}
+      <section className="rounded-2xl glass-panel overflow-hidden border border-emerald-500/25">
+        <div className="relative w-full h-44 sm:h-60 lg:h-72 bg-[#040807] overflow-hidden">
+          <img
+            src={bannerImageSrc}
+            alt={bannerTitle || 'FF-OPS Arena Banner'}
+            referrerPolicy="no-referrer"
+            onError={() => setBannerImgFailed(true)}
+            className="w-full h-full object-cover"
+          />
         </div>
       </section>
 
@@ -462,6 +398,9 @@ export function TournamentsView({
                   : match.mode === 'lone_wolf'
                     ? 'text-amber-400'
                     : 'text-orange-400';
+
+            const isCompleted = match.status === 'completed';
+            const isCancelled = match.status === 'cancelled';
 
             return (
               <TiltCard3D
@@ -585,15 +524,30 @@ export function TournamentsView({
                     </div>
                   </div>
 
+                  {/* Highlighted Join Match CTA */}
                   <div className="px-5 pb-5">
                     <button
                       type="button"
                       onClick={() => setSelectedTournamentId(match.id)}
-                      className="w-full min-h-[44px] py-2.5 px-4 rounded-lg glass-subpanel text-white text-xs font-semibold hover:border-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      className={`w-full min-h-[48px] py-3 px-4 rounded-xl text-xs font-extrabold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center gap-2 ${
+                        isCompleted || isCancelled
+                          ? 'glass-subpanel text-emerald-100 hover:border-emerald-400 hover:text-white'
+                          : 'bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] shadow-[0_8px_28px_rgba(16,185,129,0.45)] ring-2 ring-emerald-300/60 hover:brightness-110 active:scale-[0.99]'
+                      }`}
                     >
-                      {match.status === 'completed'
-                        ? 'View Match Results'
-                        : 'Open Lobby & Choose Slot'}
+                      <Crosshair className="w-4 h-4 shrink-0" />
+                      <span>
+                        {isCompleted
+                          ? 'View Match Results'
+                          : isCancelled
+                            ? 'Match Cancelled'
+                            : match.status === 'live'
+                              ? 'LIVE LOBBY · View Room'
+                              : match.entryFee === 0
+                                ? 'JOIN FREE MATCH · Select Slot'
+                                : `JOIN MATCH · ৳${match.entryFee} Entry`}
+                      </span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
                     </button>
                   </div>
                 </article>
@@ -602,6 +556,68 @@ export function TournamentsView({
           })}
         </section>
       )}
+
+      {/* Bottom Arena Summary & Live Stats (Moved below matches as requested) */}
+      <section className="space-y-4 pt-2 border-t border-emerald-500/20">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-4 rounded-xl glass-panel space-y-1">
+            <div className="text-xs text-emerald-200/65">Open & Live Matches</div>
+            <div className="text-xl font-bold text-white tabular-nums">{activeCount}</div>
+          </div>
+          <div className="p-4 rounded-xl glass-panel space-y-1">
+            <div className="text-xs text-emerald-200/65">Active Prize Pool</div>
+            <div className="text-xl font-bold text-emerald-400 tabular-nums">
+              ৳{totalPrizePool.toLocaleString()}
+            </div>
+          </div>
+          <div className="p-4 rounded-xl glass-panel space-y-1">
+            <div className="text-xs text-emerald-200/65">Wallet Balance</div>
+            <div className="text-xl font-bold text-white tabular-nums">
+              ৳{profile.walletBalance.toLocaleString()}
+            </div>
+          </div>
+          <div className="p-4 rounded-xl glass-panel space-y-1">
+            <div className="text-xs text-emerald-200/65">Your Unique Player ID</div>
+            <div className="text-xl font-bold text-emerald-400 tabular-nums">
+              {profile.playerCode}
+            </div>
+          </div>
+        </div>
+
+        <TiltCard3D className="rounded-2xl glass-panel">
+          <div className="p-6 lg:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="space-y-2.5 max-w-2xl">
+              <div className="text-xs text-emerald-400 font-semibold">{bannerTag}</div>
+              <h1 className="text-xl lg:text-2xl font-bold text-white leading-tight [text-wrap:balance]">
+                {bannerTitle}
+              </h1>
+              <p className="text-xs lg:text-sm text-emerald-100/80 leading-relaxed">
+                {bannerSubtitle}
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('upcoming');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_24px_rgba(16,185,129,0.35)]"
+                >
+                  Browse Open Matches
+                </button>
+                <button
+                  type="button"
+                  onClick={onNavigateDeposit}
+                  className="min-h-[44px] px-4 py-2 rounded-lg glass-subpanel text-emerald-100 text-xs font-medium hover:border-emerald-400/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Deposit Funds
+                </button>
+              </div>
+            </div>
+            <CyberCore3D className="hidden lg:flex shrink-0 scale-90" />
+          </div>
+        </TiltCard3D>
+      </section>
 
       {selectedTournament && (
         <TournamentDetailModal

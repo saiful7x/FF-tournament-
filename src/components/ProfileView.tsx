@@ -1,5 +1,16 @@
-import { useMemo, useState } from 'react';
-import { doc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  collection,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -12,9 +23,11 @@ import {
   Lock,
   Save,
   ShieldAlert,
+  Sparkles,
   Unlock,
   User as UserIcon,
   UserCheck,
+  Users,
   Wallet,
   X,
   Zap,
@@ -25,7 +38,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import { TransactionRecord, UserProfile } from '../lib/types';
+import { ReferralRecord, TransactionRecord, UserProfile } from '../lib/types';
 import { TiltCard3D } from './TiltCard3D';
 
 interface ProfileViewProps {
@@ -58,7 +71,16 @@ export function ProfileView({
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
-  const [copiedRef, setCopiedRef] = useState(false);
+  const [copiedRefCode, setCopiedRefCode] = useState(false);
+
+  // Code-based Referral State
+  const [redeemCodeInput, setRedeemCodeInput] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [redeemFeedback, setRedeemFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+  const [referredFriends, setReferredFriends] = useState<ReferralRecord[]>([]);
 
   // Withdrawal Modal State
   const [withdrawOpen, setWithdrawOpen] = useState(false);
@@ -69,6 +91,25 @@ export function ProfileView({
   const [wFeedback, setWFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
+
+  useEffect(() => {
+    const q = query(
+      collection(db, 'referrals'),
+      where('referrerUid', '==', profile.uid)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as ReferralRecord);
+        list.sort((a, b) => Number(b.totalCommissionEarned || 0) - Number(a.totalCommissionEarned || 0));
+        setReferredFriends(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'referrals');
+      }
+    );
+    return () => unsub();
+  }, [profile.uid]);
 
   const winRate =
     profile.matchesPlayed > 0
@@ -102,11 +143,6 @@ export function ProfileView({
     return { currentLabel, nextTier, targetAmount, pct, remaining, isMax, earned };
   }, [profile.totalEarned]);
 
-  const referralUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/?ref=${profile.playerCode}`
-      : `https://ff-ops.arena/?ref=${profile.playerCode}`;
-
   const copyPlayerCode = async () => {
     try {
       await navigator.clipboard.writeText(profile.playerCode);
@@ -117,13 +153,99 @@ export function ProfileView({
     }
   };
 
-  const copyReferralLink = async () => {
+  const copyReferralCode = async () => {
     try {
-      await navigator.clipboard.writeText(referralUrl);
-      setCopiedRef(true);
-      window.setTimeout(() => setCopiedRef(false), 1500);
+      await navigator.clipboard.writeText(profile.playerCode);
+      setCopiedRefCode(true);
+      window.setTimeout(() => setCopiedRefCode(false), 1500);
     } catch {
       // Ignore
+    }
+  };
+
+  const handleRedeemReferralCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRedeemFeedback(null);
+
+    if (profile.isBlocked) {
+      setRedeemFeedback({ type: 'err', text: 'Blocked accounts cannot redeem referral codes.' });
+      return;
+    }
+    if (profile.referredByUid) {
+      setRedeemFeedback({
+        type: 'err',
+        text: `You already redeemed referral code ${profile.referredByCode || ''}.`,
+      });
+      return;
+    }
+
+    const normalizedCode = redeemCodeInput.trim().toUpperCase();
+    if (!/^[A-Z0-9-]{4,20}$/.test(normalizedCode)) {
+      setRedeemFeedback({
+        type: 'err',
+        text: 'Enter a valid Referral Code (e.g. FF-A1B2C3).',
+      });
+      return;
+    }
+    if (normalizedCode === profile.playerCode.toUpperCase()) {
+      setRedeemFeedback({
+        type: 'err',
+        text: 'You cannot redeem your own referral code.',
+      });
+      return;
+    }
+
+    setRedeeming(true);
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'users'), where('playerCode', '==', normalizedCode), limit(1))
+      );
+      if (snap.empty) {
+        setRedeemFeedback({
+          type: 'err',
+          text: `No player found with referral code "${normalizedCode}".`,
+        });
+        setRedeeming(false);
+        return;
+      }
+
+      const referrerDoc = snap.docs[0].data() as UserProfile;
+      if (referrerDoc.uid === profile.uid) {
+        setRedeemFeedback({
+          type: 'err',
+          text: 'You cannot use your own account as referrer.',
+        });
+        setRedeeming(false);
+        return;
+      }
+
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', profile.uid), {
+        referredByUid: referrerDoc.uid,
+        referredByCode: referrerDoc.playerCode,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'referrals', profile.uid), {
+        uid: profile.uid,
+        playerCode: profile.playerCode,
+        displayName: profile.displayName,
+        referrerUid: referrerDoc.uid,
+        referrerCode: referrerDoc.playerCode,
+        totalCommissionEarned: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+
+      setRedeemCodeInput('');
+      setRedeemFeedback({
+        type: 'ok',
+        text: `Success! You are now linked to ${referrerDoc.displayName} (${referrerDoc.playerCode}). They will earn 5% commission on your deposits.`,
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `referrals/${profile.uid}`);
+    } finally {
+      setRedeeming(false);
     }
   };
 
@@ -441,41 +563,134 @@ export function ProfileView({
             </div>
           </div>
 
-          {/* Referral Program / Operator Invite Card (Screenshot 4 inspired) */}
-          <div className="p-5 rounded-2xl glass-panel space-y-3">
+          {/* Code-Based Referral Hub (5% Deposit Commission) */}
+          <div className="p-5 rounded-2xl glass-panel space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
                   <Gift className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-white">Operator Invite Code</div>
-                  <div className="text-[11px] text-emerald-200/60">
-                    Share your arena squad link
+                  <div className="text-sm font-bold text-white">Refer & Earn 5%</div>
+                  <div className="text-[11px] text-emerald-200/65">
+                    Share your code. Earn 5% when friends deposit!
                   </div>
                 </div>
               </div>
-              <span className="px-3 py-1 rounded-full bg-emerald-500 text-[#040807] text-[11px] font-bold">
-                {profile.playerCode}
-              </span>
+              <div className="text-right">
+                <div className="text-[10px] text-emerald-200/60 font-semibold">COMMISSION</div>
+                <div className="text-sm font-bold text-emerald-400 tabular-nums">
+                  ৳{Number(profile.referralEarnings || 0).toLocaleString()}
+                </div>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={referralUrl}
-                className="flex-1 px-3 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-xs text-emerald-100 truncate focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={copyReferralLink}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                {copiedRef ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedRef ? 'Copied' : 'Copy'}</span>
-              </button>
+            {/* My Referral Code */}
+            <div className="p-3.5 rounded-xl glass-subpanel space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-emerald-200/70">
+                <span className="font-semibold">Your Referral Code</span>
+                <span className="tabular-nums text-emerald-300 font-semibold">
+                  {referredFriends.length} Referred
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/30 text-sm font-bold tracking-wider text-emerald-300 tabular-nums">
+                  {profile.playerCode}
+                </div>
+                <button
+                  type="button"
+                  onClick={copyReferralCode}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  {copiedRefCode ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedRefCode ? 'Copied' : 'Copy Code'}</span>
+                </button>
+              </div>
             </div>
+
+            {/* Redeem Someone Else's Referral Code */}
+            {profile.referredByUid ? (
+              <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-400/35 flex items-center justify-between gap-2 text-xs">
+                <span className="text-emerald-100/85 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Referral Code Redeemed</span>
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#040807]/75 border border-emerald-400/40 text-emerald-300 font-bold tabular-nums">
+                  {profile.referredByCode}
+                </span>
+              </div>
+            ) : (
+              <form onSubmit={handleRedeemReferralCode} className="space-y-2">
+                <label className="block text-[11px] font-semibold text-emerald-100/85">
+                  Have a friend&apos;s Referral Code? Redeem it once:
+                </label>
+                {redeemFeedback && (
+                  <div
+                    className={`p-2.5 rounded-lg border text-[11px] leading-relaxed ${
+                      redeemFeedback.type === 'ok'
+                        ? 'bg-emerald-950/55 border-emerald-400/45 text-emerald-200'
+                        : 'bg-red-950/55 border-red-500/45 text-red-300'
+                    }`}
+                  >
+                    {redeemFeedback.text}
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={20}
+                    value={redeemCodeInput}
+                    onChange={(e) => setRedeemCodeInput(e.target.value.toUpperCase())}
+                    placeholder="Enter code (e.g. FF-XXXXXX)"
+                    className="flex-1 px-3 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-xs text-white uppercase tracking-wider focus:outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={redeeming || !redeemCodeInput.trim()}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {redeeming ? 'Applying...' : 'Redeem'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Referred Friends & Earned 5% Commission List */}
+            {referredFriends.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-emerald-500/20">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200/80">
+                  <Users className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Your Referred Players (5% Per Deposit)</span>
+                </div>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                  {referredFriends.map((refItem) => (
+                    <div
+                      key={refItem.uid}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg glass-subpanel text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-white font-semibold truncate">
+                          {refItem.displayName}
+                        </div>
+                        <div className="text-emerald-300/75 tabular-nums">
+                          {refItem.playerCode}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-emerald-400 font-bold tabular-nums">
+                          +৳{Number(refItem.totalCommissionEarned || 0).toLocaleString()}
+                        </div>
+                        <div className="text-[10px] text-emerald-200/55">5% earned</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Editable Free Fire Identity Card (Preserved) */}
@@ -576,7 +791,10 @@ export function ProfileView({
               <tbody className="divide-y divide-emerald-500/15">
                 {transactions.map((tx) => {
                   const isCredit =
-                    tx.type === 'deposit' || tx.type === 'win_payout' || tx.type === 'refund';
+                    tx.type === 'deposit' ||
+                    tx.type === 'win_payout' ||
+                    tx.type === 'refund' ||
+                    tx.type === 'referral_commission';
                   return (
                     <tr key={tx.id} className="hover:bg-emerald-500/10">
                       <td className="py-3 px-4 font-medium text-white flex items-center gap-2">

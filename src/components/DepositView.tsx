@@ -231,9 +231,10 @@ export function DepositView({
 
       if (isVerifiedMatch) {
         const freshUserSnap = await getDoc(doc(db, 'users', profile.uid));
-        const currentBalance = freshUserSnap.exists()
-          ? Number((freshUserSnap.data() as UserProfile).walletBalance || 0)
-          : profile.walletBalance;
+        const freshUserData = freshUserSnap.exists()
+          ? (freshUserSnap.data() as UserProfile)
+          : profile;
+        const currentBalance = Number(freshUserData.walletBalance || 0);
 
         batch.set(doc(db, 'trxLocks', trxKey), {
           trxKey,
@@ -273,6 +274,52 @@ export function DepositView({
           lastTxId: txId,
           updatedAt: serverTimestamp(),
         });
+
+        // Atomic 5% Referral Commission credit if depositor redeemed a referral code
+        const referrerUid = freshUserData.referredByUid || '';
+        const commission = Math.round(amount * 5) / 100;
+        if (referrerUid && referrerUid !== profile.uid && commission > 0) {
+          const referrerSnap = await getDoc(doc(db, 'users', referrerUid));
+          if (referrerSnap.exists()) {
+            const referrerData = referrerSnap.data() as UserProfile;
+            const commTxId = generateSafeId('ref');
+            const prevBalance = Number(referrerData.walletBalance || 0);
+            const prevRefEarnings = Number(referrerData.referralEarnings || 0);
+
+            batch.set(doc(db, 'transactions', commTxId), {
+              id: commTxId,
+              uid: referrerUid,
+              playerCode: referrerData.playerCode,
+              accountName: referrerData.displayName,
+              type: 'referral_commission',
+              amount: commission,
+              method: 'referral',
+              trxReference: `REF-${profile.playerCode}`,
+              sourceUid: profile.uid,
+              sourceTxId: txId,
+              status: 'approved',
+              adminNote: `5% Referral Commission from ${profile.playerCode}`,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+
+            batch.update(doc(db, 'users', referrerUid), {
+              walletBalance: prevBalance + commission,
+              referralEarnings: prevRefEarnings + commission,
+              lastTxId: commTxId,
+              updatedAt: serverTimestamp(),
+            });
+
+            const refRecordSnap = await getDoc(doc(db, 'referrals', profile.uid));
+            if (refRecordSnap.exists()) {
+              const prevEarned = Number(refRecordSnap.data().totalCommissionEarned || 0);
+              batch.update(doc(db, 'referrals', profile.uid), {
+                totalCommissionEarned: prevEarned + commission,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+        }
 
         await batch.commit();
         setStep('form');

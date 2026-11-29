@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-android:
@@ -215,6 +215,7 @@ jobs:
         with:
           name: FF-OPS-release-apk
           path: release-artifacts/FF-OPS-release.apk
+          compression-level: 0
           if-no-files-found: error
 
       - name: Upload Release AAB Artifact
@@ -222,4 +223,23 @@ jobs:
         with:
           name: FF-OPS-release-aab
           path: release-artifacts/FF-OPS-release.aab
+          compression-level: 0
           if-no-files-found: error
+
+      - name: Publish Direct APK & AAB to GitHub Releases (No ZIP Needed)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="android-build-${{ github.run_number }}"
+          gh release create "$TAG" \
+            release-artifacts/FF-OPS-release.apk \
+            release-artifacts/FF-OPS-release.aab \
+            --title "FF-OPS Arena Build #${{ github.run_number }}" \
+            --notes "Direct APK and AAB downloads (no ZIP extraction required)." \
+            --latest
+          {
+            echo ""
+            echo "### Direct APK Download (No ZIP Extraction Needed)"
+            echo "Open your repository **Releases** page to download \`FF-OPS-release.apk\` directly: https://github.com/${{ github.repository }}/releases/tag/${TAG}"
+          } >> "$GITHUB_STEP_SUMMARY"

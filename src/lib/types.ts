@@ -79,6 +79,23 @@ export interface PaymentMethodConfig {
   updatedAt?: unknown;
 }
 
+export type ArenaCategoryId = 'cat_br' | 'cat_cs' | 'cat_lw' | 'cat_tournament';
+
+export type TournamentSubMode =
+  | 'br_solo'
+  | 'br_duo'
+  | 'br_esports'
+  | 'cs_4v4'
+  | 'cs_1v1'
+  | 'cs_headshot'
+  | 'lw_1v1'
+  | 'lw_2v2'
+  | 'lw_lose_to_win'
+  | 'lw_headshot'
+  | 'tournament_special';
+
+export type POVType = 'TPP' | 'FPP';
+
 export interface AppConfig {
   supportTelegram: string;
   welcomeTitle: string;
@@ -89,10 +106,16 @@ export interface AppConfig {
   supportGroupUrl: string;
   popupEnabled: boolean;
   appTheme?: AppThemeId;
+  arenaBannerEnabled?: boolean;
   arenaBannerImage?: string;
+  arenaBannerImages?: string[];
   arenaBannerTag?: string;
   arenaBannerTitle?: string;
   arenaBannerSubtitle?: string;
+  supportCardEnabled?: boolean;
+  tutorialEnabled?: boolean;
+  tutorialUrl?: string;
+  disabledSubModes?: string[];
   updatedAt?: unknown;
 }
 
@@ -107,11 +130,20 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   supportGroupUrl: '',
   popupEnabled: true,
   appTheme: 'emerald_ops',
-  arenaBannerImage: './src/assets/images/hero_tactical_arena_1795866094051.jpg',
+  arenaBannerEnabled: true,
+  arenaBannerImage: './src/assets/images/arena_promo_banner_1795958957588.jpg',
+  arenaBannerImages: [
+    './src/assets/images/arena_promo_banner_1795958957588.jpg',
+    './src/assets/images/hero_tactical_arena_1795866094051.jpg',
+  ],
   arenaBannerTag: 'Active Tournament Operations',
   arenaBannerTitle: 'Deploy Into Verified Free Fire Custom Rooms',
   arenaBannerSubtitle:
     'Pick your custom slot in BR Solo, BR Duo, Lone Wolf, and Clash Squad lobbies. Inspect 1st/2nd/3rd prizes, watch live countdowns, and receive automated payouts.',
+  supportCardEnabled: true,
+  tutorialEnabled: true,
+  tutorialUrl: '',
+  disabledSubModes: [],
 };
 
 export function sanitizeDisplayImageUrl(raw: string | undefined, fallback: string): string {
@@ -281,6 +313,9 @@ export interface Tournament {
   id: string;
   title: string;
   mode: TournamentMode;
+  subMode?: TournamentSubMode;
+  pov?: POVType;
+  matchNumber?: string;
   mapName: string;
   imageUrl?: string;
   entryFee: number;
@@ -289,6 +324,8 @@ export interface Tournament {
   prize1st?: string;
   prize2nd?: string;
   prize3rd?: string;
+  prize4th?: string;
+  prize5th?: string;
   maxSlots: number;
   joinedCount: number;
   status: TournamentStatus;
@@ -404,6 +441,10 @@ export const MODE_IMAGES: Record<TournamentMode, string> = {
 
 export const PRESET_MATCH_COVERS: Array<{ label: string; url: string }> = [
   {
+    label: 'Arena Promo Hero',
+    url: './src/assets/images/arena_promo_banner_1795958957588.jpg',
+  },
+  {
     label: 'Battle Royale Tactical',
     url: './src/assets/images/mode_battle_royale_1795866093429.jpg',
   },
@@ -420,3 +461,208 @@ export const PRESET_MATCH_COVERS: Array<{ label: string; url: string }> = [
     url: './src/assets/images/hero_tactical_arena_1795866094051.jpg',
   },
 ];
+
+export interface ArenaCategoryMeta {
+  id: ArenaCategoryId;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  subModes: TournamentSubMode[];
+  directSubMode?: TournamentSubMode;
+}
+
+export const ARENA_CATEGORIES: ArenaCategoryMeta[] = [
+  {
+    id: 'cat_br',
+    title: 'BR MATCHES',
+    subtitle: 'Solo • Duo • Esports PRO',
+    imageUrl: './src/assets/images/badge_br_match_1795958955390.jpg',
+    subModes: ['br_solo', 'br_duo', 'br_esports'],
+  },
+  {
+    id: 'cat_cs',
+    title: 'CS MATCHES',
+    subtitle: '4v4 • 1v1 • Headshot Only',
+    imageUrl: './src/assets/images/badge_cs_match_1795958956306.jpg',
+    subModes: ['cs_4v4', 'cs_1v1', 'cs_headshot'],
+  },
+  {
+    id: 'cat_lw',
+    title: 'LW MATCHES',
+    subtitle: '1v1 • 2v2 • Lose To Win',
+    imageUrl: './src/assets/images/badge_lw_match_1795958956460.jpg',
+    subModes: ['lw_1v1', 'lw_2v2', 'lw_lose_to_win', 'lw_headshot'],
+  },
+  {
+    id: 'cat_tournament',
+    title: 'TOURNAMENT MATCH',
+    subtitle: 'Championship • Custom Events',
+    imageUrl: './src/assets/images/badge_tourney_match_1795958957392.jpg',
+    subModes: ['tournament_special'],
+    directSubMode: 'tournament_special',
+  },
+];
+
+export interface SubModeMeta {
+  id: TournamentSubMode;
+  categoryId: ArenaCategoryId;
+  label: string;
+  typeLabel: string;
+  mode: TournamentMode;
+  teamSize: 1 | 2 | 4;
+  defaultSlots: number;
+  badgeText: string;
+  imageUrl: string;
+}
+
+export const SUB_MODE_META: Record<TournamentSubMode, SubModeMeta> = {
+  br_solo: {
+    id: 'br_solo',
+    categoryId: 'cat_br',
+    label: 'BR Solo',
+    typeLabel: 'Solo',
+    mode: 'br_solo',
+    teamSize: 1,
+    defaultSlots: 48,
+    badgeText: 'BR SOLO',
+    imageUrl: './src/assets/images/badge_br_match_1795958955390.jpg',
+  },
+  br_duo: {
+    id: 'br_duo',
+    categoryId: 'cat_br',
+    label: 'BR Duo',
+    typeLabel: 'Duo',
+    mode: 'br_duo',
+    teamSize: 2,
+    defaultSlots: 48,
+    badgeText: 'BR DUO',
+    imageUrl: './src/assets/images/badge_br_match_1795958955390.jpg',
+  },
+  br_esports: {
+    id: 'br_esports',
+    categoryId: 'cat_br',
+    label: 'BR E-Sports PRO League',
+    typeLabel: 'Squad',
+    mode: 'br_duo',
+    teamSize: 4,
+    defaultSlots: 48,
+    badgeText: 'PRO LEAGUE',
+    imageUrl: './src/assets/images/badge_br_match_1795958955390.jpg',
+  },
+  cs_4v4: {
+    id: 'cs_4v4',
+    categoryId: 'cat_cs',
+    label: 'Clash Squad',
+    typeLabel: '4v4',
+    mode: 'cs',
+    teamSize: 4,
+    defaultSlots: 8,
+    badgeText: 'CS 4 VS 4',
+    imageUrl: './src/assets/images/badge_cs_match_1795958956306.jpg',
+  },
+  cs_1v1: {
+    id: 'cs_1v1',
+    categoryId: 'cat_cs',
+    label: 'CS 1v1',
+    typeLabel: '1v1',
+    mode: 'cs',
+    teamSize: 1,
+    defaultSlots: 2,
+    badgeText: 'CS 1 VS 1',
+    imageUrl: './src/assets/images/badge_cs_match_1795958956306.jpg',
+  },
+  cs_headshot: {
+    id: 'cs_headshot',
+    categoryId: 'cat_cs',
+    label: 'CS Headshot Only',
+    typeLabel: 'Headshot',
+    mode: 'cs',
+    teamSize: 4,
+    defaultSlots: 8,
+    badgeText: 'CS HEADSHOT',
+    imageUrl: './src/assets/images/badge_cs_match_1795958956306.jpg',
+  },
+  lw_1v1: {
+    id: 'lw_1v1',
+    categoryId: 'cat_lw',
+    label: 'Lone Wolf 1V1',
+    typeLabel: '1v1',
+    mode: 'lone_wolf',
+    teamSize: 1,
+    defaultSlots: 2,
+    badgeText: 'LW 1 VS 1',
+    imageUrl: './src/assets/images/badge_lw_match_1795958956460.jpg',
+  },
+  lw_2v2: {
+    id: 'lw_2v2',
+    categoryId: 'cat_lw',
+    label: 'Lone Wolf 2V2',
+    typeLabel: '2v2',
+    mode: 'lone_wolf',
+    teamSize: 2,
+    defaultSlots: 4,
+    badgeText: 'LW 2 VS 2',
+    imageUrl: './src/assets/images/badge_lw_match_1795958956460.jpg',
+  },
+  lw_lose_to_win: {
+    id: 'lw_lose_to_win',
+    categoryId: 'cat_lw',
+    label: 'Lose To Win',
+    typeLabel: '1v1',
+    mode: 'lone_wolf',
+    teamSize: 1,
+    defaultSlots: 2,
+    badgeText: 'LOSE TO WIN',
+    imageUrl: './src/assets/images/badge_lw_match_1795958956460.jpg',
+  },
+  lw_headshot: {
+    id: 'lw_headshot',
+    categoryId: 'cat_lw',
+    label: 'LW Headshot Only',
+    typeLabel: '2v2',
+    mode: 'lone_wolf',
+    teamSize: 2,
+    defaultSlots: 4,
+    badgeText: 'LW HEADSHOT',
+    imageUrl: './src/assets/images/badge_lw_match_1795958956460.jpg',
+  },
+  tournament_special: {
+    id: 'tournament_special',
+    categoryId: 'cat_tournament',
+    label: 'Tournament Match',
+    typeLabel: 'Special',
+    mode: 'br_duo',
+    teamSize: 2,
+    defaultSlots: 48,
+    badgeText: 'TOURNAMENT',
+    imageUrl: './src/assets/images/badge_tourney_match_1795958957392.jpg',
+  },
+};
+
+export function resolveTournamentSubMode(t: Tournament): TournamentSubMode {
+  if (t.subMode && SUB_MODE_META[t.subMode]) {
+    return t.subMode;
+  }
+  switch (t.mode) {
+    case 'br_solo':
+      return 'br_solo';
+    case 'br_duo':
+      return 'br_duo';
+    case 'cs':
+      return 'cs_4v4';
+    case 'lone_wolf':
+      return 'lw_1v1';
+    default:
+      return 'br_solo';
+  }
+}
+
+export function getTournamentMatchNumber(t: Tournament): string {
+  const custom = (t.matchNumber || '').trim();
+  if (custom) {
+    return custom.startsWith('#') ? custom : `#${custom}`;
+  }
+  const clean = t.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase();
+  return `#${clean || '100001'}`;
+}
+

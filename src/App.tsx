@@ -499,6 +499,9 @@ export default function App() {
             appConfig={appConfig}
             isAdmin={isFirebaseAdmin}
             onNavigateDeposit={() => setActiveTab('deposit')}
+            onOpenAlerts={() => setDrawerOpen(true)}
+            onNavigateChat={() => setActiveTab('chat')}
+            onNavigateProfile={() => setActiveTab('profile')}
           />
         )}
 

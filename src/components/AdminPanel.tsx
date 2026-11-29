@@ -31,18 +31,21 @@ import {
   Clock,
   CreditCard,
   Eye,
+  Gamepad2,
   Headphones,
   HelpCircle,
   Image as ImageIcon,
   KeyRound,
   Lock,
   Palette,
+  Play,
   Plus,
   Save,
   Search,
   Send,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Trophy,
@@ -69,6 +72,7 @@ import {
   APP_THEMES,
   AppConfig,
   AppThemeId,
+  ARENA_CATEGORIES,
   DEFAULT_APP_CONFIG,
   GATEWAY_METHODS_META,
   GatewayMethodId,
@@ -78,13 +82,17 @@ import {
   normalizeExternalTelegramUrl,
   NotificationCategory,
   PaymentMethodConfig,
+  POVType,
   PRESET_MATCH_COVERS,
   Registration,
+  resolveTournamentSubMode,
   sanitizeDisplayImageUrl,
+  SUB_MODE_META,
   Tournament,
   TournamentMode,
   TournamentRoomSecret,
   TournamentStatus,
+  TournamentSubMode,
   TransactionRecord,
   UserProfile,
 } from '../lib/types';
@@ -771,17 +779,22 @@ function AdminMatchesSection({
   players: UserProfile[];
 }) {
   const [title, setTitle] = useState('');
+  const [subMode, setSubMode] = useState<TournamentSubMode>('br_solo');
   const [mode, setMode] = useState<TournamentMode>('br_solo');
+  const [pov, setPov] = useState<POVType>('TPP');
+  const [matchNumber, setMatchNumber] = useState('');
   const [mapName, setMapName] = useState('Bermuda');
-  const [imageUrl, setImageUrl] = useState(MODE_IMAGES.br_solo);
-  const [entryFee, setEntryFee] = useState('50');
-  const [prizePool, setPrizePool] = useState('1500');
-  const [perKillPrize, setPerKillPrize] = useState('20');
-  const [prize1st, setPrize1st] = useState('৳800');
-  const [prize2nd, setPrize2nd] = useState('৳450');
-  const [prize3rd, setPrize3rd] = useState('৳250');
+  const [imageUrl, setImageUrl] = useState(SUB_MODE_META.br_solo.imageUrl);
+  const [entryFee, setEntryFee] = useState('20');
+  const [prizePool, setPrizePool] = useState('800');
+  const [perKillPrize, setPerKillPrize] = useState('10');
+  const [prize1st, setPrize1st] = useState('90');
+  const [prize2nd, setPrize2nd] = useState('70');
+  const [prize3rd, setPrize3rd] = useState('40');
+  const [prize4th, setPrize4th] = useState('30');
+  const [prize5th, setPrize5th] = useState('20');
   const [maxSlots, setMaxSlots] = useState('48');
-  const [scheduledAt, setScheduledAt] = useState('Tonight · 21:30 BST');
+  const [scheduledAt, setScheduledAt] = useState('Today · 07:30 PM');
   const [startsAtIso, setStartsAtIso] = useState(() => addMinutesIso(90));
   const [rulesText, setRulesText] = useState('No teaming, no hacks, no emulators.');
   const [creating, setCreating] = useState(false);
@@ -797,6 +810,9 @@ function AdminMatchesSection({
 
   // Edit existing/default match state
   const [editTitle, setEditTitle] = useState('');
+  const [editSubMode, setEditSubMode] = useState<TournamentSubMode>('br_solo');
+  const [editPov, setEditPov] = useState<POVType>('TPP');
+  const [editMatchNumber, setEditMatchNumber] = useState('');
   const [editMapName, setEditMapName] = useState('');
   const [editImageUrl, setEditImageUrl] = useState('');
   const [editEntryFee, setEditEntryFee] = useState('0');
@@ -805,6 +821,8 @@ function AdminMatchesSection({
   const [editPrize1st, setEditPrize1st] = useState('');
   const [editPrize2nd, setEditPrize2nd] = useState('');
   const [editPrize3rd, setEditPrize3rd] = useState('');
+  const [editPrize4th, setEditPrize4th] = useState('');
+  const [editPrize5th, setEditPrize5th] = useState('');
   const [editScheduledAt, setEditScheduledAt] = useState('');
   const [editStartsAtIso, setEditStartsAtIso] = useState('');
   const [editRulesText, setEditRulesText] = useState('');
@@ -822,20 +840,28 @@ function AdminMatchesSection({
   useEffect(() => {
     if (!selectedMatch) return;
     setEditTitle(selectedMatch.title || '');
+    setEditSubMode(resolveTournamentSubMode(selectedMatch));
+    setEditPov(selectedMatch.pov || 'TPP');
+    setEditMatchNumber(selectedMatch.matchNumber || '');
     setEditMapName(selectedMatch.mapName || '');
-    setEditImageUrl(selectedMatch.imageUrl || MODE_IMAGES[selectedMatch.mode]);
+    setEditImageUrl(selectedMatch.imageUrl || SUB_MODE_META[resolveTournamentSubMode(selectedMatch)].imageUrl);
     setEditEntryFee(String(selectedMatch.entryFee ?? 0));
     setEditPrizePool(String(selectedMatch.prizePool ?? 0));
     setEditPerKillPrize(String(selectedMatch.perKillPrize ?? 0));
     setEditPrize1st(selectedMatch.prize1st || '');
     setEditPrize2nd(selectedMatch.prize2nd || '');
     setEditPrize3rd(selectedMatch.prize3rd || '');
+    setEditPrize4th(selectedMatch.prize4th || '');
+    setEditPrize5th(selectedMatch.prize5th || '');
     setEditScheduledAt(selectedMatch.scheduledAt || '');
     setEditStartsAtIso(selectedMatch.startsAtIso || '');
     setEditRulesText(selectedMatch.rulesText || '');
   }, [
     selectedMatch?.id,
     selectedMatch?.title,
+    selectedMatch?.subMode,
+    selectedMatch?.pov,
+    selectedMatch?.matchNumber,
     selectedMatch?.mapName,
     selectedMatch?.imageUrl,
     selectedMatch?.entryFee,
@@ -844,6 +870,8 @@ function AdminMatchesSection({
     selectedMatch?.prize1st,
     selectedMatch?.prize2nd,
     selectedMatch?.prize3rd,
+    selectedMatch?.prize4th,
+    selectedMatch?.prize5th,
     selectedMatch?.scheduledAt,
     selectedMatch?.startsAtIso,
     selectedMatch?.rulesText,
@@ -963,15 +991,18 @@ function AdminMatchesSection({
     const id = generateSafeId('match');
     try {
       const batch = writeBatch(db);
+      const subMeta = SUB_MODE_META[subMode];
       const docPayload: Record<string, unknown> = {
         id,
         title: title.trim().slice(0, 80),
-        mode,
+        mode: subMeta.mode,
+        subMode,
+        pov,
         mapName: mapName.trim().slice(0, 40),
         entryFee: Math.max(0, Number(entryFee) || 0),
         prizePool: Math.max(0, Number(prizePool) || 0),
         perKillPrize: Math.max(0, Number(perKillPrize) || 0),
-        maxSlots: Math.max(2, Math.min(100, Number(maxSlots) || 48)),
+        maxSlots: Math.max(2, Math.min(100, Number(maxSlots) || subMeta.defaultSlots)),
         joinedCount: 0,
         status: 'upcoming',
         scheduledAt: scheduledAt.trim().slice(0, 40),
@@ -980,10 +1011,13 @@ function AdminMatchesSection({
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
+      if (matchNumber.trim()) docPayload.matchNumber = matchNumber.trim().slice(0, 20);
       if (imageUrl.trim()) docPayload.imageUrl = imageUrl.trim().slice(0, 500);
       if (prize1st.trim()) docPayload.prize1st = prize1st.trim().slice(0, 40);
       if (prize2nd.trim()) docPayload.prize2nd = prize2nd.trim().slice(0, 40);
       if (prize3rd.trim()) docPayload.prize3rd = prize3rd.trim().slice(0, 40);
+      if (prize4th.trim()) docPayload.prize4th = prize4th.trim().slice(0, 40);
+      if (prize5th.trim()) docPayload.prize5th = prize5th.trim().slice(0, 40);
       if (startsAtIso.trim()) docPayload.startsAtIso = startsAtIso.trim().slice(0, 40);
 
       batch.set(doc(db, 'tournaments', id), docPayload);
@@ -996,7 +1030,7 @@ function AdminMatchesSection({
       batch.set(doc(db, 'notifications', notifId), {
         id: notifId,
         targetUid: 'all',
-        title: `New ${MODE_LABELS[mode]} Match Scheduled`,
+        title: `New ${subMeta.label} Match Scheduled`,
         body: `${title.trim()} (${scheduledAt.trim()}) · Prize Pool ৳${Number(prizePool) || 0}`,
         category: 'match',
         isRead: false,
@@ -1004,6 +1038,7 @@ function AdminMatchesSection({
       });
       await batch.commit();
       setTitle('');
+      setMatchNumber('');
       setSelectedMatchId(id);
       setStatusFeedback('New tournament created and announced to all players.');
     } catch (err) {
@@ -1019,8 +1054,13 @@ function AdminMatchesSection({
     setSavingMatchDetails(true);
     setStatusFeedback(null);
     try {
+      const subMeta = SUB_MODE_META[editSubMode];
       await updateDoc(doc(db, 'tournaments', selectedMatch.id), {
         title: editTitle.trim().slice(0, 80),
+        mode: subMeta.mode,
+        subMode: editSubMode,
+        pov: editPov,
+        matchNumber: editMatchNumber.trim() ? editMatchNumber.trim().slice(0, 20) : deleteField(),
         mapName: editMapName.trim().slice(0, 40),
         imageUrl: editImageUrl.trim() ? editImageUrl.trim().slice(0, 500) : deleteField(),
         entryFee: Math.max(0, Number(editEntryFee) || 0),
@@ -1029,12 +1069,14 @@ function AdminMatchesSection({
         prize1st: editPrize1st.trim() ? editPrize1st.trim().slice(0, 40) : deleteField(),
         prize2nd: editPrize2nd.trim() ? editPrize2nd.trim().slice(0, 40) : deleteField(),
         prize3rd: editPrize3rd.trim() ? editPrize3rd.trim().slice(0, 40) : deleteField(),
+        prize4th: editPrize4th.trim() ? editPrize4th.trim().slice(0, 40) : deleteField(),
+        prize5th: editPrize5th.trim() ? editPrize5th.trim().slice(0, 40) : deleteField(),
         scheduledAt: editScheduledAt.trim().slice(0, 40),
         startsAtIso: editStartsAtIso.trim() ? editStartsAtIso.trim().slice(0, 40) : deleteField(),
         rulesText: editRulesText.trim().slice(0, 1000),
         updatedAt: serverTimestamp(),
       });
-      setStatusFeedback(`Updated cover, prizes, countdown, and rules for "${editTitle.trim()}".`);
+      setStatusFeedback(`Updated details, category, prizes, countdown, and rules for "${editTitle.trim()}".`);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `tournaments/${selectedMatch.id}`);
     } finally {
@@ -1200,26 +1242,52 @@ function AdminMatchesSection({
               maxLength={80}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Midnight Bermuda Clash"
+              placeholder="e.g. Duo Time | Normal | Bermuda"
               className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-emerald-100/80">Mode</span>
+            <span className="text-emerald-100/80">Arena Category / Sub-Mode</span>
             <select
-              value={mode}
+              value={subMode}
               onChange={(e) => {
-                const nextMode = e.target.value as TournamentMode;
-                setMode(nextMode);
-                setImageUrl(MODE_IMAGES[nextMode]);
+                const nextSub = e.target.value as TournamentSubMode;
+                const meta = SUB_MODE_META[nextSub];
+                setSubMode(nextSub);
+                setMode(meta.mode);
+                setMaxSlots(String(meta.defaultSlots));
+                setImageUrl(meta.imageUrl);
               }}
               className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
             >
-              <option value="br_solo">BR Solo</option>
-              <option value="br_duo">BR Duo</option>
-              <option value="lone_wolf">Lone Wolf</option>
-              <option value="cs">Clash Squad</option>
+              {(Object.keys(SUB_MODE_META) as TournamentSubMode[]).map((key) => (
+                <option key={key} value={key}>
+                  {SUB_MODE_META[key].label}
+                </option>
+              ))}
             </select>
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">POV Mode</span>
+            <select
+              value={pov}
+              onChange={(e) => setPov(e.target.value as POVType)}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            >
+              <option value="TPP">TPP</option>
+              <option value="FPP">FPP</option>
+            </select>
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-100/80">Match # (Optional)</span>
+            <input
+              type="text"
+              maxLength={20}
+              value={matchNumber}
+              onChange={(e) => setMatchNumber(e.target.value)}
+              placeholder="e.g. #143533"
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+            />
           </label>
           <label className="block space-y-1">
             <span className="text-emerald-100/80">Map</span>
@@ -1290,72 +1358,95 @@ function AdminMatchesSection({
           </label>
         </div>
 
-        {/* 1st / 2nd / 3rd Prizes + Start Countdown */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+        {/* 1st–5th Prizes + Start Countdown */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
           <label className="block space-y-1">
-            <span className="text-amber-300 font-semibold">1st Prize</span>
+            <span className="text-amber-300 font-semibold">1st Winner</span>
             <input
               type="text"
               maxLength={40}
               value={prize1st}
               onChange={(e) => setPrize1st(e.target.value)}
-              placeholder="৳800"
+              placeholder="90"
               className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-amber-400/30 text-white focus:outline-none focus:border-amber-400"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-cyan-300 font-semibold">2nd Prize</span>
+            <span className="text-cyan-300 font-semibold">2nd Position</span>
             <input
               type="text"
               maxLength={40}
               value={prize2nd}
               onChange={(e) => setPrize2nd(e.target.value)}
-              placeholder="৳450"
+              placeholder="70"
               className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-cyan-400/30 text-white focus:outline-none focus:border-cyan-400"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-emerald-300 font-semibold">3rd Prize</span>
+            <span className="text-emerald-300 font-semibold">3rd Position</span>
             <input
               type="text"
               maxLength={40}
               value={prize3rd}
               onChange={(e) => setPrize3rd(e.target.value)}
-              placeholder="৳250"
+              placeholder="40"
               className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-400/30 text-white focus:outline-none focus:border-emerald-400"
             />
           </label>
-          <div className="sm:col-span-2 space-y-1">
-            <span className="text-emerald-100/80 flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-emerald-400" />
-              Countdown Start Time
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="datetime-local"
-                value={toDatetimeLocalValue(startsAtIso)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setStartsAtIso(v ? new Date(v).toISOString() : '');
-                }}
-                className="flex-1 min-w-[170px] px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white text-xs focus:outline-none focus:border-emerald-400"
-              />
-              {[
-                ['+30m', 30],
-                ['+1h', 60],
-                ['+2h', 120],
-                ['+6h', 360],
-              ].map(([lbl, mins]) => (
-                <button
-                  key={lbl as string}
-                  type="button"
-                  onClick={() => setStartsAtIso(addMinutesIso(mins as number))}
-                  className="px-2 py-2 rounded-lg glass-subpanel text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
+          <label className="block space-y-1">
+            <span className="text-sky-300 font-semibold">4th Position</span>
+            <input
+              type="text"
+              maxLength={40}
+              value={prize4th}
+              onChange={(e) => setPrize4th(e.target.value)}
+              placeholder="30"
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-sky-400/30 text-white focus:outline-none focus:border-sky-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-emerald-200 font-semibold">5th Position</span>
+            <input
+              type="text"
+              maxLength={40}
+              value={prize5th}
+              onChange={(e) => setPrize5th(e.target.value)}
+              placeholder="20"
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-400/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+        </div>
+
+        <div className="space-y-1 text-xs">
+          <span className="text-emerald-100/80 flex items-center gap-1">
+            <Clock className="w-3.5 h-3.5 text-emerald-400" />
+            Countdown Start Time
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="datetime-local"
+              value={toDatetimeLocalValue(startsAtIso)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setStartsAtIso(v ? new Date(v).toISOString() : '');
+              }}
+              className="flex-1 min-w-[190px] px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white text-xs focus:outline-none focus:border-emerald-400"
+            />
+            {[
+              ['+30m', 30],
+              ['+1h', 60],
+              ['+2h', 120],
+              ['+6h', 360],
+            ].map(([lbl, mins]) => (
+              <button
+                key={lbl as string}
+                type="button"
+                onClick={() => setStartsAtIso(addMinutesIso(mins as number))}
+                className="px-2.5 py-2 rounded-lg glass-subpanel text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
+              >
+                {lbl}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -1421,15 +1512,18 @@ function AdminMatchesSection({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <input
-            type="text"
-            maxLength={1000}
-            value={rulesText}
-            onChange={(e) => setRulesText(e.target.value)}
-            placeholder="Match rules (displayed at bottom of match modal)..."
-            className="flex-1 px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
-          />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+          <label className="flex-1 block space-y-1 text-xs">
+            <span className="text-emerald-100/80">Match Instructions &amp; Rules (Step 3 of Join Wizard)</span>
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={rulesText}
+              onChange={(e) => setRulesText(e.target.value)}
+              placeholder="Multi-line match rules (English / Bengali supported)..."
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white leading-relaxed focus:outline-none focus:border-emerald-400"
+            />
+          </label>
           <button
             type="submit"
             disabled={creating}
@@ -1577,6 +1671,41 @@ function AdminMatchesSection({
                     />
                   </label>
                   <label className="block space-y-1">
+                    <span className="text-emerald-100/75">Sub-Mode Category</span>
+                    <select
+                      value={editSubMode}
+                      onChange={(e) => setEditSubMode(e.target.value as TournamentSubMode)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                    >
+                      {(Object.keys(SUB_MODE_META) as TournamentSubMode[]).map((key) => (
+                        <option key={key} value={key}>
+                          {SUB_MODE_META[key].label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-100/75">POV &amp; Match #</span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        value={editPov}
+                        onChange={(e) => setEditPov(e.target.value as POVType)}
+                        className="px-2 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                      >
+                        <option value="TPP">TPP</option>
+                        <option value="FPP">FPP</option>
+                      </select>
+                      <input
+                        type="text"
+                        maxLength={20}
+                        value={editMatchNumber}
+                        onChange={(e) => setEditMatchNumber(e.target.value)}
+                        placeholder="#143533"
+                        className="px-2 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                  </label>
+                  <label className="block space-y-1">
                     <span className="text-emerald-100/75">Map</span>
                     <input
                       type="text"
@@ -1587,7 +1716,7 @@ function AdminMatchesSection({
                       className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
                     />
                   </label>
-                  <label className="block space-y-1">
+                  <label className="block space-y-1 sm:col-span-2">
                     <span className="text-emerald-100/75">Schedule Label</span>
                     <input
                       type="text"
@@ -1600,38 +1729,60 @@ function AdminMatchesSection({
                   </label>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <label className="block space-y-1">
-                    <span className="text-amber-300 font-semibold">1st Prize</span>
+                    <span className="text-amber-300 font-semibold">1st Winner</span>
                     <input
                       type="text"
                       maxLength={40}
                       value={editPrize1st}
                       onChange={(e) => setEditPrize1st(e.target.value)}
-                      placeholder="৳800"
+                      placeholder="90"
                       className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-amber-400/30 text-white focus:outline-none focus:border-amber-400"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-cyan-300 font-semibold">2nd Prize</span>
+                    <span className="text-cyan-300 font-semibold">2nd Position</span>
                     <input
                       type="text"
                       maxLength={40}
                       value={editPrize2nd}
                       onChange={(e) => setEditPrize2nd(e.target.value)}
-                      placeholder="৳450"
+                      placeholder="70"
                       className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-cyan-400/30 text-white focus:outline-none focus:border-cyan-400"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-emerald-300 font-semibold">3rd Prize</span>
+                    <span className="text-emerald-300 font-semibold">3rd Position</span>
                     <input
                       type="text"
                       maxLength={40}
                       value={editPrize3rd}
                       onChange={(e) => setEditPrize3rd(e.target.value)}
-                      placeholder="৳250"
+                      placeholder="40"
                       className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-400/30 text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-sky-300 font-semibold">4th Position</span>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={editPrize4th}
+                      onChange={(e) => setEditPrize4th(e.target.value)}
+                      placeholder="30"
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-sky-400/30 text-white focus:outline-none focus:border-sky-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-200 font-semibold">5th Position</span>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={editPrize5th}
+                      onChange={(e) => setEditPrize5th(e.target.value)}
+                      placeholder="20"
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-400/25 text-white focus:outline-none focus:border-emerald-400"
                     />
                   </label>
                   <label className="block space-y-1">
@@ -1694,14 +1845,14 @@ function AdminMatchesSection({
                   ))}
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                  <input
-                    type="text"
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                  <textarea
+                    rows={3}
                     maxLength={1000}
                     value={editRulesText}
                     onChange={(e) => setEditRulesText(e.target.value)}
-                    placeholder="Match rules (shown at bottom)..."
-                    className="flex-1 px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                    placeholder="Multi-line match rules..."
+                    className="flex-1 px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
                   />
                   <button
                     type="submit"
@@ -2724,10 +2875,19 @@ function AdminSettingsSection({
   onPreviewWelcomePopup: () => void;
 }) {
   const defaultBannerImg =
-    DEFAULT_APP_CONFIG.arenaBannerImage || './src/assets/images/hero_tactical_arena_1795866094051.jpg';
+    DEFAULT_APP_CONFIG.arenaBannerImage || './src/assets/images/arena_promo_banner_1795958957588.jpg';
+  const [arenaBannerEnabled, setArenaBannerEnabled] = useState(
+    appConfig.arenaBannerEnabled ?? true
+  );
   const [arenaBannerImage, setArenaBannerImage] = useState(
     appConfig.arenaBannerImage || defaultBannerImg
   );
+  const [arenaBannerImages, setArenaBannerImages] = useState<string[]>(
+    appConfig.arenaBannerImages && appConfig.arenaBannerImages.length > 0
+      ? appConfig.arenaBannerImages
+      : [appConfig.arenaBannerImage || defaultBannerImg]
+  );
+  const [newSlideUrl, setNewSlideUrl] = useState('');
   const [arenaBannerTag, setArenaBannerTag] = useState(
     appConfig.arenaBannerTag || DEFAULT_APP_CONFIG.arenaBannerTag || 'Active Tournament Operations'
   );
@@ -2738,6 +2898,14 @@ function AdminSettingsSection({
   );
   const [arenaBannerSubtitle, setArenaBannerSubtitle] = useState(
     appConfig.arenaBannerSubtitle || DEFAULT_APP_CONFIG.arenaBannerSubtitle || ''
+  );
+  const [supportCardEnabled, setSupportCardEnabled] = useState(
+    appConfig.supportCardEnabled ?? true
+  );
+  const [tutorialEnabled, setTutorialEnabled] = useState(appConfig.tutorialEnabled ?? true);
+  const [tutorialUrl, setTutorialUrl] = useState(appConfig.tutorialUrl || '');
+  const [disabledSubModes, setDisabledSubModes] = useState<string[]>(
+    appConfig.disabledSubModes || []
   );
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [bannerPreviewFailed, setBannerPreviewFailed] = useState(false);
@@ -2763,7 +2931,13 @@ function AdminSettingsSection({
 
   useEffect(() => {
     setAppTheme(appConfig.appTheme || DEFAULT_APP_CONFIG.appTheme || 'emerald_ops');
+    setArenaBannerEnabled(appConfig.arenaBannerEnabled ?? true);
     setArenaBannerImage(appConfig.arenaBannerImage || defaultBannerImg);
+    setArenaBannerImages(
+      appConfig.arenaBannerImages && appConfig.arenaBannerImages.length > 0
+        ? appConfig.arenaBannerImages
+        : [appConfig.arenaBannerImage || defaultBannerImg]
+    );
     setArenaBannerTag(
       appConfig.arenaBannerTag || DEFAULT_APP_CONFIG.arenaBannerTag || 'Active Tournament Operations'
     );
@@ -2775,6 +2949,10 @@ function AdminSettingsSection({
     setArenaBannerSubtitle(
       appConfig.arenaBannerSubtitle || DEFAULT_APP_CONFIG.arenaBannerSubtitle || ''
     );
+    setSupportCardEnabled(appConfig.supportCardEnabled ?? true);
+    setTutorialEnabled(appConfig.tutorialEnabled ?? true);
+    setTutorialUrl(appConfig.tutorialUrl || '');
+    setDisabledSubModes(appConfig.disabledSubModes || []);
     setBannerPreviewFailed(false);
     setSupportTelegram(appConfig.supportTelegram || '');
     setPopupEnabled(appConfig.popupEnabled ?? true);
@@ -2795,7 +2973,7 @@ function AdminSettingsSection({
   const resolvedGroupLink = normalizeExternalTelegramUrl(supportGroupUrl);
   const resolvedBannerPreview = bannerPreviewFailed
     ? defaultBannerImg
-    : sanitizeDisplayImageUrl(arenaBannerImage, defaultBannerImg);
+    : sanitizeDisplayImageUrl(arenaBannerImages[0] || arenaBannerImage, defaultBannerImg);
 
   const handleUploadBannerFile = async (file: File | undefined) => {
     if (!file) return;
@@ -2832,8 +3010,11 @@ function AdminSettingsSection({
         );
       } else {
         setArenaBannerImage(data.url);
+        setArenaBannerImages((prev) =>
+          [data.url, ...prev.filter((u) => u !== data.url)].slice(0, 5)
+        );
         setBannerPreviewFailed(false);
-        setFeedback('Arena banner picture uploaded. Click "Save App & Banner Settings" to publish.');
+        setFeedback('Arena banner picture uploaded. Click "Save Arena & App Settings" to publish.');
       }
     } catch {
       setFeedback(
@@ -2844,17 +3025,29 @@ function AdminSettingsSection({
     }
   };
 
-  const buildSettingsPayload = (themeToSave: AppThemeId) => {
+  const buildSettingsPayload = (
+    themeToSave: AppThemeId,
+    overrides?: {
+      arenaBannerEnabled?: boolean;
+      supportCardEnabled?: boolean;
+      tutorialEnabled?: boolean;
+      disabledSubModes?: string[];
+      arenaBannerImages?: string[];
+    }
+  ) => {
     const cleanTitle = welcomeTitle.trim().slice(0, 100) || DEFAULT_APP_CONFIG.welcomeTitle;
     const cleanBody = welcomeBody.trim().slice(0, 1000) || DEFAULT_APP_CONFIG.welcomeBody;
     const cleanChannelLabel =
       officialChannelLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.officialChannelLabel;
     const cleanGroupLabel =
       supportGroupLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.supportGroupLabel;
-    const cleanBannerImage = sanitizeDisplayImageUrl(arenaBannerImage, defaultBannerImg).slice(
-      0,
-      500
-    );
+    const slideSource = overrides?.arenaBannerImages ?? arenaBannerImages;
+    const cleanSlides = slideSource
+      .map((s) => sanitizeDisplayImageUrl(s, '').slice(0, 500))
+      .filter(Boolean)
+      .slice(0, 5);
+    const cleanBannerImage =
+      cleanSlides[0] || sanitizeDisplayImageUrl(arenaBannerImage, defaultBannerImg).slice(0, 500);
     const cleanBannerTag =
       arenaBannerTag.trim().slice(0, 60) ||
       DEFAULT_APP_CONFIG.arenaBannerTag ||
@@ -2867,6 +3060,10 @@ function AdminSettingsSection({
       arenaBannerSubtitle.trim().slice(0, 300) ||
       DEFAULT_APP_CONFIG.arenaBannerSubtitle ||
       '';
+    const cleanDisabled = (overrides?.disabledSubModes ?? disabledSubModes)
+      .map((s) => s.trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 20);
 
     return {
       supportTelegram: supportTelegram.trim().slice(0, 64),
@@ -2878,12 +3075,48 @@ function AdminSettingsSection({
       supportGroupLabel: cleanGroupLabel,
       supportGroupUrl: supportGroupUrl.trim().slice(0, 200),
       appTheme: themeToSave,
+      arenaBannerEnabled: overrides?.arenaBannerEnabled ?? Boolean(arenaBannerEnabled),
       arenaBannerImage: cleanBannerImage,
+      arenaBannerImages: cleanSlides.length > 0 ? cleanSlides : [cleanBannerImage],
       arenaBannerTag: cleanBannerTag,
       arenaBannerTitle: cleanBannerTitle,
       arenaBannerSubtitle: cleanBannerSubtitle,
+      supportCardEnabled: overrides?.supportCardEnabled ?? Boolean(supportCardEnabled),
+      tutorialEnabled: overrides?.tutorialEnabled ?? Boolean(tutorialEnabled),
+      tutorialUrl: tutorialUrl.trim().slice(0, 300),
+      disabledSubModes: cleanDisabled,
       updatedAt: serverTimestamp(),
     };
+  };
+
+  const handleToggleArenaControlLive = async (
+    overrides: {
+      arenaBannerEnabled?: boolean;
+      supportCardEnabled?: boolean;
+      tutorialEnabled?: boolean;
+      disabledSubModes?: string[];
+    },
+    successMsg: string
+  ) => {
+    setFeedback(null);
+    try {
+      await setDoc(doc(db, 'appSettings', 'public'), buildSettingsPayload(appTheme, overrides));
+      setFeedback(successMsg);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
+    }
+  };
+
+  const handleToggleKey = (key: string, label: string) => {
+    const isCurrentlyDisabled = disabledSubModes.includes(key);
+    const nextList = isCurrentlyDisabled
+      ? disabledSubModes.filter((k) => k !== key)
+      : [...disabledSubModes, key];
+    setDisabledSubModes(nextList);
+    void handleToggleArenaControlLive(
+      { disabledSubModes: nextList },
+      `${label} turned ${isCurrentlyDisabled ? 'ON' : 'OFF'} live on the Arena page.`
+    );
   };
 
   const handleApplyThemeLive = async (themeId: AppThemeId) => {
@@ -2907,7 +3140,7 @@ function AdminSettingsSection({
     setFeedback(null);
     try {
       await setDoc(doc(db, 'appSettings', 'public'), buildSettingsPayload(appTheme));
-      setFeedback('Theme, Arena Banner, Support & Welcome Popup settings saved live for all players.');
+      setFeedback('Theme, Arena Banner Slides, Category Toggles, Support & Welcome Popup saved live!');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
     } finally {
@@ -2989,23 +3222,195 @@ function AdminSettingsSection({
         </div>
       </section>
 
-      {/* 0. Arena Hero Banner Config */}
+      {/* 0. Arena Layout, Banner Carousel & Category ON/OFF Controls */}
+      <section className="p-5 rounded-2xl glass-panel space-y-5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
+              <span>Arena Page Controls &amp; ON/OFF Switches</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              Turn ON/OFF the Arena Banner, Customer Support card, Tutorial button, and any Match Category or Sub-Mode live.
+            </p>
+          </div>
+        </div>
+
+        {/* Section-level ON/OFF switches */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !arenaBannerEnabled;
+              setArenaBannerEnabled(next);
+              void handleToggleArenaControlLive(
+                { arenaBannerEnabled: next },
+                `Arena Top Banner Carousel turned ${next ? 'ON' : 'OFF'}.`
+              );
+            }}
+            className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+              arenaBannerEnabled
+                ? 'bg-emerald-500/15 border-emerald-400/60 text-white'
+                : 'glass-subpanel border-red-500/30 text-white/60'
+            }`}
+          >
+            <div>
+              <div className="font-bold">Arena Banner Slider</div>
+              <div className="text-[11px] opacity-75">Top photo carousel</div>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold ${
+                arenaBannerEnabled ? 'bg-emerald-500 text-[#040807]' : 'bg-red-500/25 text-red-300'
+              }`}
+            >
+              {arenaBannerEnabled ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !supportCardEnabled;
+              setSupportCardEnabled(next);
+              void handleToggleArenaControlLive(
+                { supportCardEnabled: next },
+                `Customer Support card turned ${next ? 'ON' : 'OFF'}.`
+              );
+            }}
+            className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+              supportCardEnabled
+                ? 'bg-emerald-500/15 border-emerald-400/60 text-white'
+                : 'glass-subpanel border-red-500/30 text-white/60'
+            }`}
+          >
+            <div>
+              <div className="font-bold">Need Any Help? Card</div>
+              <div className="text-[11px] opacity-75">Customer Support bar</div>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold ${
+                supportCardEnabled ? 'bg-emerald-500 text-[#040807]' : 'bg-red-500/25 text-red-300'
+              }`}
+            >
+              {supportCardEnabled ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !tutorialEnabled;
+              setTutorialEnabled(next);
+              void handleToggleArenaControlLive(
+                { tutorialEnabled: next },
+                `Tutorial button turned ${next ? 'ON' : 'OFF'}.`
+              );
+            }}
+            className={`p-3.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+              tutorialEnabled
+                ? 'bg-emerald-500/15 border-emerald-400/60 text-white'
+                : 'glass-subpanel border-red-500/30 text-white/60'
+            }`}
+          >
+            <div>
+              <div className="font-bold">Tutorial Button</div>
+              <div className="text-[11px] opacity-75">Top-right in Match List</div>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold ${
+                tutorialEnabled ? 'bg-emerald-500 text-[#040807]' : 'bg-red-500/25 text-red-300'
+              }`}
+            >
+              {tutorialEnabled ? 'ON' : 'OFF'}
+            </span>
+          </button>
+        </div>
+
+        {/* Tutorial Video Link */}
+        <label className="block space-y-1.5">
+          <span className="text-emerald-100/80 font-medium flex items-center gap-1.5">
+            <Play className="w-3.5 h-3.5 text-emerald-400" />
+            Tutorial Video / YouTube Link (Optional — shows guide popup if blank)
+          </span>
+          <input
+            type="text"
+            maxLength={300}
+            value={tutorialUrl}
+            onChange={(e) => setTutorialUrl(e.target.value)}
+            placeholder="https://youtube.com/watch?v=..."
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+          />
+        </label>
+
+        {/* Category & Sub-Category ON/OFF Grid */}
+        <div className="space-y-3 pt-2 border-t border-emerald-500/20">
+          <div className="font-bold text-white flex items-center gap-1.5">
+            <Gamepad2 className="w-4 h-4 text-emerald-400" />
+            <span>Categories &amp; Sub-Categories Visibility (Tap to Toggle ON/OFF)</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {ARENA_CATEGORIES.map((cat) => {
+              const catOff = disabledSubModes.includes(cat.id);
+              return (
+                <div key={cat.id} className="p-3.5 rounded-xl glass-subpanel space-y-2.5 border border-emerald-500/20">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-white">{cat.title}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleKey(cat.id, cat.title)}
+                      className={`px-3 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                        catOff
+                          ? 'bg-red-500/20 border border-red-500/40 text-red-300'
+                          : 'bg-emerald-500 text-[#040807]'
+                      }`}
+                    >
+                      {catOff ? 'Category OFF' : 'Category ON'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {cat.subModes.map((sm) => {
+                      const subMeta = SUB_MODE_META[sm];
+                      const smOff = disabledSubModes.includes(sm);
+                      return (
+                        <button
+                          key={sm}
+                          type="button"
+                          onClick={() => handleToggleKey(sm, subMeta.label)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                            smOff
+                              ? 'bg-red-950/40 border-red-500/35 text-red-300 line-through'
+                              : 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/25'
+                          }`}
+                        >
+                          {subMeta.label} · {smOff ? 'OFF' : 'ON'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 0b. Arena Banner Slides Editor */}
       <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
           <div>
             <div className="flex items-center gap-2 text-sm font-bold text-white">
               <ImageIcon className="w-4 h-4 text-emerald-400" />
-              <span>Arena Page Hero Banner</span>
+              <span>Arena Top Banner Carousel (Up to 5 Slides)</span>
             </div>
             <p className="text-emerald-200/65 mt-0.5">
-              Change the main showcase banner picture and headline displayed at the top of the Arena page.
+              Customize or add multiple banner photos shown in the Arena slider.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <label className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-semibold hover:bg-emerald-500/25 cursor-pointer inline-flex items-center gap-1.5">
               <Upload className="w-3.5 h-3.5" />
-              <span>{uploadingBanner ? 'Uploading...' : 'Upload Banner'}</span>
+              <span>{uploadingBanner ? 'Uploading...' : 'Upload Slide'}</span>
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
@@ -3021,9 +3426,7 @@ function AdminSettingsSection({
               type="button"
               onClick={() => {
                 setArenaBannerImage(defaultBannerImg);
-                setArenaBannerTag(DEFAULT_APP_CONFIG.arenaBannerTag || '');
-                setArenaBannerTitle(DEFAULT_APP_CONFIG.arenaBannerTitle || '');
-                setArenaBannerSubtitle(DEFAULT_APP_CONFIG.arenaBannerSubtitle || '');
+                setArenaBannerImages(DEFAULT_APP_CONFIG.arenaBannerImages || [defaultBannerImg]);
                 setBannerPreviewFailed(false);
               }}
               className="min-h-[36px] px-3 py-1.5 rounded-lg glass-subpanel text-emerald-100/80 hover:text-white cursor-pointer"
@@ -3033,34 +3436,90 @@ function AdminSettingsSection({
           </div>
         </div>
 
-        {/* Live Preview Card */}
-        <div className="rounded-xl overflow-hidden border border-emerald-500/25 bg-[#040807]/85 grid grid-cols-1 md:grid-cols-12 items-stretch">
-          <div className="md:col-span-7 p-4 flex flex-col justify-center space-y-1.5">
-            <div className="text-[11px] font-semibold text-emerald-400">
-              {arenaBannerTag.trim() || DEFAULT_APP_CONFIG.arenaBannerTag}
-            </div>
-            <div className="text-sm sm:text-base font-bold text-white leading-snug">
-              {arenaBannerTitle.trim() || DEFAULT_APP_CONFIG.arenaBannerTitle}
-            </div>
-            <p className="text-[11px] text-emerald-100/75 line-clamp-3">
-              {arenaBannerSubtitle.trim() || DEFAULT_APP_CONFIG.arenaBannerSubtitle}
-            </p>
+        {/* Live Slide Preview */}
+        <div className="rounded-xl overflow-hidden border border-emerald-500/25 bg-[#040807]/85 h-40 relative">
+          <img
+            src={resolvedBannerPreview}
+            alt="Arena Banner Preview"
+            referrerPolicy="no-referrer"
+            onError={() => setBannerPreviewFailed(true)}
+            className="w-full h-full object-cover"
+          />
+        </div>
+
+        {/* Active Slides List */}
+        <div className="space-y-2">
+          <span className="text-emerald-100/80 font-medium block">
+            Active Carousel Slides ({arenaBannerImages.length}/5)
+          </span>
+          <div className="space-y-2">
+            {arenaBannerImages.map((slideUrl, idx) => (
+              <div
+                key={`${slideUrl}-${idx}`}
+                className="flex items-center gap-2 p-2 rounded-xl glass-subpanel border border-emerald-500/20"
+              >
+                <img
+                  src={sanitizeDisplayImageUrl(slideUrl, defaultBannerImg)}
+                  alt={`Slide ${idx + 1}`}
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-9 rounded object-cover shrink-0 bg-black"
+                />
+                <input
+                  type="text"
+                  maxLength={500}
+                  value={slideUrl}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setArenaBannerImages((prev) => prev.map((item, i) => (i === idx ? val : item)));
+                    if (idx === 0) setArenaBannerImage(val);
+                  }}
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                />
+                {arenaBannerImages.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setArenaBannerImages((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="min-h-[34px] px-2.5 rounded-lg bg-red-600/80 text-white hover:bg-red-500 cursor-pointer"
+                    aria-label="Remove slide"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
-          <div className="md:col-span-5 relative h-36 md:h-auto min-h-[130px]">
-            <img
-              src={resolvedBannerPreview}
-              alt="Arena Banner Preview"
-              referrerPolicy="no-referrer"
-              onError={() => setBannerPreviewFailed(true)}
-              className="w-full h-full object-cover opacity-80"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#040807] via-transparent to-transparent md:block hidden" />
-          </div>
+
+          {arenaBannerImages.length < 5 && (
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <input
+                type="text"
+                maxLength={500}
+                value={newSlideUrl}
+                onChange={(e) => setNewSlideUrl(e.target.value)}
+                placeholder="Paste another banner image URL to add slide..."
+                className="flex-1 px-3 py-2 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = sanitizeDisplayImageUrl(newSlideUrl, '');
+                  if (!clean) return;
+                  setArenaBannerImages((prev) => [...prev, clean].slice(0, 5));
+                  setNewSlideUrl('');
+                }}
+                className="min-h-[38px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] font-bold hover:bg-emerald-400 cursor-pointer shrink-0"
+              >
+                + Add Slide
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Preset Thumbnails */}
         <div className="space-y-1.5">
-          <span className="text-emerald-100/80 font-medium block">Quick Banner Presets</span>
+          <span className="text-emerald-100/80 font-medium block">Quick Banner Presets (Tap to set Slide 1)</span>
           <div className="flex flex-wrap items-center gap-2">
             {PRESET_MATCH_COVERS.map((preset) => (
               <button
@@ -3068,10 +3527,13 @@ function AdminSettingsSection({
                 type="button"
                 onClick={() => {
                   setArenaBannerImage(preset.url);
+                  setArenaBannerImages((prev) =>
+                    prev.length > 0 ? [preset.url, ...prev.slice(1)] : [preset.url]
+                  );
                   setBannerPreviewFailed(false);
                 }}
                 className={`flex items-center gap-2 p-1.5 pr-3 rounded-lg border transition-colors cursor-pointer ${
-                  arenaBannerImage === preset.url
+                  (arenaBannerImages[0] || arenaBannerImage) === preset.url
                     ? 'bg-emerald-500/20 border-emerald-400 text-white'
                     : 'bg-[#040807]/70 border-emerald-500/20 text-emerald-100/75 hover:text-white'
                 }`}
@@ -3086,56 +3548,6 @@ function AdminSettingsSection({
               </button>
             ))}
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label className="block space-y-1.5">
-            <span className="text-emerald-100/80 font-medium">Banner Image URL or Path</span>
-            <input
-              type="text"
-              maxLength={500}
-              value={arenaBannerImage}
-              onChange={(e) => {
-                setArenaBannerImage(e.target.value);
-                setBannerPreviewFailed(false);
-              }}
-              placeholder="https://... or ./src/assets/images/..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-emerald-100/80 font-medium">Banner Tag / Eyebrow</span>
-            <input
-              type="text"
-              maxLength={60}
-              value={arenaBannerTag}
-              onChange={(e) => setArenaBannerTag(e.target.value)}
-              placeholder="Active Tournament Operations"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
-            />
-          </label>
-          <label className="block space-y-1.5 md:col-span-2">
-            <span className="text-emerald-100/80 font-medium">Banner Headline</span>
-            <input
-              type="text"
-              maxLength={120}
-              value={arenaBannerTitle}
-              onChange={(e) => setArenaBannerTitle(e.target.value)}
-              placeholder="Deploy Into Verified Free Fire Custom Rooms"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
-            />
-          </label>
-          <label className="block space-y-1.5 md:col-span-2">
-            <span className="text-emerald-100/80 font-medium">Banner Subtitle</span>
-            <textarea
-              rows={2}
-              maxLength={300}
-              value={arenaBannerSubtitle}
-              onChange={(e) => setArenaBannerSubtitle(e.target.value)}
-              placeholder="Short description shown under the Arena banner headline..."
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
-            />
-          </label>
         </div>
       </section>
 

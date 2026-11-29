@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   collection,
   doc,
@@ -10,19 +11,31 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   ArrowLeft,
-  ArrowRight,
   Award,
+  Bell,
+  Calendar,
   Check,
+  ChevronRight,
   Clock,
+  Coins,
   Copy,
-  Crosshair,
-  Image as ImageIcon,
-  Key,
+  DoorOpen,
+  Eye,
+  Gamepad2,
+  Headphones,
+  Lock,
+  Map as MapIcon,
+  Play,
   Plus,
+  Rocket,
   ShieldAlert,
+  Skull,
   Trophy,
+  User as UserIcon,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -32,21 +45,24 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
+  ARENA_CATEGORIES,
   AppConfig,
+  ArenaCategoryId,
   DEFAULT_APP_CONFIG,
-  MODE_IMAGES,
-  MODE_LABELS,
+  getTournamentMatchNumber,
+  normalizeExternalTelegramUrl,
   Registration,
+  resolveTournamentSubMode,
   sanitizeDisplayImageUrl,
   SlotBooking,
+  SUB_MODE_META,
   Tournament,
   TournamentMode,
   TournamentRoomSecret,
   TournamentStatus,
+  TournamentSubMode,
   UserProfile,
 } from '../lib/types';
-import { CyberCore3D } from './CyberScene3D';
-import { TiltCard3D } from './TiltCard3D';
 
 interface TournamentsViewProps {
   profile: UserProfile;
@@ -54,7 +70,16 @@ interface TournamentsViewProps {
   appConfig: AppConfig;
   isAdmin: boolean;
   onNavigateDeposit: () => void;
+  onOpenAlerts?: () => void;
+  onNavigateChat?: () => void;
+  onNavigateProfile?: () => void;
 }
+
+type ArenaViewLevel = 'home' | 'subcategory' | 'matches';
+
+type ActiveModalState =
+  | null
+  | { type: 'slots' | 'room' | 'prizes' | 'join' | 'results'; tournamentId: string };
 
 function useNowTick(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -76,53 +101,10 @@ function formatCountdown(startsAtIso: string | undefined, fallbackText: string, 
   const hours = Math.floor((totalSec % 86400) / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
   const secs = totalSec % 60;
-  const hh = String(hours).padStart(2, '0');
-  const mm = String(mins).padStart(2, '0');
-  const ss = String(secs).padStart(2, '0');
-  if (days > 0) return `${days}d ${hh}h ${mm}m ${ss}s`;
-  return `${hh}h ${mm}m ${ss}s`;
+  if (days > 0) return `${days}d ${hours}h ${mins}m ${secs}s`;
+  if (hours > 0) return `${hours} Hour ${mins} Min ${secs} Sec`;
+  return `${mins} Minute ${secs} Second`;
 }
-
-const MODE_THEME: Record<
-  'all' | TournamentMode,
-  { label: string; active: string; inactive: string }
-> = {
-  all: {
-    label: 'All Modes',
-    active:
-      'bg-emerald-500 text-[#040807] border-emerald-300 shadow-[0_0_24px_rgba(16,185,129,0.55)]',
-    inactive:
-      'bg-emerald-950/35 text-emerald-200 border-emerald-500/30 hover:border-emerald-400/70 hover:text-white',
-  },
-  br_solo: {
-    label: 'BR Solo',
-    active:
-      'bg-cyan-400 text-[#040807] border-cyan-200 shadow-[0_0_24px_rgba(34,211,238,0.55)]',
-    inactive:
-      'bg-cyan-950/35 text-cyan-200 border-cyan-500/35 hover:border-cyan-400/75 hover:text-white',
-  },
-  br_duo: {
-    label: 'BR Duo',
-    active:
-      'bg-lime-400 text-[#040807] border-lime-200 shadow-[0_0_24px_rgba(163,230,53,0.55)]',
-    inactive:
-      'bg-lime-950/35 text-lime-200 border-lime-500/35 hover:border-lime-400/75 hover:text-white',
-  },
-  lone_wolf: {
-    label: 'Lone Wolf',
-    active:
-      'bg-amber-400 text-[#040807] border-amber-200 shadow-[0_0_24px_rgba(251,191,36,0.55)]',
-    inactive:
-      'bg-amber-950/35 text-amber-200 border-amber-500/35 hover:border-amber-400/75 hover:text-white',
-  },
-  cs: {
-    label: 'Clash Squad',
-    active:
-      'bg-orange-400 text-[#040807] border-orange-200 shadow-[0_0_24px_rgba(251,146,60,0.55)]',
-    inactive:
-      'bg-orange-950/35 text-orange-200 border-orange-500/35 hover:border-orange-400/75 hover:text-white',
-  },
-};
 
 export function TournamentsView({
   profile,
@@ -130,55 +112,166 @@ export function TournamentsView({
   appConfig,
   isAdmin,
   onNavigateDeposit,
+  onOpenAlerts,
+  onNavigateChat,
+  onNavigateProfile,
 }: TournamentsViewProps) {
-  const [modeFilter, setModeFilter] = useState<'all' | TournamentMode>('all');
+  const [viewLevel, setViewLevel] = useState<ArenaViewLevel>('home');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<ArenaCategoryId | null>(null);
+  const [selectedSubMode, setSelectedSubMode] = useState<TournamentSubMode | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | TournamentStatus>('all');
-  const [selectedTournamentId, setSelectedTournamentId] = useState<string | null>(null);
+  const [activeModal, setActiveModal] = useState<ActiveModalState>(null);
+  const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
+
+  const [bannerIndex, setBannerIndex] = useState(0);
+  const [failedBannerIndexes, setFailedBannerIndexes] = useState<Record<number, boolean>>({});
+  const [copiedId, setCopiedId] = useState(false);
   const [seeding, setSeeding] = useState(false);
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-  const [bannerImgFailed, setBannerImgFailed] = useState(false);
+  const [myJoinedMap, setMyJoinedMap] = useState<Record<string, boolean>>({});
+
   const nowMs = useNowTick();
 
-  useEffect(() => {
-    setBannerImgFailed(false);
-  }, [appConfig.arenaBannerImage]);
-
-  const defaultBannerImage =
-    DEFAULT_APP_CONFIG.arenaBannerImage || './src/assets/images/hero_tactical_arena_1795866094051.jpg';
-  const bannerImageSrc = bannerImgFailed
-    ? defaultBannerImage
-    : sanitizeDisplayImageUrl(appConfig.arenaBannerImage, defaultBannerImage);
-  const bannerTag = (appConfig.arenaBannerTag || '').trim() || DEFAULT_APP_CONFIG.arenaBannerTag;
-  const bannerTitle =
-    (appConfig.arenaBannerTitle || '').trim() || DEFAULT_APP_CONFIG.arenaBannerTitle;
-  const bannerSubtitle =
-    (appConfig.arenaBannerSubtitle || '').trim() || DEFAULT_APP_CONFIG.arenaBannerSubtitle;
-
-  const selectedTournament = useMemo(
-    () => tournaments.find((t) => t.id === selectedTournamentId) || null,
-    [tournaments, selectedTournamentId]
+  const disabledSet = useMemo(
+    () => new Set(appConfig.disabledSubModes || []),
+    [appConfig.disabledSubModes]
   );
 
-  const filteredTournaments = useMemo(() => {
+  // Banner slides resolved cleanly from appConfig
+  const defaultBanner =
+    DEFAULT_APP_CONFIG.arenaBannerImage || './src/assets/images/arena_promo_banner_1795958957588.jpg';
+  const bannerSlides = useMemo(() => {
+    const rawList =
+      Array.isArray(appConfig.arenaBannerImages) && appConfig.arenaBannerImages.length > 0
+        ? appConfig.arenaBannerImages
+        : [appConfig.arenaBannerImage || defaultBanner];
+    const clean = rawList
+      .map((u) => sanitizeDisplayImageUrl(u, ''))
+      .filter(Boolean);
+    return clean.length > 0 ? clean : [defaultBanner];
+  }, [appConfig.arenaBannerImages, appConfig.arenaBannerImage, defaultBanner]);
+
+  useEffect(() => {
+    setBannerIndex(0);
+    setFailedBannerIndexes({});
+  }, [bannerSlides.length, appConfig.arenaBannerImage]);
+
+  useEffect(() => {
+    if (bannerSlides.length <= 1) return;
+    const id = window.setInterval(() => {
+      setBannerIndex((prev) => (prev + 1) % bannerSlides.length);
+    }, 4500);
+    return () => window.clearInterval(id);
+  }, [bannerSlides.length]);
+
+  // Quick track which tournaments current user has joined (for button state on Match List cards)
+  useEffect(() => {
+    if (tournaments.length === 0) {
+      setMyJoinedMap({});
+      return;
+    }
+    const unsubs = tournaments.slice(0, 40).map((t) =>
+      onSnapshot(
+        doc(db, 'tournaments', t.id, 'registrations', profile.uid),
+        (snap) => {
+          setMyJoinedMap((prev) => {
+            const exists = snap.exists();
+            if (prev[t.id] === exists) return prev;
+            return { ...prev, [t.id]: exists };
+          });
+        },
+        () => {}
+      )
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [tournaments, profile.uid]);
+
+  // Counts per subMode and category from real Firestore tournaments
+  const liveCountBySubMode = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const t of tournaments) {
+      if (t.status === 'cancelled') continue;
+      const sm = resolveTournamentSubMode(t);
+      if (t.status === 'upcoming' || t.status === 'live') {
+        counts[sm] = (counts[sm] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [tournaments]);
+
+  const totalCountBySubMode = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const t of tournaments) {
+      if (t.status === 'cancelled') continue;
+      const sm = resolveTournamentSubMode(t);
+      counts[sm] = (counts[sm] || 0) + 1;
+    }
+    return counts;
+  }, [tournaments]);
+
+  const getCategoryMatchCount = (catId: ArenaCategoryId): number => {
+    const cat = ARENA_CATEGORIES.find((c) => c.id === catId);
+    if (!cat) return 0;
+    const enabledSubModes = cat.subModes.filter((sm) => !disabledSet.has(sm));
+    const liveSum = enabledSubModes.reduce((acc, sm) => acc + (liveCountBySubMode[sm] || 0), 0);
+    if (liveSum > 0) return liveSum;
+    return enabledSubModes.reduce((acc, sm) => acc + (totalCountBySubMode[sm] || 0), 0);
+  };
+
+  const getSubModeMatchCount = (sm: TournamentSubMode): number => {
+    const live = liveCountBySubMode[sm] || 0;
+    return live > 0 ? live : totalCountBySubMode[sm] || 0;
+  };
+
+  const visibleCategories = useMemo(
+    () =>
+      ARENA_CATEGORIES.filter((cat) => {
+        if (disabledSet.has(cat.id)) return false;
+        return cat.subModes.some((sm) => !disabledSet.has(sm));
+      }),
+    [disabledSet]
+  );
+
+  const selectedCategory = useMemo(
+    () => ARENA_CATEGORIES.find((c) => c.id === selectedCategoryId) || null,
+    [selectedCategoryId]
+  );
+
+  const visibleSubModes = useMemo(() => {
+    if (!selectedCategory) return [];
+    return selectedCategory.subModes
+      .filter((sm) => !disabledSet.has(sm))
+      .map((sm) => SUB_MODE_META[sm]);
+  }, [selectedCategory, disabledSet]);
+
+  const filteredMatches = useMemo(() => {
     return tournaments.filter((t) => {
-      if (modeFilter !== 'all' && t.mode !== modeFilter) return false;
+      const sm = resolveTournamentSubMode(t);
+      if (selectedSubMode && sm !== selectedSubMode) return false;
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
       return true;
     });
-  }, [tournaments, modeFilter, statusFilter]);
+  }, [tournaments, selectedSubMode, statusFilter]);
 
-  const activeCount = useMemo(
-    () => tournaments.filter((t) => t.status === 'upcoming' || t.status === 'live').length,
-    [tournaments]
-  );
+  const activeModalTournament = useMemo(() => {
+    if (!activeModal) return null;
+    return tournaments.find((t) => t.id === activeModal.tournamentId) || null;
+  }, [activeModal, tournaments]);
 
-  const totalPrizePool = useMemo(
-    () =>
-      tournaments
-        .filter((t) => t.status !== 'cancelled')
-        .reduce((sum, t) => sum + (Number(t.prizePool) || 0), 0),
-    [tournaments]
-  );
+  const supportHref = normalizeExternalTelegramUrl(appConfig.supportTelegram);
+  const tutorialHref = normalizeExternalTelegramUrl(appConfig.tutorialUrl) ||
+    (appConfig.tutorialUrl && /^https?:\/\//i.test(appConfig.tutorialUrl.trim())
+      ? appConfig.tutorialUrl.trim()
+      : null);
+
+  const handleCopyPlayerId = async () => {
+    try {
+      await navigator.clipboard.writeText(profile.playerCode);
+      setCopiedId(true);
+      window.setTimeout(() => setCopiedId(false), 1600);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   const handleSeedStarterMatches = async () => {
     if (!isAdmin || seeding) return;
@@ -189,6 +282,9 @@ export function TournamentsView({
       const starters: Array<{
         title: string;
         mode: TournamentMode;
+        subMode: TournamentSubMode;
+        pov: 'TPP' | 'FPP';
+        matchNumber: string;
         mapName: string;
         imageUrl: string;
         entryFee: number;
@@ -197,81 +293,106 @@ export function TournamentsView({
         prize1st: string;
         prize2nd: string;
         prize3rd: string;
+        prize4th: string;
+        prize5th: string;
         maxSlots: number;
         scheduledAt: string;
         startsAtIso: string;
         rulesText: string;
       }> = [
         {
-          title: 'Bermuda Night Raid — Solo',
+          title: 'BR Solo Survival Clash ·Bermuda',
           mode: 'br_solo',
+          subMode: 'br_solo',
+          pov: 'TPP',
+          matchNumber: '143531',
           mapName: 'Bermuda',
-          imageUrl: MODE_IMAGES.br_solo,
-          entryFee: 50,
-          prizePool: 1800,
-          perKillPrize: 20,
-          prize1st: '৳900',
-          prize2nd: '৳500',
-          prize3rd: '৳400',
+          imageUrl: SUB_MODE_META.br_solo.imageUrl,
+          entryFee: 20,
+          prizePool: 800,
+          perKillPrize: 10,
+          prize1st: '৳90',
+          prize2nd: '৳70',
+          prize3rd: '৳40',
+          prize4th: '৳30',
+          prize5th: '৳20',
           maxSlots: 48,
-          scheduledAt: 'In 2 Hours',
-          startsAtIso: new Date(now + 2 * 60 * 60 * 1000).toISOString(),
-          rulesText: 'No emulator or third-party scripts. Teaming results in instant ban.',
+          scheduledAt: 'Today · 07:30 PM',
+          startsAtIso: new Date(now + 90 * 60 * 1000).toISOString(),
+          rulesText:
+            '⚠️ Follow All Fair Play Rules:\n🚫 Double Vector & Charge Buster Not Allowed\n🚫 Vehicle Not Allowed\n✔️ Level 40+ Free Fire ID Required\n🚫 No hacks, scripts, or teaming.',
         },
         {
-          title: 'Purgatory Duo Scrims',
+          title: 'Duo Time | Normal | ম্যাচ এ জয়েন করার আগে রুলস পরে নেন',
           mode: 'br_duo',
-          mapName: 'Purgatory',
-          imageUrl: MODE_IMAGES.br_duo,
-          entryFee: 100,
-          prizePool: 2200,
-          perKillPrize: 25,
-          prize1st: '৳1200',
-          prize2nd: '৳650',
-          prize3rd: '৳350',
-          maxSlots: 24,
-          scheduledAt: 'In 3.5 Hours',
-          startsAtIso: new Date(now + 3.5 * 60 * 60 * 1000).toISOString(),
-          rulesText: 'Standard BR Duo rules. Partner IGN must match in-game lobby.',
-        },
-        {
-          title: 'Iron Cage 1v1 Lone Wolf',
-          mode: 'lone_wolf',
-          mapName: 'Iron Cage',
-          imageUrl: MODE_IMAGES.lone_wolf,
-          entryFee: 80,
-          prizePool: 140,
-          perKillPrize: 0,
-          prize1st: '৳140',
-          prize2nd: '৳0',
-          prize3rd: '৳0',
-          maxSlots: 2,
-          scheduledAt: 'In 5 Hours',
-          startsAtIso: new Date(now + 5 * 60 * 60 * 1000).toISOString(),
-          rulesText: 'Headshot skill match. First to 5 rounds wins full prize.',
+          subMode: 'br_duo',
+          pov: 'TPP',
+          matchNumber: '143533',
+          mapName: 'Bermuda',
+          imageUrl: SUB_MODE_META.br_duo.imageUrl,
+          entryFee: 20,
+          prizePool: 800,
+          perKillPrize: 10,
+          prize1st: '৳90',
+          prize2nd: '৳70',
+          prize3rd: '৳40',
+          prize4th: '৳30',
+          prize5th: '৳20',
+          maxSlots: 48,
+          scheduledAt: 'Today · 08:30 PM',
+          startsAtIso: new Date(now + 150 * 60 * 1000).toISOString(),
+          rulesText:
+            '⚠️ BR Duo Match Rules & Conditions:\n🚫 Double Vector & Charge Buster Not Allowed\n✔️ M590 Gun Allow\n🚫 Vehicle Not Allowed\n🚫 All Sniper Not Allowed\n⚠️ ৫০ লেভেলের কম ID দিয়ে জয়েন করলে কিক দেওয়া হবে।',
         },
         {
           title: 'Clash Squad 4v4 Rush Cup',
           mode: 'cs',
+          subMode: 'cs_4v4',
+          pov: 'TPP',
+          matchNumber: '204112',
           mapName: 'Kalahari',
-          imageUrl: MODE_IMAGES.cs,
-          entryFee: 200,
-          prizePool: 350,
+          imageUrl: SUB_MODE_META.cs_4v4.imageUrl,
+          entryFee: 100,
+          prizePool: 360,
           perKillPrize: 0,
-          prize1st: '৳350',
+          prize1st: '৳360',
           prize2nd: '৳0',
           prize3rd: '৳0',
+          prize4th: '৳0',
+          prize5th: '৳0',
+          maxSlots: 8,
+          scheduledAt: 'Today · 09:30 PM',
+          startsAtIso: new Date(now + 210 * 60 * 1000).toISOString(),
+          rulesText:
+            '⚠️ Clash Squad 4v4 Rules:\n🚫 No Grenade / Flashbang\n✔️ Unlimited Ammo Room\n🚫 No PC / Emulator.',
+        },
+        {
+          title: 'Iron Cage 1v1 Lone Wolf',
+          mode: 'lone_wolf',
+          subMode: 'lw_1v1',
+          pov: 'TPP',
+          matchNumber: '309821',
+          mapName: 'Iron Cage',
+          imageUrl: SUB_MODE_META.lw_1v1.imageUrl,
+          entryFee: 50,
+          prizePool: 90,
+          perKillPrize: 0,
+          prize1st: '৳90',
+          prize2nd: '৳0',
+          prize3rd: '৳0',
+          prize4th: '৳0',
+          prize5th: '৳0',
           maxSlots: 2,
-          scheduledAt: 'In 6 Hours',
-          startsAtIso: new Date(now + 6 * 60 * 60 * 1000).toISOString(),
-          rulesText: 'Limited ammo mode ON. Character skills enabled. Best of 13 rounds.',
+          scheduledAt: 'Today · 10:00 PM',
+          startsAtIso: new Date(now + 240 * 60 * 1000).toISOString(),
+          rulesText:
+            '⚠️ Lone Wolf 1v1 Rules:\n✔️ First to 5 rounds wins full prize\n🚫 No rooftop camping.',
         },
       ];
 
       for (const item of starters) {
         const id = generateSafeId('match');
-        const tRef = doc(db, 'tournaments', id);
-        batch.set(tRef, {
+        batch.set(doc(db, 'tournaments', id), {
           id,
           ...item,
           joinedCount: 0,
@@ -280,391 +401,782 @@ export function TournamentsView({
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        const secretRef = doc(db, 'tournaments', id, 'secrets', 'room');
-        batch.set(secretRef, {
+        batch.set(doc(db, 'tournaments', id, 'secrets', 'room'), {
           roomId: '',
           roomPassword: '',
           updatedAt: serverTimestamp(),
         });
       }
-
       await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'tournaments');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'tournaments/seed');
     } finally {
       setSeeding(false);
     }
   };
 
+  const openCategory = (catId: ArenaCategoryId) => {
+    const cat = ARENA_CATEGORIES.find((c) => c.id === catId);
+    if (!cat) return;
+    if (cat.directSubMode) {
+      setSelectedCategoryId(cat.id);
+      setSelectedSubMode(cat.directSubMode);
+      setStatusFilter('all');
+      setViewLevel('matches');
+      return;
+    }
+    setSelectedCategoryId(cat.id);
+    setViewLevel('subcategory');
+  };
+
+  const openSubMode = (subMode: TournamentSubMode) => {
+    setSelectedSubMode(subMode);
+    setStatusFilter('all');
+    setViewLevel('matches');
+  };
+
+  const handleBack = () => {
+    if (viewLevel === 'matches') {
+      if (selectedCategory?.directSubMode) {
+        setSelectedCategoryId(null);
+        setSelectedSubMode(null);
+        setViewLevel('home');
+      } else {
+        setSelectedSubMode(null);
+        setViewLevel('subcategory');
+      }
+      return;
+    }
+    if (viewLevel === 'subcategory') {
+      setSelectedCategoryId(null);
+      setViewLevel('home');
+    }
+  };
+
+  const currentSlideSrc = failedBannerIndexes[bannerIndex]
+    ? defaultBanner
+    : bannerSlides[bannerIndex] || defaultBanner;
+
+  const avatarInitials = (profile.displayName || 'OP')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((s) => s[0]?.toUpperCase() || '')
+    .join('');
+
   return (
-    <div className="space-y-8">
-      {/* Top Arena Banner Photo Only (Clean Visual Showcase) */}
-      <section className="rounded-2xl glass-panel overflow-hidden border border-emerald-500/25">
-        <div className="relative w-full h-44 sm:h-60 lg:h-72 bg-[#040807] overflow-hidden">
-          <img
-            src={bannerImageSrc}
-            alt={bannerTitle || 'FF-OPS Arena Banner'}
-            referrerPolicy="no-referrer"
-            onError={() => setBannerImgFailed(true)}
-            className="w-full h-full object-cover"
-          />
-        </div>
-      </section>
-
-      {/* Highlighted 3D Color Mode Selector + Status Filter */}
-      <section className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-emerald-500/20 pb-4">
-        <div
-          className="flex items-center gap-2 p-1.5 glass-panel rounded-2xl overflow-x-auto"
-          style={{ perspective: '800px' }}
-        >
-          {(['all', 'br_solo', 'br_duo', 'lone_wolf', 'cs'] as const).map((key) => {
-            const theme = MODE_THEME[key];
-            const isActive = modeFilter === key;
-            return (
+    <div className="space-y-4">
+      {/* ======================= VIEW LEVEL 1: ARENA HOME ======================= */}
+      {viewLevel === 'home' && (
+        <div className="space-y-4">
+          {/* 1. Compact Profile Bar (Matches Screenshot 19-19-38-091) */}
+          <div className="rounded-2xl glass-panel border border-emerald-500/30 p-3 sm:p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <button
-                key={key}
                 type="button"
-                onClick={() => setModeFilter(key)}
-                className={`min-h-[42px] px-4 py-2 text-xs font-semibold rounded-xl border transition-all duration-200 transform-gpu whitespace-nowrap shrink-0 cursor-pointer hover:-translate-y-0.5 hover:scale-[1.03] active:scale-[0.98] ${
-                  isActive ? `${theme.active} -translate-y-0.5` : theme.inactive
-                }`}
+                onClick={() => onNavigateProfile?.()}
+                className="w-12 h-12 rounded-full p-0.5 bg-gradient-to-tr from-emerald-500 to-cyan-400 shrink-0 cursor-pointer shadow-[0_0_16px_rgba(16,185,129,0.35)]"
+                aria-label="Open player profile"
               >
-                {theme.label}
+                <div className="w-full h-full rounded-full overflow-hidden bg-[#040807] flex items-center justify-center text-xs font-bold text-white">
+                  {profile.photoURL ? (
+                    <img
+                      src={profile.photoURL}
+                      alt={profile.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{avatarInitials}</span>
+                  )}
+                </div>
               </button>
-            );
-          })}
-        </div>
 
-        <div className="flex items-center gap-1 p-1 glass-panel rounded-xl self-start">
-          {(
-            [
-              ['all', 'All Status'],
-              ['upcoming', 'Upcoming'],
-              ['live', 'Live'],
-              ['completed', 'Results'],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setStatusFilter(key)}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                statusFilter === key
-                  ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/40'
-                  : 'text-emerald-100/70 hover:text-white'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </section>
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-200/65">
+                  WELCOME BACK,
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm sm:text-base font-extrabold text-white tracking-tight truncate tabular-nums">
+                    FF ID: #{profile.playerCode}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyPlayerId}
+                    className="min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-md text-emerald-200/75 hover:text-emerald-300 hover:bg-emerald-500/15 transition-colors cursor-pointer"
+                    aria-label="Copy Player ID"
+                    title="Copy Player ID"
+                  >
+                    {copiedId ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+                <div className="text-xs text-emerald-100/75 truncate">{profile.displayName}</div>
+              </div>
+            </div>
 
-      {/* Tournament Grid */}
-      {filteredTournaments.length === 0 ? (
-        <div className="p-10 rounded-2xl glass-panel text-center space-y-4">
-          <div className="text-sm font-semibold text-white">
-            No Tournaments Found in This View
-          </div>
-          <p className="text-xs text-emerald-100/65 max-w-md mx-auto">
-            {tournaments.length === 0
-              ? 'No tournament lobbies have been published yet.'
-              : 'Try adjusting your game mode or status filters above.'}
-          </p>
-          {isAdmin && tournaments.length === 0 && (
-            <button
-              type="button"
-              disabled={seeding}
-              onClick={handleSeedStarterMatches}
-              className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              <Plus className="w-4 h-4" />
-              {seeding ? 'Creating Starter Matches...' : 'Create 4 Starter Tournaments'}
-            </button>
-          )}
-        </div>
-      ) : (
-        <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-          {filteredTournaments.map((match) => {
-            const slotsLeft = Math.max(0, match.maxSlots - match.joinedCount);
-            const fillPct = Math.min(100, Math.round((match.joinedCount / match.maxSlots) * 100));
-            const coverSrc = match.imageUrl || MODE_IMAGES[match.mode];
-            const countdownLabel = formatCountdown(match.startsAtIso, match.scheduledAt, nowMs);
-            const modeColor =
-              match.mode === 'br_solo'
-                ? 'text-cyan-400'
-                : match.mode === 'br_duo'
-                  ? 'text-lime-400'
-                  : match.mode === 'lone_wolf'
-                    ? 'text-amber-400'
-                    : 'text-orange-400';
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenAlerts && (
+                <button
+                  type="button"
+                  onClick={onOpenAlerts}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl glass-subpanel border border-emerald-500/25 text-white hover:border-emerald-400 transition-colors cursor-pointer"
+                  aria-label="Open notifications"
+                >
+                  <Bell className="w-4 h-4 text-emerald-300" />
+                </button>
+              )}
 
-            const isCompleted = match.status === 'completed';
-            const isCancelled = match.status === 'cancelled';
-
-            return (
-              <TiltCard3D
-                key={match.id}
-                className="rounded-2xl glass-panel hover:border-emerald-400/60 transition-colors"
+              <button
+                type="button"
+                onClick={onNavigateDeposit}
+                className="min-h-[44px] px-3.5 py-2 rounded-full bg-emerald-500/15 border border-emerald-500/45 hover:bg-emerald-500/25 transition-colors inline-flex items-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.2)]"
               >
-                <article className="h-full flex flex-col justify-between">
-                  <div>
-                    <div className="relative h-44 bg-[#040807] overflow-hidden">
-                      {!failedImages[match.id] ? (
-                        <img
-                          src={coverSrc}
-                          alt={match.title}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setFailedImages((prev) => ({ ...prev, [match.id]: true }))
-                          }
-                          className="w-full h-full object-cover opacity-85"
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-emerald-950 via-[#040807] to-teal-950 flex flex-col items-center justify-center gap-2 text-emerald-400/70">
-                          <ImageIcon className="w-7 h-7" />
-                          <span className="text-xs font-medium">{MODE_LABELS[match.mode]}</span>
-                        </div>
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#091310] via-[#091310]/45 to-emerald-950/20" />
+                <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="text-sm font-bold text-white tabular-nums">
+                  ৳{profile.walletBalance.toLocaleString()}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* 2. Pure Banner Photo Carousel + Dots (Toggleable from Admin) */}
+          {appConfig.arenaBannerEnabled !== false && (
+            <div className="space-y-2.5">
+              <div className="relative rounded-2xl overflow-hidden border border-emerald-500/35 bg-[#040807] shadow-[0_14px_40px_rgba(0,0,0,0.65)]">
+                <div className="relative h-44 sm:h-56 lg:h-64 w-full overflow-hidden">
+                  <img
+                    src={currentSlideSrc}
+                    alt="FF-OPS Arena Banner"
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setFailedBannerIndexes((prev) => ({ ...prev, [bannerIndex]: true }))
+                    }
+                    className="w-full h-full object-cover transition-opacity duration-500"
+                  />
+                </div>
+              </div>
+
+              {bannerSlides.length > 1 && (
+                <div className="flex items-center justify-center gap-1.5">
+                  {bannerSlides.map((_, idx) => {
+                    const active = idx === bannerIndex;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setBannerIndex(idx)}
+                        aria-label={`View banner slide ${idx + 1}`}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          active
+                            ? 'w-6 bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)]'
+                            : 'w-2 bg-white/25 hover:bg-white/50'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. Customer Support Card ("Need any Help? · Customer Support · Contact >") */}
+          {appConfig.supportCardEnabled !== false && (
+            <div className="rounded-2xl glass-panel border border-emerald-500/35 p-3.5 sm:p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative w-11 h-11 rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center shrink-0">
+                  <Headphones className="w-5 h-5 text-emerald-400" />
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#040807]"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm sm:text-base font-bold text-white truncate">
+                    Need any Help?
+                  </div>
+                  <div className="text-xs text-emerald-300 flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
+                    <span>Customer Support</span>
+                  </div>
+                </div>
+              </div>
+
+              {supportHref ? (
+                <a
+                  href={supportHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] px-4 py-2 rounded-full bg-emerald-500 text-[#040807] font-bold text-xs sm:text-sm hover:bg-emerald-400 transition-colors inline-flex items-center gap-1 shrink-0 shadow-[0_6px_20px_rgba(16,185,129,0.35)]"
+                >
+                  <span>Contact</span>
+                  <ChevronRight className="w-4 h-4" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigateChat?.()}
+                  className="min-h-[44px] px-4 py-2 rounded-full bg-emerald-500 text-[#040807] font-bold text-xs sm:text-sm hover:bg-emerald-400 transition-colors inline-flex items-center gap-1 shrink-0 shadow-[0_6px_20px_rgba(16,185,129,0.35)] cursor-pointer"
+                >
+                  <span>Contact</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* 4. Category Match Cards Stack (Responsive: 1-col mobile, 2-col desktop) */}
+          {visibleCategories.length === 0 ? (
+            <div className="rounded-2xl glass-panel border border-emerald-500/25 p-8 text-center space-y-2">
+              <div className="text-sm font-bold text-white">All Match Categories Paused</div>
+              <p className="text-xs text-emerald-200/70">
+                Administrators have temporarily turned off match categories. Check back shortly.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {visibleCategories.map((cat) => {
+                const count = getCategoryMatchCount(cat.id);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => openCategory(cat.id)}
+                    className="w-full text-left rounded-2xl glass-panel border border-emerald-500/40 hover:border-emerald-400 p-3 flex items-center gap-3.5 transition-all cursor-pointer group active:scale-[0.99] shadow-[0_6px_26px_rgba(0,0,0,0.45)]"
+                  >
+                    <div className="w-28 sm:w-32 h-20 rounded-xl overflow-hidden shrink-0 border border-white/10 bg-[#040807]">
+                      <img
+                        src={cat.imageUrl}
+                        alt={cat.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
                     </div>
 
-                    <div className="p-5 space-y-4">
-                      <div className="flex items-center justify-between gap-2 text-xs text-emerald-100/70">
-                        <div className="flex items-center gap-2">
-                          <span className={`${modeColor} font-semibold`}>
-                            {MODE_LABELS[match.mode]}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{match.mapName}</span>
-                        </div>
-                        <span
-                          className={
-                            match.status === 'live'
-                              ? 'text-amber-300 font-semibold'
-                              : match.status === 'completed'
-                                ? 'text-emerald-100/80'
-                                : 'text-emerald-400'
-                          }
-                        >
-                          {match.status.charAt(0).toUpperCase() + match.status.slice(1)}
+                    <div className="flex-1 min-w-0">
+                      <div className="text-base sm:text-lg font-extrabold text-white tracking-tight truncate">
+                        {cat.title}
+                      </div>
+                      <div className="text-xs text-emerald-100/70 truncate mt-0.5">
+                        {cat.subtitle}
+                      </div>
+                      <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 tabular-nums">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        <span>
+                          {count} {count === 1 ? 'Match' : 'Matches'} Live
                         </span>
                       </div>
+                    </div>
 
-                      <div className="space-y-1.5">
-                        <h3 className="text-base font-bold text-white leading-snug">
-                          {match.title}
-                        </h3>
-                        <div className="flex items-center gap-1.5 text-xs text-emerald-300 tabular-nums">
-                          <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          <span>Starts: {countdownLabel}</span>
+                    <ChevronRight className="w-5 h-5 text-emerald-200/70 group-hover:text-emerald-300 group-hover:translate-x-0.5 transition-all shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Optional Admin Quick Seed when Firestore has 0 matches */}
+          {isAdmin && tournaments.length === 0 && (
+            <div className="rounded-2xl glass-panel border border-emerald-500/30 p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-white">No Live Matches in Database Yet</div>
+                <div className="text-xs text-emerald-200/70 mt-0.5">
+                  Create your own in the Admin Panel or seed 4 starter tournaments now.
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={seeding}
+                onClick={handleSeedStarterMatches}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{seeding ? 'Seeding...' : 'Seed 4 Starter Matches'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== VIEW LEVEL 2: SUB-CATEGORY PICKER ==================== */}
+      {viewLevel === 'subcategory' && selectedCategory && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 pb-1">
+            <button
+              type="button"
+              onClick={handleBack}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl glass-panel border border-emerald-500/30 text-white hover:border-emerald-400 transition-colors cursor-pointer"
+              aria-label="Back to Arena categories"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <h2 className="text-base sm:text-lg font-extrabold text-white tracking-wide uppercase">
+              {selectedCategory.title}
+            </h2>
+            <div className="w-[44px]" aria-hidden="true" />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {visibleSubModes.map((sub) => {
+              const count = getSubModeMatchCount(sub.id);
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => openSubMode(sub.id)}
+                  className="w-full text-left rounded-2xl glass-panel border border-emerald-500/40 hover:border-emerald-400 p-3 flex items-center gap-3.5 transition-all cursor-pointer group active:scale-[0.99]"
+                >
+                  <div className="relative w-28 sm:w-32 h-20 rounded-xl overflow-hidden shrink-0 border border-white/10 bg-[#040807]">
+                    <img
+                      src={sub.imageUrl}
+                      alt={sub.label}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                    <span className="absolute bottom-1 left-1 right-1 text-center py-0.5 rounded bg-black/80 text-[10px] font-extrabold text-amber-300 tracking-wide">
+                      {sub.badgeText}
+                    </span>
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="text-base sm:text-lg font-extrabold text-white truncate">
+                      {sub.label}
+                    </div>
+                    <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 tabular-nums">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      <span>
+                        {count} {count === 1 ? 'Match' : 'Matches'} Live
+                      </span>
+                    </div>
+                  </div>
+
+                  <ChevronRight className="w-5 h-5 text-emerald-200/70 group-hover:text-emerald-300 shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== VIEW LEVEL 3: MATCH LIST VIEW ==================== */}
+      {viewLevel === 'matches' && selectedSubMode && (
+        <div className="space-y-4">
+          {/* Top Bar: Back + Sub-Mode Label + Tutorial Pill */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={handleBack}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl glass-panel border border-emerald-500/30 text-white hover:border-emerald-400 transition-colors cursor-pointer shrink-0"
+                aria-label="Back"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
+                  {SUB_MODE_META[selectedSubMode].label}
+                </h2>
+                <div className="text-[11px] text-emerald-200/65 tabular-nums">
+                  {filteredMatches.length} Tournament{filteredMatches.length === 1 ? '' : 's'}
+                </div>
+              </div>
+            </div>
+
+            {appConfig.tutorialEnabled !== false &&
+              (tutorialHref ? (
+                <a
+                  href={tutorialHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[40px] px-3.5 py-1.5 rounded-full glass-panel border border-emerald-500/40 text-xs font-bold text-white hover:border-emerald-400 transition-colors inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-[#040807] flex items-center justify-center">
+                    <Play className="w-3 h-3 fill-current" />
+                  </span>
+                  <span>Tutorial</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setTutorialModalOpen(true)}
+                  className="min-h-[40px] px-3.5 py-1.5 rounded-full glass-panel border border-emerald-500/40 text-xs font-bold text-white hover:border-emerald-400 transition-colors inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-[#040807] flex items-center justify-center">
+                    <Play className="w-3 h-3 fill-current" />
+                  </span>
+                  <span>Tutorial</span>
+                </button>
+              ))}
+          </div>
+
+          {/* Status Filter Strip */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {(['all', 'upcoming', 'live', 'completed'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold capitalize border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  statusFilter === st
+                    ? 'bg-emerald-500 text-[#040807] border-emerald-400'
+                    : 'glass-subpanel border-emerald-500/25 text-emerald-100/75 hover:text-white'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+
+          {/* Match Cards Grid */}
+          {filteredMatches.length === 0 ? (
+            <div className="rounded-2xl glass-panel border border-emerald-500/25 p-10 text-center space-y-2">
+              <Gamepad2 className="w-8 h-8 text-emerald-400 mx-auto" />
+              <div className="text-sm font-bold text-white">No Matches Found Here Yet</div>
+              <p className="text-xs text-emerald-200/70 max-w-md mx-auto">
+                Admins can create new matches inside Admin Panel → Matches and assign them to{' '}
+                <span className="text-emerald-300 font-semibold">
+                  {SUB_MODE_META[selectedSubMode].label}
+                </span>
+                .
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {filteredMatches.map((t) => {
+                const subMeta = SUB_MODE_META[resolveTournamentSubMode(t)];
+                const matchNumber = getTournamentMatchNumber(t);
+                const countdownText = formatCountdown(t.startsAtIso, t.scheduledAt, nowMs);
+                const fillPct = Math.min(100, Math.round((t.joinedCount / Math.max(1, t.maxSlots)) * 100));
+                const isJoined = Boolean(myJoinedMap[t.id]);
+                const isFull = t.joinedCount >= t.maxSlots;
+                const thumbSrc = sanitizeDisplayImageUrl(t.imageUrl, subMeta.imageUrl);
+
+                return (
+                  <div
+                    key={t.id}
+                    className="relative rounded-2xl glass-panel border border-emerald-500/40 overflow-hidden flex flex-col justify-between shadow-[0_12px_36px_rgba(0,0,0,0.55)]"
+                  >
+                    {/* Top-right #matchNumber Ribbon */}
+                    <div className="absolute top-0 right-0 z-10 px-3 py-1 rounded-bl-xl bg-emerald-500 text-[#040807] text-xs font-extrabold tabular-nums shadow">
+                      {matchNumber}
+                    </div>
+
+                    <div className="p-4 pt-5 space-y-4">
+                      {/* Header Row: Emblem + Title + Date/Time */}
+                      <div className="flex items-start gap-3 pr-16">
+                        <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-emerald-500/35 shrink-0 bg-[#040807]">
+                          <img
+                            src={thumbSrc}
+                            alt={t.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-1.5">
+                          <h3 className="text-sm sm:text-base font-bold text-white leading-snug line-clamp-3">
+                            {t.title}
+                          </h3>
+                          <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
+                            <Calendar className="w-3.5 h-3.5 shrink-0" />
+                            <span>{t.scheduledAt}</span>
+                          </div>
                         </div>
                       </div>
 
-                      {/* 1st / 2nd / 3rd Prize Highlights */}
-                      <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl glass-subpanel text-[11px]">
-                        <div>
-                          <div className="text-amber-300/80">1st Prize</div>
-                          <div className="text-white font-bold tabular-nums mt-0.5 truncate">
-                            {match.prize1st || `৳${match.prizePool}`}
+                      {/* 3x2 Mini Info Grid: PRIZE, TYPE, FEE, KILL, MAP, POV */}
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-amber-500/15 flex items-center justify-center shrink-0">
+                            <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                              PRIZE
+                            </div>
+                            <div className="text-xs font-extrabold text-amber-300 tabular-nums truncate">
+                              {t.prizePool} TK
+                            </div>
                           </div>
                         </div>
-                        <div>
-                          <div className="text-emerald-200/70">2nd Prize</div>
-                          <div className="text-white font-semibold tabular-nums mt-0.5 truncate">
-                            {match.prize2nd || '—'}
+
+                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-sky-500/15 flex items-center justify-center shrink-0">
+                            <UserIcon className="w-3.5 h-3.5 text-sky-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                              TYPE
+                            </div>
+                            <div className="text-xs font-extrabold text-white truncate">
+                              {subMeta.typeLabel}
+                            </div>
                           </div>
                         </div>
-                        <div>
-                          <div className="text-emerald-200/60">3rd Prize</div>
-                          <div className="text-white font-semibold tabular-nums mt-0.5 truncate">
-                            {match.prize3rd || '—'}
+
+                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-emerald-500/15 flex items-center justify-center shrink-0">
+                            <Coins className="w-3.5 h-3.5 text-emerald-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                              FEE
+                            </div>
+                            <div className="text-xs font-extrabold text-white tabular-nums truncate">
+                              {t.entryFee} TK
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-rose-500/15 flex items-center justify-center shrink-0">
+                            <Skull className="w-3.5 h-3.5 text-rose-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                              KILL
+                            </div>
+                            <div className="text-xs font-extrabold text-white tabular-nums truncate">
+                              {t.perKillPrize} TK
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-cyan-500/15 flex items-center justify-center shrink-0">
+                            <MapIcon className="w-3.5 h-3.5 text-cyan-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                              MAP
+                            </div>
+                            <div className="text-xs font-extrabold text-white truncate">
+                              {t.mapName}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-full bg-violet-500/15 flex items-center justify-center shrink-0">
+                            <Eye className="w-3.5 h-3.5 text-violet-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                              POV
+                            </div>
+                            <div className="text-xs font-extrabold text-white truncate">
+                              {t.pov || 'TPP'}
+                            </div>
                           </div>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-3 pt-2 border-t border-emerald-500/20 text-xs">
-                        <div>
-                          <div className="text-emerald-200/55">Total Pool</div>
-                          <div className="text-emerald-400 font-bold mt-0.5 tabular-nums">
-                            ৳{match.prizePool}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-emerald-200/55">Per Kill</div>
-                          <div className="text-white font-semibold mt-0.5 tabular-nums">
-                            ৳{match.perKillPrize}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-emerald-200/55">Entry Fee</div>
-                          <div className="text-white font-semibold mt-0.5 tabular-nums">
-                            {match.entryFee === 0 ? 'Free' : `৳${match.entryFee}`}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Proportional Slot Fill Progress Line */}
+                      {/* Registration Progress Bar */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="text-emerald-100 font-medium tabular-nums">
-                            {match.joinedCount} / {match.maxSlots} Joined
+                          <span className="inline-flex items-center gap-1.5 text-emerald-300 font-semibold">
+                            <Users className="w-3.5 h-3.5" />
+                            <span>Registration</span>
                           </span>
-                          <span className="text-emerald-200/70 tabular-nums">
-                            {slotsLeft} slots left
+                          <span className="text-white font-bold tabular-nums">
+                            {t.joinedCount}/{t.maxSlots}
                           </span>
                         </div>
-                        <div className="h-2 w-full rounded-full bg-[#040807] border border-emerald-500/20 overflow-hidden">
+                        <div className="h-2 w-full rounded-full bg-[#040807] border border-white/10 overflow-hidden">
                           <div
-                            className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 shadow-[0_0_12px_rgba(52,211,153,0.85)] transition-all duration-300"
+                            className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-full transition-all duration-300"
                             style={{ width: `${fillPct}%` }}
                           />
                         </div>
                       </div>
+
+                      {/* Highlighted Primary Action Button */}
+                      {isJoined ? (
+                        <button
+                          type="button"
+                          onClick={() => setActiveModal({ type: 'room', tournamentId: t.id })}
+                          className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-extrabold text-sm hover:brightness-110 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_8px_24px_rgba(16,185,129,0.35)]"
+                        >
+                          <Check className="w-4 h-4 stroke-[3]" />
+                          <span>Joined ✓ · View Room Details</span>
+                        </button>
+                      ) : t.status === 'completed' ? (
+                        <button
+                          type="button"
+                          onClick={() => setActiveModal({ type: 'slots', tournamentId: t.id })}
+                          className="w-full min-h-[46px] rounded-xl bg-amber-400 text-[#040807] font-extrabold text-sm hover:bg-amber-300 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Award className="w-4 h-4" />
+                          <span>View Match Results</span>
+                        </button>
+                      ) : isFull || t.status !== 'upcoming' ? (
+                        <button
+                          type="button"
+                          onClick={() => setActiveModal({ type: 'slots', tournamentId: t.id })}
+                          className="w-full min-h-[46px] rounded-xl bg-white/10 border border-white/20 text-white/80 font-bold text-sm hover:bg-white/15 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <span>
+                            {isFull ? 'Match Full · View Slots' : `Match ${t.status.toUpperCase()}`}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setActiveModal({ type: 'join', tournamentId: t.id })}
+                          className="w-full min-h-[46px] rounded-xl bg-emerald-500 text-[#040807] font-extrabold text-sm hover:bg-emerald-400 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_8px_28px_rgba(16,185,129,0.45)] active:scale-[0.99]"
+                        >
+                          <Rocket className="w-4 h-4" />
+                          <span>Join Now</span>
+                        </button>
+                      )}
+
+                      {/* 3-Button Row: Slots | Room | Prizes */}
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveModal({ type: 'slots', tournamentId: t.id })}
+                          className="min-h-[44px] rounded-xl bg-emerald-500/15 border border-emerald-500/35 hover:bg-emerald-500/25 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>Slots</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveModal({ type: 'room', tournamentId: t.id })}
+                          className="min-h-[44px] rounded-xl bg-emerald-500/15 border border-emerald-500/35 hover:bg-emerald-500/25 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <DoorOpen className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>Room</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveModal({ type: 'prizes', tournamentId: t.id })}
+                          className="min-h-[44px] rounded-xl bg-emerald-500/15 border border-emerald-500/35 hover:bg-emerald-500/25 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Trophy className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>Prizes</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Footer Live Countdown */}
+                    <div className="px-4 py-2.5 border-t border-white/10 bg-[#040807]/85 flex items-center justify-center gap-2 text-xs">
+                      <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span className="text-white/75">Starts in:</span>
+                      <span className="text-emerald-400 font-bold tabular-nums">
+                        {countdownText}
+                      </span>
                     </div>
                   </div>
-
-                  {/* Highlighted Join Match CTA */}
-                  <div className="px-5 pb-5">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedTournamentId(match.id)}
-                      className={`w-full min-h-[48px] py-3 px-4 rounded-xl text-xs font-extrabold tracking-wide transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center justify-center gap-2 ${
-                        isCompleted || isCancelled
-                          ? 'glass-subpanel text-emerald-100 hover:border-emerald-400 hover:text-white'
-                          : 'bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] shadow-[0_8px_28px_rgba(16,185,129,0.45)] ring-2 ring-emerald-300/60 hover:brightness-110 active:scale-[0.99]'
-                      }`}
-                    >
-                      <Crosshair className="w-4 h-4 shrink-0" />
-                      <span>
-                        {isCompleted
-                          ? 'View Match Results'
-                          : isCancelled
-                            ? 'Match Cancelled'
-                            : match.status === 'live'
-                              ? 'LIVE LOBBY · View Room'
-                              : match.entryFee === 0
-                                ? 'JOIN FREE MATCH · Select Slot'
-                                : `JOIN MATCH · ৳${match.entryFee} Entry`}
-                      </span>
-                      <ArrowRight className="w-4 h-4 shrink-0" />
-                    </button>
-                  </div>
-                </article>
-              </TiltCard3D>
-            );
-          })}
-        </section>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Bottom Arena Summary & Live Stats (Moved below matches as requested) */}
-      <section className="space-y-4 pt-2 border-t border-emerald-500/20">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-xl glass-panel space-y-1">
-            <div className="text-xs text-emerald-200/65">Open & Live Matches</div>
-            <div className="text-xl font-bold text-white tabular-nums">{activeCount}</div>
-          </div>
-          <div className="p-4 rounded-xl glass-panel space-y-1">
-            <div className="text-xs text-emerald-200/65">Active Prize Pool</div>
-            <div className="text-xl font-bold text-emerald-400 tabular-nums">
-              ৳{totalPrizePool.toLocaleString()}
-            </div>
-          </div>
-          <div className="p-4 rounded-xl glass-panel space-y-1">
-            <div className="text-xs text-emerald-200/65">Wallet Balance</div>
-            <div className="text-xl font-bold text-white tabular-nums">
-              ৳{profile.walletBalance.toLocaleString()}
-            </div>
-          </div>
-          <div className="p-4 rounded-xl glass-panel space-y-1">
-            <div className="text-xs text-emerald-200/65">Your Unique Player ID</div>
-            <div className="text-xl font-bold text-emerald-400 tabular-nums">
-              {profile.playerCode}
-            </div>
-          </div>
-        </div>
-
-        <TiltCard3D className="rounded-2xl glass-panel">
-          <div className="p-6 lg:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-2.5 max-w-2xl">
-              <div className="text-xs text-emerald-400 font-semibold">{bannerTag}</div>
-              <h1 className="text-xl lg:text-2xl font-bold text-white leading-tight [text-wrap:balance]">
-                {bannerTitle}
-              </h1>
-              <p className="text-xs lg:text-sm text-emerald-100/80 leading-relaxed">
-                {bannerSubtitle}
-              </p>
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+      {/* ==================== TUTORIAL MODAL (WHEN NO VIDEO URL) ==================== */}
+      {tutorialModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-2xl glass-panel border border-emerald-500/40 p-5 space-y-4 text-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Play className="w-4 h-4 text-emerald-400" />
+                  <span>How to Join & Play</span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setStatusFilter('upcoming');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_24px_rgba(16,185,129,0.35)]"
+                  onClick={() => setTutorialModalOpen(false)}
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-white/70 hover:text-white cursor-pointer"
+                  aria-label="Close tutorial"
                 >
-                  Browse Open Matches
-                </button>
-                <button
-                  type="button"
-                  onClick={onNavigateDeposit}
-                  className="min-h-[44px] px-4 py-2 rounded-lg glass-subpanel text-emerald-100 text-xs font-medium hover:border-emerald-400/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Deposit Funds
+                  <X className="w-4 h-4" />
                 </button>
               </div>
+              <ol className="space-y-2.5 text-emerald-100/85 leading-relaxed list-decimal pl-4">
+                <li>Tap <strong>Join Now</strong> on any upcoming match card.</li>
+                <li><strong>Step 1:</strong> Select your open Lobby Slot number.</li>
+                <li><strong>Step 2:</strong> Enter your exact Free Fire IGN &amp; UID and verify your wallet balance.</li>
+                <li><strong>Step 3:</strong> Read all Match Rules carefully before proceeding.</li>
+                <li><strong>Step 4:</strong> Confirm your entry. Open <strong>Room</strong> 10–15 minutes before start to copy the Room ID &amp; Password.</li>
+              </ol>
+              <button
+                type="button"
+                onClick={() => setTutorialModalOpen(false)}
+                className="w-full min-h-[44px] rounded-xl bg-emerald-500 text-[#040807] font-bold hover:bg-emerald-400 cursor-pointer"
+              >
+                Got It
+              </button>
             </div>
-            <CyberCore3D className="hidden lg:flex shrink-0 scale-90" />
-          </div>
-        </TiltCard3D>
-      </section>
+          </div>,
+          document.body
+        )}
 
-      {selectedTournament && (
-        <TournamentDetailModal
-          tournament={selectedTournament}
-          profile={profile}
-          isAdmin={isAdmin}
-          nowMs={nowMs}
-          onClose={() => setSelectedTournamentId(null)}
-          onNavigateDeposit={() => {
-            setSelectedTournamentId(null);
-            onNavigateDeposit();
-          }}
-        />
-      )}
+      {/* ==================== ACTIVE TOURNAMENT MODALS / SHEETS ==================== */}
+      {activeModal &&
+        activeModalTournament &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <MatchInteractionOverlay
+            modeType={activeModal.type}
+            tournament={activeModalTournament}
+            profile={profile}
+            isAdmin={isAdmin}
+            onClose={() => setActiveModal(null)}
+            onSwitchMode={(nextType) =>
+              setActiveModal({ type: nextType, tournamentId: activeModalTournament.id })
+            }
+            onNavigateDeposit={() => {
+              setActiveModal(null);
+              onNavigateDeposit();
+            }}
+          />,
+          document.body
+        )}
     </div>
   );
 }
 
-function TournamentDetailModal({
+/* ============================================================================
+ * MatchInteractionOverlay — Handles Prizes Sheet, Room Sheet, Slots Screen,
+ * and 4-Step Join Wizard matching all reference screenshots.
+ * ============================================================================ */
+function MatchInteractionOverlay({
+  modeType,
   tournament,
   profile,
   isAdmin,
-  nowMs,
   onClose,
+  onSwitchMode,
   onNavigateDeposit,
 }: {
+  modeType: 'slots' | 'room' | 'prizes' | 'join' | 'results';
   tournament: Tournament;
   profile: UserProfile;
   isAdmin: boolean;
-  nowMs: number;
   onClose: () => void;
+  onSwitchMode: (next: 'slots' | 'room' | 'prizes' | 'join' | 'results') => void;
   onNavigateDeposit: () => void;
 }) {
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [slotBookings, setSlotBookings] = useState<SlotBooking[]>([]);
   const [roomSecret, setRoomSecret] = useState<TournamentRoomSecret | null>(null);
 
-  // 2-Step Join State: Step 1 = details form, Step 2 = interactive slot picker & payment
-  const [joinStep, setJoinStep] = useState<'details' | 'slot'>('details');
+  // 4-step Join Wizard state
+  const [joinStep, setJoinStep] = useState<1 | 2 | 3 | 4>(1);
+  const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [ffIgn, setFfIgn] = useState(profile.ffIgn || '');
   const [ffUid, setFfUid] = useState(profile.ffUid || '');
   const [partnerIgn, setPartnerIgn] = useState('');
-  const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
-
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const subMeta = SUB_MODE_META[resolveTournamentSubMode(tournament)];
+  const matchNumber = getTournamentMatchNumber(tournament);
 
   const myRegistration = useMemo(
     () => registrations.find((r) => r.uid === profile.uid) || null,
@@ -696,9 +1208,7 @@ function TournamentDetailModal({
       (snap) => {
         setSlotBookings(snap.docs.map((d) => d.data() as SlotBooking));
       },
-      () => {
-        // Fallback smoothly to registrations if slots list isn't populated yet
-      }
+      () => {}
     );
 
     return () => {
@@ -722,14 +1232,11 @@ function TournamentDetailModal({
           setRoomSecret(null);
         }
       },
-      () => {
-        setRoomSecret(null);
-      }
+      () => setRoomSecret(null)
     );
     return () => unsub();
   }, [tournament.id, myRegistration, isAdmin]);
 
-  // Combined map of taken slots from both SlotBooking locks and Registrations
   const takenSlotsMap = useMemo(() => {
     const map = new Map<number, { ffIgn: string; playerCode: string }>();
     for (const r of registrations) {
@@ -741,6 +1248,25 @@ function TournamentDetailModal({
     return map;
   }, [registrations, slotBookings]);
 
+  const allSlotNumbers = useMemo(
+    () => Array.from({ length: tournament.maxSlots }, (_, i) => i + 1),
+    [tournament.maxSlots]
+  );
+
+  // Pair slots for Duo / Squad views (Screenshot 19-21-16-036 shows Team 1 [1][2], Team 2 [3][4])
+  const slotGroups = useMemo(() => {
+    const groupSize = subMeta.teamSize >= 2 ? 2 : 1;
+    if (groupSize === 1 || tournament.maxSlots < 4) return null;
+    const pairs: Array<{ teamNumber: number; slots: number[] }> = [];
+    for (let i = 0; i < allSlotNumbers.length; i += 2) {
+      pairs.push({
+        teamNumber: Math.floor(i / 2) + 1,
+        slots: allSlotNumbers.slice(i, i + 2),
+      });
+    }
+    return pairs;
+  }, [allSlotNumbers, subMeta.teamSize, tournament.maxSlots]);
+
   const handleCopy = async (label: string, val: string) => {
     try {
       await navigator.clipboard.writeText(val);
@@ -751,21 +1277,50 @@ function TournamentDetailModal({
     }
   };
 
-  const handleNextToSlotPicker = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStepProceed = () => {
     setJoinError(null);
-    if (profile.isBlocked) {
-      setJoinError('Your account is currently blocked by the administrator.');
+    if (joinStep === 1) {
+      if (!selectedSlot) {
+        setJoinError('Please tap an available slot number to continue.');
+        return;
+      }
+      if (takenSlotsMap.has(selectedSlot)) {
+        setJoinError(`Slot #${selectedSlot} was already taken. Pick another open slot.`);
+        setSelectedSlot(null);
+        return;
+      }
+      setJoinStep(2);
       return;
     }
-    if (!ffIgn.trim() || !ffUid.trim()) {
-      setJoinError('Free Fire IGN and Free Fire UID are required before selecting a slot.');
+
+    if (joinStep === 2) {
+      if (profile.isBlocked) {
+        setJoinError('Your account is currently suspended by Admin.');
+        return;
+      }
+      if (!ffIgn.trim() || !ffUid.trim()) {
+        setJoinError('Please enter both your Free Fire In-Game Name (IGN) and FF UID.');
+        return;
+      }
+      if (profile.walletBalance < tournament.entryFee) {
+        setJoinError(
+          `Insufficient balance (৳${profile.walletBalance}). Need ৳${tournament.entryFee} to join.`
+        );
+        return;
+      }
+      setJoinStep(3);
       return;
     }
-    setJoinStep('slot');
+
+    if (joinStep === 3) {
+      setJoinStep(4);
+      return;
+    }
+
+    void handleConfirmJoin();
   };
 
-  const handleConfirmSlotAndPay = async () => {
+  const handleConfirmJoin = async () => {
     setJoinError(null);
     if (profile.isBlocked) {
       setJoinError('Your account is currently blocked by the administrator.');
@@ -778,6 +1333,7 @@ function TournamentDetailModal({
     if (takenSlotsMap.has(selectedSlot)) {
       setJoinError(`Slot #${selectedSlot} was just taken by another player. Select another open slot.`);
       setSelectedSlot(null);
+      setJoinStep(1);
       return;
     }
     if (profile.walletBalance < tournament.entryFee) {
@@ -840,8 +1396,7 @@ function TournamentDetailModal({
 
       if (tournament.entryFee > 0) {
         const txId = generateSafeId('tx');
-        const txRef = doc(db, 'transactions', txId);
-        batch.set(txRef, {
+        batch.set(doc(db, 'transactions', txId), {
           id: txId,
           uid: profile.uid,
           playerCode: profile.playerCode,
@@ -858,6 +1413,7 @@ function TournamentDetailModal({
       }
 
       await batch.commit();
+      onSwitchMode('room');
     } catch (err) {
       handleFirestoreError(
         err,
@@ -869,445 +1425,683 @@ function TournamentDetailModal({
     }
   };
 
-  const sortedResults = useMemo(() => {
-    return [...registrations].sort((a, b) => {
-      if (a.placement > 0 && b.placement > 0) return a.placement - b.placement;
-      if (a.prizeWon !== b.prizeWon) return b.prizeWon - a.prizeWon;
+  /* -------------------- 1. PRIZES BOTTOM SHEET (Screenshot 19-21-32-197) -------------------- */
+  if (modeType === 'prizes') {
+    const prizeRows = [
+      { rank: '1', label: '1st Winner', val: tournament.prize1st || '—', tint: 'text-amber-300 bg-amber-500/20 border-amber-400/40' },
+      { rank: '2', label: '2nd Position', val: tournament.prize2nd || '—', tint: 'text-slate-200 bg-white/10 border-white/25' },
+      { rank: '3', label: '3rd Position', val: tournament.prize3rd || '—', tint: 'text-orange-300 bg-orange-500/15 border-orange-400/35' },
+      { rank: '4', label: '4th Position', val: tournament.prize4th || '—', tint: 'text-sky-300 bg-sky-500/15 border-sky-400/35' },
+      { rank: '5', label: '5th Position', val: tournament.prize5th || '—', tint: 'text-emerald-300 bg-emerald-500/15 border-emerald-400/35' },
+      { rank: 'skull', label: 'Per Kill', val: `${tournament.perKillPrize} TK`, tint: 'text-rose-300 bg-rose-500/15 border-rose-400/35' },
+    ];
+
+    return (
+      <div
+        className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+        onClick={onClose}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl glass-panel border border-emerald-500/35 p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] space-y-5 shadow-2xl"
+        >
+          <div className="w-10 h-1.5 bg-white/25 rounded-full mx-auto" />
+
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-500 text-[#040807] flex items-center justify-center shadow-[0_6px_20px_rgba(16,185,129,0.4)]">
+                <Trophy className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-extrabold text-white">Match Prizes</h3>
+                <div className="text-[11px] text-emerald-200/70 tabular-nums">{matchNumber}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-white/70 hover:text-white cursor-pointer"
+              aria-label="Close prizes"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {prizeRows.map((row) => (
+              <div
+                key={row.label}
+                className="p-3 rounded-xl bg-[#040807]/85 border border-white/10 flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-6 h-6 rounded-md border text-[11px] font-extrabold flex items-center justify-center shrink-0 ${row.tint}`}
+                  >
+                    {row.rank === 'skull' ? <Skull className="w-3.5 h-3.5" /> : row.rank}
+                  </span>
+                  <span className="text-xs font-semibold text-white/85 truncate">{row.label}</span>
+                </div>
+                <span className="text-xs font-extrabold text-amber-300 tabular-nums shrink-0">
+                  {row.val}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="w-full min-h-[50px] px-4 py-3 rounded-2xl bg-emerald-500 text-[#040807] font-extrabold flex items-center justify-between shadow-[0_8px_28px_rgba(16,185,129,0.4)]">
+            <div className="inline-flex items-center gap-2 text-sm">
+              <Trophy className="w-4 h-4" />
+              <span>Total Prize</span>
+            </div>
+            <span className="text-base tabular-nums">{tournament.prizePool} TK</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* -------------------- 2. ROOM DETAILS BOTTOM SHEET (Screenshot 19-21-46-842) -------------------- */
+  if (modeType === 'room') {
+    const canViewRoom = Boolean(myRegistration || isAdmin);
+    return (
+      <div
+        className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+        onClick={onClose}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl glass-panel border border-emerald-500/35 p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] space-y-5 shadow-2xl"
+        >
+          <div className="w-10 h-1.5 bg-white/25 rounded-full mx-auto" />
+
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-500 text-[#040807] flex items-center justify-center shadow-[0_6px_20px_rgba(16,185,129,0.4)]">
+                <DoorOpen className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-extrabold text-white">Room Details</h3>
+                <div className="text-[11px] text-emerald-200/70 tabular-nums">{matchNumber}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-white/70 hover:text-white cursor-pointer"
+              aria-label="Close room details"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {!canViewRoom ? (
+            <div className="rounded-2xl bg-red-950/35 border border-red-500/35 p-7 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-red-500/15 border border-red-500/35 flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6 text-red-400" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-base font-extrabold text-red-400">Access Denied</div>
+                <p className="text-xs text-white/75">You&apos;re not joined on this match</p>
+              </div>
+              {tournament.status === 'upcoming' && tournament.joinedCount < tournament.maxSlots && (
+                <button
+                  type="button"
+                  onClick={() => onSwitchMode('join')}
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Rocket className="w-3.5 h-3.5" />
+                  <span>Join Match Now</span>
+                </button>
+              )}
+            </div>
+          ) : roomSecret && roomSecret.roomId ? (
+            <div className="space-y-3">
+              <div className="p-3.5 rounded-xl bg-[#040807]/85 border border-emerald-500/30 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[10px] uppercase text-emerald-200/65 font-semibold">
+                    Custom Room ID
+                  </div>
+                  <div className="text-base font-extrabold text-white tabular-nums mt-0.5">
+                    {roomSecret.roomId}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('roomId', roomSecret.roomId)}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedKey === 'roomId' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedKey === 'roomId' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#040807]/85 border border-emerald-500/30 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[10px] uppercase text-emerald-200/65 font-semibold">
+                    Room Password
+                  </div>
+                  <div className="text-base font-extrabold text-white tabular-nums mt-0.5">
+                    {roomSecret.roomPassword || 'Open'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('roomPass', roomSecret.roomPassword)}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedKey === 'roomPass' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedKey === 'roomPass' ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+
+              {myRegistration && (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-center justify-between">
+                  <span>Your Assigned Slot</span>
+                  <span className="font-extrabold text-white tabular-nums">
+                    Slot #{myRegistration.slotNumber} ({myRegistration.ffIgn})
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-[#040807]/85 border border-emerald-500/30 p-6 text-center space-y-2">
+              <Clock className="w-7 h-7 text-emerald-400 mx-auto" />
+              <div className="text-sm font-bold text-white">Room Credentials Pending</div>
+              <p className="text-xs text-emerald-200/70">
+                Room ID &amp; Password will appear here 10–15 minutes before match start. You&apos;ll also receive an alert notification.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  /* -------------------- 3. SLOTS LIST SCREEN (Screenshot 19-21-26-010) -------------------- */
+  if (modeType === 'slots' || modeType === 'results') {
+    const canViewPlayers = Boolean(myRegistration || isAdmin || tournament.status === 'completed');
+    const sortedRegs = [...registrations].sort((a, b) => {
+      if (tournament.status === 'completed') {
+        if (a.placement > 0 && b.placement > 0) return a.placement - b.placement;
+        if (a.prizeWon !== b.prizeWon) return b.prizeWon - a.prizeWon;
+      }
       return a.slotNumber - b.slotNumber;
     });
-  }, [registrations]);
 
-  const fillPct = Math.min(100, Math.round((tournament.joinedCount / tournament.maxSlots) * 100));
-  const countdownText = formatCountdown(tournament.startsAtIso, tournament.scheduledAt, nowMs);
-  const allSlotNumbers = useMemo(
-    () => Array.from({ length: tournament.maxSlots }, (_, i) => i + 1),
-    [tournament.maxSlots]
-  );
+    return (
+      <div className="fixed inset-0 z-[70] bg-black/90 backdrop-blur-md flex flex-col overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-2xl w-full mx-auto p-4 sm:p-6 space-y-4">
+          {/* Top Bar */}
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl glass-panel border border-emerald-500/30 text-white hover:border-emerald-400 cursor-pointer"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <span className="px-4 py-1.5 rounded-full bg-emerald-500 text-[#040807] text-xs font-extrabold tabular-nums">
+              {matchNumber}
+            </span>
+            <div className="w-[44px]" aria-hidden="true" />
+          </div>
+
+          {/* 2x2 Match Info Card */}
+          <div className="rounded-2xl glass-panel border border-emerald-500/35 p-4 grid grid-cols-2 divide-x divide-emerald-500/15 text-center">
+            <div className="space-y-3 pr-2">
+              <div>
+                <div className="text-[11px] text-emerald-300 flex items-center justify-center gap-1">
+                  <Gamepad2 className="w-3.5 h-3.5" />
+                  <span>Match Type</span>
+                </div>
+                <div className="text-sm font-extrabold text-white mt-0.5">{subMeta.label}</div>
+              </div>
+              <div className="pt-2 border-t border-emerald-500/15">
+                <div className="text-[11px] text-emerald-300 flex items-center justify-center gap-1">
+                  <MapIcon className="w-3.5 h-3.5" />
+                  <span>Map &amp; POV</span>
+                </div>
+                <div className="text-sm font-extrabold text-white mt-0.5">
+                  {tournament.mapName} · {tournament.pov || 'TPP'}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3 pl-2">
+              <div>
+                <div className="text-[11px] text-emerald-300 flex items-center justify-center gap-1">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Schedule</span>
+                </div>
+                <div className="text-sm font-extrabold text-white mt-0.5 truncate">
+                  {tournament.scheduledAt}
+                </div>
+              </div>
+              <div className="pt-2 border-t border-emerald-500/15">
+                <div className="text-[11px] text-emerald-300 flex items-center justify-center gap-1">
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>Entry Fee</span>
+                </div>
+                <div className="text-sm font-extrabold text-white mt-0.5 tabular-nums">
+                  {tournament.entryFee} TK
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Slots List Panel */}
+          <div className="rounded-2xl glass-panel border border-emerald-500/35 p-4 sm:p-5 space-y-4 min-h-[340px] flex flex-col">
+            <div className="flex items-center justify-between border-b border-emerald-500/20 pb-3">
+              <h3 className="text-base font-extrabold text-white">Slots List</h3>
+              <span className="text-xs font-semibold text-emerald-200/75 tabular-nums">
+                {Math.max(tournament.joinedCount, registrations.length)} Joined
+              </span>
+            </div>
+
+            {!canViewPlayers ? (
+              <div className="flex-1 flex flex-col items-center justify-center py-14 text-center space-y-3">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center">
+                  <Lock className="w-7 h-7 text-emerald-400" />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-base font-extrabold text-emerald-400">Not Joined</div>
+                  <p className="text-xs text-white/75">Join match to view players</p>
+                </div>
+                {tournament.status === 'upcoming' && tournament.joinedCount < tournament.maxSlots && (
+                  <button
+                    type="button"
+                    onClick={() => onSwitchMode('join')}
+                    className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Rocket className="w-4 h-4" />
+                    <span>Join Now</span>
+                  </button>
+                )}
+              </div>
+            ) : sortedRegs.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center py-12 text-center text-xs text-emerald-200/65">
+                No players have booked a slot yet.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {sortedRegs.map((reg) => {
+                  const isMe = reg.uid === profile.uid;
+                  return (
+                    <div
+                      key={reg.uid}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-3 text-xs ${
+                        isMe
+                          ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                          : 'bg-[#040807]/85 border-white/10 text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-extrabold flex items-center justify-center tabular-nums shrink-0">
+                          {reg.slotNumber}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-bold truncate">
+                            {reg.ffIgn} {isMe && <span className="text-emerald-400">(You)</span>}
+                          </div>
+                          <div className="text-[11px] text-emerald-200/65 tabular-nums">
+                            {reg.playerCode}
+                            {reg.partnerIgn ? ` · Partner: ${reg.partnerIgn}` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      {tournament.status === 'completed' && (
+                        <div className="text-right shrink-0 tabular-nums">
+                          <div className="font-bold text-amber-300">
+                            {reg.placement > 0 ? `#${reg.placement}` : '—'} · ৳{reg.prizeWon}
+                          </div>
+                          <div className="text-[11px] text-emerald-200/70">{reg.kills} Kills</div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* -------------------- 4. 4-STEP JOIN WIZARD (Screenshots 19-21-16-036 -> 14f2c8ef) -------------------- */
+  const stepTitle =
+    joinStep === 1
+      ? 'Select a Slot'
+      : joinStep === 2
+        ? 'Enter Player name'
+        : joinStep === 3
+          ? 'Match Instructions and Rules'
+          : 'Confirm Entry';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-4xl glass-panel rounded-2xl overflow-hidden my-8">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-emerald-500/20 bg-[#040807]/85">
-          <div className="space-y-0.5">
-            <div className="text-xs text-emerald-400 font-semibold">
-              {MODE_LABELS[tournament.mode]} · {tournament.mapName} · Starts: {countdownText}
-            </div>
-            <h2 className="text-lg font-bold text-white">{tournament.title}</h2>
-          </div>
+    <div className="fixed inset-0 z-[70] h-[100dvh] bg-[#040807] flex flex-col">
+      {/* Top Bar */}
+      <header className="shrink-0 px-4 py-3 border-b border-emerald-500/20 bg-black/80 backdrop-blur-md">
+        <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (joinStep > 1) {
+                setJoinError(null);
+                setJoinStep((s) => (s - 1) as 1 | 2 | 3 | 4);
+              } else {
+                onClose();
+              }
+            }}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-white hover:bg-white/10 cursor-pointer"
+            aria-label="Back"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <h2 className="text-sm sm:text-base font-extrabold text-white truncate">{stepTitle}</h2>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-emerald-200/70 hover:text-white hover:bg-emerald-500/15 transition-colors cursor-pointer"
-            aria-label="Close modal"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-white/60 hover:text-white cursor-pointer"
+            aria-label="Close wizard"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-6 max-h-[82vh] overflow-y-auto">
-          {/* Live Countdown + Slot Fill Line */}
-          <div className="p-4 rounded-xl glass-subpanel space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 text-emerald-300 font-semibold tabular-nums">
-                <Clock className="w-4 h-4 text-emerald-400" />
-                <span>Start Countdown: {countdownText}</span>
-              </div>
-              <div className="text-white font-semibold tabular-nums">
-                {tournament.joinedCount} / {tournament.maxSlots} Joined ({Math.max(0, tournament.maxSlots - tournament.joinedCount)} Open)
-              </div>
-            </div>
-            <div className="h-2.5 w-full rounded-full bg-[#040807] border border-emerald-500/25 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 shadow-[0_0_14px_rgba(52,211,153,0.8)] transition-all duration-300"
-                style={{ width: `${fillPct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* 1st / 2nd / 3rd Prize Breakdown + Entry Stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 p-4 rounded-xl glass-subpanel text-xs">
-            <div>
-              <div className="text-amber-300/80 flex items-center gap-1">
-                <Award className="w-3.5 h-3.5" />
-                <span>1st Prize</span>
-              </div>
-              <div className="text-sm font-bold text-amber-300 tabular-nums mt-0.5">
-                {tournament.prize1st || `৳${tournament.prizePool}`}
-              </div>
-            </div>
-            <div>
-              <div className="text-emerald-200/70">2nd Prize</div>
-              <div className="text-sm font-bold text-white tabular-nums mt-0.5">
-                {tournament.prize2nd || '—'}
-              </div>
-            </div>
-            <div>
-              <div className="text-emerald-200/60">3rd Prize</div>
-              <div className="text-sm font-bold text-white tabular-nums mt-0.5">
-                {tournament.prize3rd || '—'}
-              </div>
-            </div>
-            <div>
-              <div className="text-emerald-200/55">Total Pool</div>
-              <div className="text-sm font-bold text-emerald-400 tabular-nums mt-0.5">
-                ৳{tournament.prizePool}
-              </div>
-            </div>
-            <div>
-              <div className="text-emerald-200/55">Per Kill</div>
-              <div className="text-sm font-bold text-white tabular-nums mt-0.5">
-                ৳{tournament.perKillPrize}
-              </div>
-            </div>
-            <div>
-              <div className="text-emerald-200/55">Entry Fee</div>
-              <div className="text-sm font-bold text-white tabular-nums mt-0.5">
-                {tournament.entryFee === 0 ? 'Free' : `৳${tournament.entryFee}`}
-              </div>
-            </div>
-          </div>
-
-          {(myRegistration || isAdmin) && (
-            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-400/40 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
-                  <Key className="w-4 h-4" />
-                  <span>Custom Room Credentials</span>
+        {/* 4-Step Progress Bar: (1) -- (2) -- (3) -- (4) */}
+        <div className="max-w-md mx-auto mt-3 mb-1 flex items-center justify-between px-4">
+          {([1, 2, 3, 4] as const).map((stepNum, idx) => {
+            const done = joinStep > stepNum;
+            const current = joinStep === stepNum;
+            return (
+              <div key={stepNum} className="flex items-center flex-1 last:flex-none">
+                <div
+                  className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold transition-all shrink-0 ${
+                    done
+                      ? 'bg-emerald-500 text-[#040807]'
+                      : current
+                        ? 'bg-emerald-500 text-[#040807] ring-4 ring-emerald-500/30 border-2 border-white'
+                        : 'bg-white/10 text-white/60 border border-white/15'
+                  }`}
+                >
+                  {done ? <Check className="w-4 h-4 stroke-[3]" /> : stepNum}
                 </div>
-                {myRegistration && (
-                  <span className="text-xs text-emerald-100 font-semibold tabular-nums">
-                    Your Locked Slot #{myRegistration.slotNumber}
-                  </span>
+                {idx < 3 && (
+                  <div
+                    className={`h-0.5 flex-1 mx-2 rounded-full ${
+                      joinStep > stepNum ? 'bg-emerald-500' : 'bg-white/15'
+                    }`}
+                  />
                 )}
               </div>
+            );
+          })}
+        </div>
+      </header>
 
-              {roomSecret && roomSecret.roomId ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="flex items-center justify-between p-3 rounded-lg glass-subpanel">
-                    <div>
-                      <div className="text-emerald-200/55">Room ID</div>
-                      <div className="text-white font-bold tabular-nums mt-0.5">
-                        {roomSecret.roomId}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy('roomId', roomSecret.roomId)}
-                      className="min-h-[36px] px-2.5 py-1.5 rounded bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 cursor-pointer flex items-center gap-1"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{copiedKey === 'roomId' ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-lg glass-subpanel">
-                    <div>
-                      <div className="text-emerald-200/55">Password</div>
-                      <div className="text-white font-bold tabular-nums mt-0.5">
-                        {roomSecret.roomPassword || 'Open'}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy('roomPass', roomSecret.roomPassword)}
-                      className="min-h-[36px] px-2.5 py-1.5 rounded bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 cursor-pointer flex items-center gap-1"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{copiedKey === 'roomPass' ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-emerald-100/75">
-                  Room ID and Password will appear here 10 minutes before match launch.
-                </p>
-              )}
+      {/* Scrollable Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-5">
+        <div className="max-w-2xl mx-auto space-y-4">
+          {joinError && (
+            <div className="p-3.5 rounded-xl bg-red-950/70 border border-red-500/50 text-xs text-red-200 flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <div className="flex-1 space-y-1.5">
+                <div>{joinError}</div>
+                {profile.walletBalance < tournament.entryFee && (
+                  <button
+                    type="button"
+                    onClick={onNavigateDeposit}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-[#040807] font-bold hover:bg-emerald-400 cursor-pointer"
+                  >
+                    Deposit Funds Now
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
-          {/* 2-Step Registration Flow */}
-          {!myRegistration && tournament.status === 'upcoming' && (
-            <div className="p-5 rounded-xl glass-subpanel space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Crosshair className="w-4 h-4 text-emerald-400" />
-                  <span>
-                    {joinStep === 'details'
-                      ? 'Step 1 of 2 · Player Identity Details'
-                      : 'Step 2 of 2 · Choose Your Custom Slot & Pay Entry'}
-                  </span>
-                </h3>
-                <span className="text-xs text-emerald-200/70 tabular-nums">
-                  Wallet: ৳{profile.walletBalance.toLocaleString()}
+          {/* STEP 1: Select a Slot */}
+          {joinStep === 1 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-white/75 font-semibold">Available Slots</span>
+                <span className="text-emerald-300 font-bold tabular-nums">
+                  {selectedSlot ? `Selected: Slot #${selectedSlot}` : `${Math.max(0, tournament.maxSlots - takenSlotsMap.size)} Open`}
                 </span>
               </div>
 
-              {profile.isBlocked ? (
-                <div className="p-3 rounded-lg bg-red-950/50 border border-red-500/40 text-xs text-red-300 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Account blocked: {profile.blockReason || 'Contact Admin.'}</span>
+              {slotGroups ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {slotGroups.map((group) => (
+                    <div
+                      key={group.teamNumber}
+                      className="rounded-2xl glass-panel border border-emerald-500/25 p-3 space-y-2"
+                    >
+                      <div className="text-center text-[11px] font-semibold text-white/60 tabular-nums">
+                        {group.teamNumber}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {group.slots.map((slotNum) => {
+                          const taken = takenSlotsMap.get(slotNum);
+                          const isSelected = selectedSlot === slotNum;
+                          return (
+                            <button
+                              key={slotNum}
+                              type="button"
+                              disabled={Boolean(taken)}
+                              onClick={() => setSelectedSlot(slotNum)}
+                              className={`min-h-[54px] rounded-xl font-extrabold text-sm tabular-nums transition-all border ${
+                                taken
+                                  ? 'bg-red-950/35 border-red-500/30 text-white/45 line-through cursor-not-allowed'
+                                  : isSelected
+                                    ? 'bg-emerald-500 text-[#040807] border-white shadow-[0_0_20px_rgba(16,185,129,0.5)] cursor-pointer'
+                                    : 'bg-[#040807]/85 border-emerald-500/35 text-white hover:border-emerald-400 cursor-pointer'
+                              }`}
+                            >
+                              {slotNum}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ) : joinStep === 'details' ? (
-                <form onSubmit={handleNextToSlotPicker} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="block space-y-1">
-                      <span className="text-xs text-emerald-100/80">Free Fire In-Game Name (IGN)</span>
-                      <input
-                        type="text"
-                        required
-                        maxLength={40}
-                        value={ffIgn}
-                        onChange={(e) => setFfIgn(e.target.value)}
-                        placeholder="Exact FF IGN"
-                        className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-xs text-emerald-100/80">Free Fire UID</span>
-                      <input
-                        type="text"
-                        required
-                        maxLength={30}
-                        value={ffUid}
-                        onChange={(e) => setFfUid(e.target.value)}
-                        placeholder="e.g. 2481920451"
-                        className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
-                      />
-                    </label>
-                  </div>
-
-                  {(tournament.mode === 'br_duo' || tournament.mode === 'cs') && (
-                    <label className="block space-y-1">
-                      <span className="text-xs text-emerald-100/80">
-                        {tournament.mode === 'br_duo'
-                          ? 'Duo Partner IGN'
-                          : 'Squad Tag / Teammate IGNs'}
-                      </span>
-                      <input
-                        type="text"
-                        maxLength={40}
-                        value={partnerIgn}
-                        onChange={(e) => setPartnerIgn(e.target.value)}
-                        placeholder="Optional teammate reference"
-                        className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
-                      />
-                    </label>
-                  )}
-
-                  {joinError && (
-                    <div className="p-3 rounded-lg bg-red-950/50 border border-red-500/40 text-xs text-red-300">
-                      {joinError}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <div className="text-xs text-emerald-200/70 tabular-nums">
-                      Entry Fee: <span className="text-white font-semibold">৳{tournament.entryFee}</span>
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={tournament.joinedCount >= tournament.maxSlots}
-                      className="min-h-[44px] px-5 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.3)]"
-                    >
-                      <span>Next: Select Your Slot</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </form>
               ) : (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-100/80">
-                    <span>
-                      Tap any open number to claim your preferred slot. Crossed (<strong className="text-red-400">X</strong>) slots are already booked.
-                    </span>
-                    <div className="flex items-center gap-3 text-[11px]">
-                      <span className="text-emerald-400">Open</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-red-400">X = Taken</span>
-                    </div>
-                  </div>
-
-                  {/* Interactive Slot Picker Grid */}
-                  <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 max-h-60 overflow-y-auto p-1">
-                    {allSlotNumbers.map((slotNum) => {
-                      const occupant = takenSlotsMap.get(slotNum);
-                      const isTaken = Boolean(occupant);
-                      const isChosen = selectedSlot === slotNum;
-                      return (
-                        <button
-                          key={slotNum}
-                          type="button"
-                          disabled={isTaken}
-                          onClick={() => {
-                            setSelectedSlot(slotNum);
-                            setJoinError(null);
-                          }}
-                          title={
-                            isTaken
-                              ? `Slot #${slotNum} taken by ${occupant?.ffIgn}`
-                              : `Select Slot #${slotNum}`
-                          }
-                          className={`min-h-[44px] rounded-xl border text-xs font-bold tabular-nums flex flex-col items-center justify-center transition-all duration-150 ${
-                            isTaken
-                              ? 'bg-red-950/40 border-red-500/40 text-red-400 cursor-not-allowed opacity-80'
-                              : isChosen
-                                ? 'bg-emerald-500 border-emerald-300 text-[#040807] shadow-[0_0_18px_rgba(16,185,129,0.5)] scale-[1.03] cursor-pointer'
-                                : 'bg-[#040807]/85 border-emerald-500/25 text-emerald-100 hover:border-emerald-400 hover:text-white cursor-pointer'
-                          }`}
-                        >
-                          {isTaken ? (
-                            <>
-                              <span className="text-sm leading-none font-extrabold text-red-400">
-                                X
-                              </span>
-                              <span className="text-[10px] text-red-300/70 mt-0.5">
-                                #{slotNum}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="inline-flex items-center gap-1">
-                              {isChosen && <Check className="w-3 h-3" />}
-                              #{slotNum}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {joinError && (
-                    <div className="p-3 rounded-lg bg-red-950/50 border border-red-500/40 text-xs text-red-300 flex items-center justify-between gap-3">
-                      <span>{joinError}</span>
-                      {profile.walletBalance < tournament.entryFee && (
-                        <button
-                          type="button"
-                          onClick={onNavigateDeposit}
-                          className="px-3 py-1.5 rounded bg-emerald-500 text-[#040807] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          Deposit Now
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-emerald-500/20">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setJoinError(null);
-                        setJoinStep('details');
-                      }}
-                      className="min-h-[44px] px-4 py-2 rounded-lg glass-panel text-emerald-100 text-xs font-medium hover:text-white cursor-pointer inline-flex items-center gap-1.5"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Back</span>
-                    </button>
-
-                    {profile.walletBalance < tournament.entryFee ? (
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5">
+                  {allSlotNumbers.map((slotNum) => {
+                    const taken = takenSlotsMap.get(slotNum);
+                    const isSelected = selectedSlot === slotNum;
+                    return (
                       <button
+                        key={slotNum}
                         type="button"
-                        onClick={onNavigateDeposit}
-                        className="min-h-[44px] px-5 py-2 rounded-lg bg-amber-400 text-[#040807] text-xs font-semibold hover:bg-amber-300 transition-colors cursor-pointer"
+                        disabled={Boolean(taken)}
+                        onClick={() => setSelectedSlot(slotNum)}
+                        className={`min-h-[52px] rounded-xl font-extrabold text-sm tabular-nums transition-all border ${
+                          taken
+                            ? 'bg-red-950/35 border-red-500/30 text-white/45 line-through cursor-not-allowed'
+                            : isSelected
+                              ? 'bg-emerald-500 text-[#040807] border-white shadow-[0_0_20px_rgba(16,185,129,0.5)] cursor-pointer'
+                              : 'bg-[#040807]/85 border-emerald-500/35 text-white hover:border-emerald-400 cursor-pointer'
+                        }`}
                       >
-                        Balance Low (Need ৳{tournament.entryFee}) · Go to Deposit
+                        {slotNum}
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={joining || !selectedSlot}
-                        onClick={handleConfirmSlotAndPay}
-                        className="min-h-[44px] px-5 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 shadow-[0_0_24px_rgba(16,185,129,0.35)]"
-                      >
-                        {joining
-                          ? 'Confirming Slot...'
-                          : selectedSlot
-                            ? `Confirm Slot #${selectedSlot} & Pay ৳${tournament.entryFee}`
-                            : 'Select a Slot Above'}
-                      </button>
-                    )}
-                  </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
           )}
 
-          {/* Participants / Official Results Table */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                {tournament.status === 'completed' ? (
-                  <Trophy className="w-4 h-4 text-emerald-400" />
-                ) : (
-                  <Users className="w-4 h-4 text-emerald-400" />
+          {/* STEP 2: Enter Player Name & Wallet Balance */}
+          {joinStep === 2 && (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-white/80 block">
+                  Player 1 (Free Fire In-Game Name) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={40}
+                  value={ffIgn}
+                  onChange={(e) => setFfIgn(e.target.value)}
+                  placeholder="Enter Name"
+                  className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-[#040807] border-2 border-emerald-500/60 text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-white/80 block">
+                  Free Fire Numeric UID *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={30}
+                  value={ffUid}
+                  onChange={(e) => setFfUid(e.target.value)}
+                  placeholder="e.g. 2145983012"
+                  className="w-full min-h-[50px] px-4 py-3 rounded-2xl bg-[#040807] border border-emerald-500/35 text-sm text-white tabular-nums placeholder:text-white/35 focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+
+              {subMeta.teamSize > 1 && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-white/80 block">
+                    Partner / Teammate Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={partnerIgn}
+                    onChange={(e) => setPartnerIgn(e.target.value)}
+                    placeholder="Enter Teammate IGN"
+                    className="w-full min-h-[50px] px-4 py-3 rounded-2xl bg-[#040807] border border-emerald-500/35 text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+              )}
+
+              {/* YOUR BALANCE Card (Screenshot 19-21-50-794) */}
+              <div className="rounded-2xl glass-panel border border-emerald-500/30 p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center shrink-0">
+                    <Wallet className="w-5 h-5 text-emerald-400" />
+                  </div>
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-white/60 font-semibold">
+                      YOUR BALANCE
+                    </div>
+                    <div className="text-xl font-extrabold text-white tabular-nums mt-0.5">
+                      {profile.walletBalance}{' '}
+                      <span className="text-sm text-emerald-400 font-bold">TK</span>
+                    </div>
+                  </div>
+                </div>
+
+                {profile.walletBalance < tournament.entryFee && (
+                  <button
+                    type="button"
+                    onClick={onNavigateDeposit}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 cursor-pointer"
+                  >
+                    + Add Money
+                  </button>
                 )}
-                <span>
-                  {tournament.status === 'completed'
-                    ? 'Official Match Results & Prize Distribution'
-                    : 'Registered Participants'}
-                </span>
-              </h3>
-              <span className="text-xs text-emerald-200/65 tabular-nums">
-                {registrations.length} Players
-              </span>
-            </div>
-
-            {registrations.length === 0 ? (
-              <div className="p-6 rounded-xl glass-subpanel text-center text-xs text-emerald-200/65">
-                No participants have registered for this match yet.
               </div>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-emerald-500/20">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20">
-                    <tr>
-                      <th className="py-2.5 px-3 font-medium">Slot</th>
-                      <th className="py-2.5 px-3 font-medium">Player ID</th>
-                      <th className="py-2.5 px-3 font-medium">Account / FF IGN</th>
-                      <th className="py-2.5 px-3 font-medium">FF UID</th>
-                      <th className="py-2.5 px-3 font-medium text-right">Rank</th>
-                      <th className="py-2.5 px-3 font-medium text-right">Kills</th>
-                      <th className="py-2.5 px-3 font-medium text-right">Prize Won</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-emerald-500/15 bg-[#091310]/65">
-                    {sortedResults.map((reg) => (
-                      <tr key={reg.uid} className="hover:bg-emerald-500/10">
-                        <td className="py-2.5 px-3 tabular-nums text-emerald-100/80">
-                          #{reg.slotNumber}
-                        </td>
-                        <td className="py-2.5 px-3 tabular-nums text-emerald-400 font-medium">
-                          {reg.playerCode}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="text-white font-medium">{reg.ffIgn}</div>
-                          <div className="text-[11px] text-emerald-200/50">{reg.accountName}</div>
-                        </td>
-                        <td className="py-2.5 px-3 tabular-nums text-emerald-100/80">
-                          {reg.ffUid}
-                        </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums text-emerald-100">
-                          {reg.placement > 0 ? `#${reg.placement}` : '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums text-emerald-100">
-                          {reg.kills}
-                        </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-emerald-400">
-                          {reg.prizeWon > 0 ? `৳${reg.prizeWon}` : '৳0'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Match Rules Explicitly Placed at the Bottom */}
-          {tournament.rulesText && (
-            <div className="p-4 rounded-xl glass-subpanel text-xs text-emerald-100/80 space-y-1.5 border border-emerald-500/20">
-              <div className="text-emerald-400 font-semibold">Match Rules & Guidelines</div>
-              <p className="leading-relaxed">{tournament.rulesText}</p>
             </div>
           )}
+
+          {/* STEP 3: Match Instructions and Rules (Screenshot 19-22-13-359) */}
+          {joinStep === 3 && (
+            <div className="rounded-2xl glass-panel border border-emerald-500/30 p-5 space-y-4">
+              <div className="flex items-center gap-2 text-amber-300 text-sm font-extrabold">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{tournament.title}</span>
+              </div>
+              <div className="text-sm text-white/90 leading-relaxed whitespace-pre-line">
+                {tournament.rulesText?.trim() ||
+                  '⚠️ Standard Free Fire Custom Match Rules:\n✔️ Join the custom room 10 minutes before match start.\n🚫 No teaming, hacks, scripts, or emulators.\n🚫 Violating match rules results in disqualification without refund.'}
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: Confirm & Pay */}
+          {joinStep === 4 && (
+            <div className="rounded-2xl glass-panel border border-emerald-500/35 p-5 space-y-3 text-xs">
+              <div className="text-sm font-extrabold text-white border-b border-emerald-500/20 pb-2">
+                Confirm Match Registration
+              </div>
+              <div className="flex justify-between py-1">
+                <span className="text-white/65">Match</span>
+                <span className="text-white font-bold tabular-nums">
+                  {matchNumber} · {subMeta.label}
+                </span>
+              </div>
+              <div className="flex justify-between py-1">
+                <span className="text-white/65">Selected Slot</span>
+                <span className="text-emerald-400 font-extrabold tabular-nums">
+                  Slot #{selectedSlot}
+                </span>
+              </div>
+              <div className="flex justify-between py-1">
+                <span className="text-white/65">Player IGN / UID</span>
+                <span className="text-white font-bold tabular-nums">
+                  {ffIgn} ({ffUid})
+                </span>
+              </div>
+              {partnerIgn.trim() && (
+                <div className="flex justify-between py-1">
+                  <span className="text-white/65">Partner IGN</span>
+                  <span className="text-white font-bold">{partnerIgn}</span>
+                </div>
+              )}
+              <div className="flex justify-between py-1 border-t border-emerald-500/20 pt-2">
+                <span className="text-white/65">Entry Fee</span>
+                <span className="text-amber-300 font-extrabold tabular-nums">
+                  ৳{tournament.entryFee}
+                </span>
+              </div>
+              <div className="flex justify-between py-1">
+                <span className="text-white/65">Remaining Balance After Join</span>
+                <span className="text-emerald-300 font-extrabold tabular-nums">
+                  ৳{Math.max(0, Number((profile.walletBalance - tournament.entryFee).toFixed(2)))}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Sticky Bottom PROCEED / NEXT Bar (outside bottom nav stacking context) */}
+      <div className="shrink-0 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-emerald-500/20 bg-[#040807]/95 backdrop-blur-md">
+        <div className="max-w-2xl mx-auto space-y-2">
+          {joinStep === 1 && (
+            <div className="text-center text-[11px] font-semibold text-emerald-200/75 tabular-nums">
+              {selectedSlot
+                ? `Slot #${selectedSlot} Selected · Tap PROCEED to continue`
+                : 'Tap any available slot number above'}
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={joining || (joinStep === 1 && !selectedSlot)}
+            onClick={handleStepProceed}
+            className="w-full min-h-[52px] rounded-2xl bg-emerald-500 text-[#040807] font-extrabold text-sm tracking-wide hover:bg-emerald-400 transition-all disabled:opacity-40 cursor-pointer shadow-[0_8px_28px_rgba(16,185,129,0.4)] active:scale-[0.99] inline-flex items-center justify-center gap-2"
+          >
+            <span>
+              {joining
+                ? 'LOCKING SLOT...'
+                : joinStep === 4
+                  ? `CONFIRM & JOIN (৳${tournament.entryFee})`
+                  : 'PROCEED'}
+            </span>
+            {!joining && joinStep < 4 && <ChevronRight className="w-4 h-4 stroke-[2.5]" />}
+          </button>
         </div>
       </div>
     </div>

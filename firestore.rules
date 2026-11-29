@@ -173,14 +173,17 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'title', 'mode', 'mapName', 'imageUrl', 'entryFee', 'prizePool',
-          'perKillPrize', 'prize1st', 'prize2nd', 'prize3rd', 'maxSlots',
-          'joinedCount', 'status', 'scheduledAt', 'startsAtIso', 'rulesText',
-          'createdBy', 'createdAt', 'updatedAt'
+          'id', 'title', 'mode', 'subMode', 'pov', 'matchNumber', 'mapName', 'imageUrl',
+          'entryFee', 'prizePool', 'perKillPrize', 'prize1st', 'prize2nd', 'prize3rd',
+          'prize4th', 'prize5th', 'maxSlots', 'joinedCount', 'status', 'scheduledAt',
+          'startsAtIso', 'rulesText', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 80 &&
         data.mode in ['br_solo', 'br_duo', 'lone_wolf', 'cs'] &&
+        (!('subMode' in data) || data.subMode in ['br_solo', 'br_duo', 'br_esports', 'cs_4v4', 'cs_1v1', 'cs_headshot', 'lw_1v1', 'lw_2v2', 'lw_lose_to_win', 'lw_headshot', 'tournament_special']) &&
+        (!('pov' in data) || data.pov in ['TPP', 'FPP']) &&
+        (!('matchNumber' in data) || (data.matchNumber is string && data.matchNumber.size() <= 20)) &&
         data.mapName is string && data.mapName.size() >= 2 && data.mapName.size() <= 40 &&
         (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
         data.entryFee is number && data.entryFee >= 0 && data.entryFee <= 100000 &&
@@ -189,6 +192,8 @@ service cloud.firestore {
         (!('prize1st' in data) || (data.prize1st is string && data.prize1st.size() <= 40)) &&
         (!('prize2nd' in data) || (data.prize2nd is string && data.prize2nd.size() <= 40)) &&
         (!('prize3rd' in data) || (data.prize3rd is string && data.prize3rd.size() <= 40)) &&
+        (!('prize4th' in data) || (data.prize4th is string && data.prize4th.size() <= 40)) &&
+        (!('prize5th' in data) || (data.prize5th is string && data.prize5th.size() <= 40)) &&
         data.maxSlots is number && data.maxSlots >= 2 && data.maxSlots <= 100 &&
         data.joinedCount is number && data.joinedCount >= 0 && data.joinedCount <= data.maxSlots &&
         data.status in ['upcoming', 'live', 'completed', 'cancelled'] &&
@@ -342,8 +347,10 @@ service cloud.firestore {
           'supportTelegram', 'welcomeTitle', 'welcomeBody',
           'officialChannelLabel', 'officialChannelUrl',
           'supportGroupLabel', 'supportGroupUrl',
-          'popupEnabled', 'appTheme', 'arenaBannerImage', 'arenaBannerTag',
-          'arenaBannerTitle', 'arenaBannerSubtitle', 'updatedAt'
+          'popupEnabled', 'appTheme', 'arenaBannerEnabled', 'arenaBannerImage',
+          'arenaBannerImages', 'arenaBannerTag', 'arenaBannerTitle',
+          'arenaBannerSubtitle', 'supportCardEnabled', 'tutorialEnabled',
+          'tutorialUrl', 'disabledSubModes', 'updatedAt'
         ]) &&
         data.supportTelegram is string && data.supportTelegram.size() <= 64 &&
         data.welcomeTitle is string && data.welcomeTitle.size() >= 1 && data.welcomeTitle.size() <= 100 &&
@@ -354,10 +361,24 @@ service cloud.firestore {
         data.supportGroupUrl is string && data.supportGroupUrl.size() <= 200 &&
         data.popupEnabled is bool &&
         (!('appTheme' in data) || data.appTheme in ['emerald_ops', 'crimson_fury', 'cyber_blue', 'royal_gold', 'violet_storm']) &&
+        (!('arenaBannerEnabled' in data) || data.arenaBannerEnabled is bool) &&
         (!('arenaBannerImage' in data) || (data.arenaBannerImage is string && data.arenaBannerImage.size() <= 500)) &&
+        (!('arenaBannerImages' in data) || (
+          data.arenaBannerImages is list &&
+          data.arenaBannerImages.size() <= 5 &&
+          (data.arenaBannerImages.size() == 0 || (data.arenaBannerImages[0] is string && data.arenaBannerImages[0].size() <= 500))
+        )) &&
         (!('arenaBannerTag' in data) || (data.arenaBannerTag is string && data.arenaBannerTag.size() <= 60)) &&
         (!('arenaBannerTitle' in data) || (data.arenaBannerTitle is string && data.arenaBannerTitle.size() <= 120)) &&
         (!('arenaBannerSubtitle' in data) || (data.arenaBannerSubtitle is string && data.arenaBannerSubtitle.size() <= 300)) &&
+        (!('supportCardEnabled' in data) || data.supportCardEnabled is bool) &&
+        (!('tutorialEnabled' in data) || data.tutorialEnabled is bool) &&
+        (!('tutorialUrl' in data) || (data.tutorialUrl is string && data.tutorialUrl.size() <= 300)) &&
+        (!('disabledSubModes' in data) || (
+          data.disabledSubModes is list &&
+          data.disabledSubModes.size() <= 20 &&
+          (data.disabledSubModes.size() == 0 || (data.disabledSubModes[0] is string && data.disabledSubModes[0].size() <= 40))
+        )) &&
         data.updatedAt is timestamp;
     }
 

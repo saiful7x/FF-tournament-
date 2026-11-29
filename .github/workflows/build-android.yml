@@ -89,6 +89,18 @@ jobs:
           -keepattributes *Annotation*,Signature,EnclosingMethod
           EOF
 
+          # Force androidx.browser:1.8.0 for AGP 8.7.2 + compileSdk 35 compatibility
+          cat <<'EOF' >> android/build.gradle
+
+          subprojects {
+              configurations.all {
+                  resolutionStrategy {
+                      force 'androidx.browser:browser:1.8.0'
+                  }
+              }
+          }
+          EOF
+
           # Copy FF-OPS launcher icons into density mipmap folders
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             dir="android/app/src/main/res/mipmap-$density"

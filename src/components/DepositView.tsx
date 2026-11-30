@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
-  ArrowLeft,
   Check,
   CheckCircle2,
   Clock,
@@ -9,8 +9,6 @@ import {
   CreditCard,
   Loader2,
   ShieldAlert,
-  Smartphone,
-  Sparkles,
   Wallet,
   X,
   Zap,
@@ -48,55 +46,174 @@ function normalizeTrxKey(raw: string): string {
 
 const METHOD_VISUALS: Record<
   GatewayMethodId,
-  { accent: string; badgeBg: string; tagText: string; iconLabel: string }
+  {
+    badgeBg: string;
+    cardActive: string;
+    bannerBg: string;
+    tabActive: string;
+    iconLabel: string;
+  }
 > = {
   bkash: {
-    accent: 'border-pink-400/45 bg-pink-500/10',
-    badgeBg: 'bg-pink-500/20 text-pink-300 border-pink-400/40',
-    tagText: 'bKash',
-    iconLabel: 'BK',
+    badgeBg: 'bg-pink-500/20 text-pink-300 border-pink-400/45',
+    cardActive: 'bg-pink-500/15 border-pink-400 shadow-[0_0_24px_rgba(236,72,153,0.28)]',
+    bannerBg: 'bg-[#E2136E] text-white',
+    tabActive: 'border-2 border-[#E2136E] text-[#E2136E] bg-pink-50/60',
+    iconLabel: 'bKash',
   },
   nagad: {
-    accent: 'border-orange-400/45 bg-orange-500/10',
-    badgeBg: 'bg-orange-500/20 text-orange-300 border-orange-400/40',
-    tagText: 'Nagad',
-    iconLabel: 'NG',
+    badgeBg: 'bg-orange-500/20 text-orange-300 border-orange-400/45',
+    cardActive: 'bg-orange-500/15 border-orange-400 shadow-[0_0_24px_rgba(249,115,22,0.28)]',
+    bannerBg: 'bg-gradient-to-r from-[#ED1C24] to-[#F7941D] text-white',
+    tabActive: 'border-2 border-[#EA580C] text-[#EA580C] bg-orange-50/60',
+    iconLabel: 'Nagad',
   },
   rocket: {
-    accent: 'border-purple-400/45 bg-purple-500/10',
-    badgeBg: 'bg-purple-500/20 text-purple-300 border-purple-400/40',
-    tagText: 'Rocket',
-    iconLabel: 'RK',
+    badgeBg: 'bg-purple-500/20 text-purple-300 border-purple-400/45',
+    cardActive: 'bg-purple-500/15 border-purple-400 shadow-[0_0_24px_rgba(168,85,247,0.28)]',
+    bannerBg: 'bg-[#8C3494] text-white',
+    tabActive: 'border-2 border-[#8C3494] text-[#8C3494] bg-purple-50/60',
+    iconLabel: 'Rocket',
   },
   binance: {
-    accent: 'border-amber-400/45 bg-amber-500/10',
-    badgeBg: 'bg-amber-500/20 text-amber-300 border-amber-400/40',
-    tagText: 'USDT',
-    iconLabel: 'BN',
+    badgeBg: 'bg-amber-500/20 text-amber-300 border-amber-400/45',
+    cardActive: 'bg-amber-500/15 border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.28)]',
+    bannerBg: 'bg-[#F0B90B] text-slate-950',
+    tabActive: 'border-2 border-[#D97706] text-[#B45309] bg-amber-50/70',
+    iconLabel: 'USDT',
   },
   upi: {
-    accent: 'border-cyan-400/45 bg-cyan-500/10',
-    badgeBg: 'bg-cyan-500/20 text-cyan-300 border-cyan-400/40',
-    tagText: 'UPI',
-    iconLabel: 'IN',
+    badgeBg: 'bg-cyan-500/20 text-cyan-300 border-cyan-400/45',
+    cardActive: 'bg-cyan-500/15 border-cyan-400 shadow-[0_0_24px_rgba(6,182,212,0.28)]',
+    bannerBg: 'bg-[#0284C7] text-white',
+    tabActive: 'border-2 border-[#0284C7] text-[#0284C7] bg-sky-50/60',
+    iconLabel: 'UPI',
   },
 };
+
+function PaymentLogo({
+  method,
+  size = 'md',
+}: {
+  method: GatewayMethodId;
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  const boxCls =
+    size === 'sm'
+      ? 'w-5 h-5 rounded-md'
+      : size === 'lg'
+        ? 'w-12 h-12 rounded-2xl shadow-md'
+        : 'w-9 h-9 rounded-xl shadow-sm';
+  const svgCls =
+    size === 'sm' ? 'w-3.5 h-3.5' : size === 'lg' ? 'w-8 h-8' : 'w-6 h-6';
+
+  if (method === 'bkash') {
+    return (
+      <span
+        className={`${boxCls} bg-white border border-pink-200 inline-flex items-center justify-center shrink-0 overflow-hidden`}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 40 40" className={svgCls} fill="none">
+          <path d="M8 10L22 14L17 24L8 10Z" fill="#E2136E" />
+          <path d="M22 14L33 11L25 22L17 24L22 14Z" fill="#C10E5D" />
+          <path d="M17 24L25 22L28 31L14 28L17 24Z" fill="#F03D8C" />
+          <path d="M14 28L20 35L28 31L14 28Z" fill="#9E0B4B" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (method === 'nagad') {
+    return (
+      <span
+        className={`${boxCls} bg-white border border-orange-200 inline-flex items-center justify-center shrink-0 overflow-hidden`}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 40 40" className={svgCls} fill="none">
+          <defs>
+            <linearGradient id="nagadGrad" x1="6" y1="6" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#ED1C24" />
+              <stop offset="100%" stopColor="#F7941D" />
+            </linearGradient>
+          </defs>
+          <circle cx="20" cy="20" r="15" fill="url(#nagadGrad)" />
+          <path
+            d="M13 24C14.5 17.5 19.5 13 27 12.5C23.5 16 21 19 21 24.5C21 26 22 27.5 23.5 28C18.5 28.5 14 26.5 13 24Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="25.5" cy="21" r="2.3" fill="#FFF3E0" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (method === 'rocket') {
+    return (
+      <span
+        className={`${boxCls} bg-white border border-purple-200 inline-flex items-center justify-center shrink-0 overflow-hidden`}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 40 40" className={svgCls} fill="none">
+          <circle cx="20" cy="20" r="15" fill="#8C3494" />
+          <path
+            d="M27.5 11.5C22.5 12 17.8 15 15 19.6L11.5 21.2L14.5 23.8L16.2 28.2L18.8 25.2C23.4 22.8 27 17.8 27.5 11.5Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="22.3" cy="17.5" r="2.2" fill="#8C3494" />
+          <path
+            d="M11 28.5C12.5 27.2 14.2 26.8 15.5 27.5C14.8 29 13 29.8 11 28.5Z"
+            fill="#F9A8D4"
+          />
+        </svg>
+      </span>
+    );
+  }
+
+  if (method === 'binance') {
+    return (
+      <span
+        className={`${boxCls} bg-[#181A20] border border-amber-400/50 inline-flex items-center justify-center shrink-0 overflow-hidden`}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 40 40" className={svgCls} fill="none">
+          <path d="M20 7L25 12L15 22L10 17L20 7Z" fill="#F0B90B" />
+          <path d="M25 12L30 17L20 27L15 22L25 12Z" fill="#F0B90B" opacity="0.9" />
+          <path d="M10 23L15 18L20 23L15 28L10 23Z" fill="#F0B90B" />
+          <path d="M25 18L30 23L20 33L15 28L25 18Z" fill="#F0B90B" />
+          <rect x="17.5" y="17.5" width="5" height="5" transform="rotate(45 20 20)" fill="#F0B90B" />
+        </svg>
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={`${boxCls} bg-white border border-sky-200 inline-flex items-center justify-center shrink-0 overflow-hidden`}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 40 40" className={svgCls} fill="none">
+        <path d="M10 11L21 20L10 29L14.5 20L10 11Z" fill="#FF7722" />
+        <path d="M19 11L30 20L19 29L23.5 20L19 11Z" fill="#097939" />
+      </svg>
+    </span>
+  );
+}
 
 export function DepositView({
   profile,
   transactions,
   paymentMethods,
 }: DepositViewProps) {
-  const [amountInput, setAmountInput] = useState('200');
+  const [amountInput, setAmountInput] = useState('100');
   const [selectedMethod, setSelectedMethod] = useState<GatewayMethodId | null>(null);
-  const [step, setStep] = useState<'form' | 'checkout'>('form');
-  const [comingSoonMethod, setComingSoonMethod] = useState<string | null>(null);
+  const [gatewayModalOpen, setGatewayModalOpen] = useState(false);
 
   const [trxInput, setTrxInput] = useState('');
   const [senderInput, setSenderInput] = useState('');
   const [copiedNum, setCopiedNum] = useState(false);
 
   const [verifying, setVerifying] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'ok' | 'pending' | 'err';
     text: string;
@@ -110,6 +227,7 @@ export function DepositView({
     return map;
   }, [paymentMethods]);
 
+  // ONLY show payment gateways turned ON by Admin with a valid receiving number
   const activeMethods = useMemo(
     () =>
       GATEWAY_METHODS_META.filter((meta) => {
@@ -119,13 +237,17 @@ export function DepositView({
     [methodMap]
   );
 
-  // Auto-select first open method if none selected yet
   const effectiveSelectedId: GatewayMethodId | null = useMemo(() => {
     if (selectedMethod && activeMethods.some((m) => m.id === selectedMethod)) {
       return selectedMethod;
     }
     return activeMethods[0]?.id ?? null;
   }, [selectedMethod, activeMethods]);
+
+  const effectiveSelectedMeta = useMemo(
+    () => activeMethods.find((m) => m.id === effectiveSelectedId) || null,
+    [activeMethods, effectiveSelectedId]
+  );
 
   const effectiveSelectedConfig = effectiveSelectedId
     ? methodMap.get(effectiveSelectedId) || null
@@ -136,20 +258,10 @@ export function DepositView({
     [transactions]
   );
 
-  const handleMethodClick = (id: GatewayMethodId, label: string) => {
-    const cfg = methodMap.get(id);
-    const isOpen = Boolean(cfg && cfg.enabled && cfg.receivingNumber.trim().length > 0);
-    if (!isOpen) {
-      setComingSoonMethod(label);
-      return;
-    }
-    setSelectedMethod(id);
-    setFeedback(null);
-  };
-
-  const handleProceedToAddMoney = (e: React.FormEvent) => {
+  const handleOpenGateway = (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    setModalError(null);
     if (profile.isBlocked) {
       setFeedback({ type: 'err', text: 'Blocked accounts cannot add funds.' });
       return;
@@ -160,11 +272,16 @@ export function DepositView({
       return;
     }
     if (!effectiveSelectedId || !effectiveSelectedConfig) {
-      setComingSoonMethod('Auto Payment Channels');
+      setFeedback({
+        type: 'err',
+        text: 'No payment gateway is currently active. Please wait for Admin to enable a channel.',
+      });
       return;
     }
     setTrxInput('');
-    setStep('checkout');
+    setSenderInput('');
+    setCopiedNum(false);
+    setGatewayModalOpen(true);
   };
 
   const copyReceivingNumber = async (num: string) => {
@@ -181,21 +298,19 @@ export function DepositView({
     e.preventDefault();
     if (!effectiveSelectedId || !effectiveSelectedConfig) return;
     if (profile.isBlocked) {
-      setFeedback({ type: 'err', text: 'Blocked accounts cannot submit deposits.' });
+      setModalError('Blocked accounts cannot submit deposits.');
       return;
     }
 
     const amount = Math.round(Number(amountInput));
     const trxKey = normalizeTrxKey(trxInput);
     if (trxKey.length < 4 || trxKey.length > 40) {
-      setFeedback({
-        type: 'err',
-        text: 'Enter a valid Transaction ID (TrxID, minimum 4 letters/numbers).',
-      });
+      setModalError('সঠিক Transaction ID (TrxID) লিখুন (কমপক্ষে ৪ অক্ষর/সংখ্যা)।');
       return;
     }
 
     setVerifying(true);
+    setModalError(null);
     setFeedback(null);
 
     const txId = generateSafeId('tx');
@@ -203,16 +318,15 @@ export function DepositView({
       // 1. Strict 1-time TrxID lock check
       const lockSnap = await getDoc(doc(db, 'trxLocks', trxKey));
       if (lockSnap.exists()) {
-        setFeedback({
-          type: 'err',
-          text: `TrxID "${trxKey}" has already been submitted once and cannot be reused.`,
-        });
+        setModalError(
+          `TrxID "${trxKey}" ইতিমধ্যেই ব্যবহার করা হয়েছে। একই TrxID দুইবার দেওয়া যাবে না।`
+        );
         setVerifying(false);
         return;
       }
 
-      // Brief live gateway check animation (1.6s)
-      await new Promise((r) => window.setTimeout(r, 1600));
+      // Brief live verification state
+      await new Promise((r) => window.setTimeout(r, 1200));
 
       // 2. Check if incoming payment receipt exists & matches method + amount
       const receiptSnap = await getDoc(doc(db, 'gatewayReceipts', trxKey));
@@ -304,8 +418,8 @@ export function DepositView({
             });
 
             batch.update(doc(db, 'users', referrerUid), {
-              walletBalance: prevBalance + commission,
-              referralEarnings: prevRefEarnings + commission,
+              walletBalance: Number((prevBalance + commission).toFixed(2)),
+              referralEarnings: Number((prevRefEarnings + commission).toFixed(2)),
               lastTxId: commTxId,
               updatedAt: serverTimestamp(),
             });
@@ -314,7 +428,7 @@ export function DepositView({
             if (refRecordSnap.exists()) {
               const prevEarned = Number(refRecordSnap.data().totalCommissionEarned || 0);
               batch.update(doc(db, 'referrals', profile.uid), {
-                totalCommissionEarned: prevEarned + commission,
+                totalCommissionEarned: Number((prevEarned + commission).toFixed(2)),
                 updatedAt: serverTimestamp(),
               });
             }
@@ -322,15 +436,14 @@ export function DepositView({
         }
 
         await batch.commit();
-        setStep('form');
+        setGatewayModalOpen(false);
         setTrxInput('');
         setSenderInput('');
         setFeedback({
           type: 'ok',
-          text: `Payment verified! ৳${amount.toLocaleString()} has been added to your balance.`,
+          text: `Payment verified! ৳${amount.toLocaleString()} has been added to your wallet balance.`,
         });
       } else {
-        // Payment not verified in Auto Gateway yet -> submit strictly to PENDING & lock TrxID permanently
         batch.set(doc(db, 'trxLocks', trxKey), {
           trxKey,
           uid: profile.uid,
@@ -353,18 +466,18 @@ export function DepositView({
           trxReference: trxKey,
           trxKey,
           status: 'pending',
-          adminNote: 'Pending verification (payment not matched in auto feed)',
+          adminNote: 'Pending verification (awaiting Admin check)',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
 
         await batch.commit();
-        setStep('form');
+        setGatewayModalOpen(false);
         setTrxInput('');
         setSenderInput('');
         setFeedback({
           type: 'pending',
-          text: `Payment not confirmed yet — TrxID "${trxKey}" has been submitted as PENDING. You cannot submit the same TrxID twice.`,
+          text: `TrxID "${trxKey}" (৳${amount.toLocaleString()}) submitted for verification. Balance will credit once confirmed.`,
         });
       }
     } catch (err) {
@@ -374,43 +487,48 @@ export function DepositView({
     }
   };
 
+  const parsedAmount = Math.max(0, Math.round(Number(amountInput) || 0));
+  const activeVisual = effectiveSelectedId ? METHOD_VISUALS[effectiveSelectedId] : METHOD_VISUALS.bkash;
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Main Add Fund Workspace */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left Wallet Summary Card */}
-        <TiltCard3D className="lg:col-span-4 p-6 rounded-2xl glass-panel">
-          <div className="h-full flex flex-col justify-between space-y-6">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left Wallet Balance Card */}
+        <TiltCard3D className="lg:col-span-4 p-5 sm:p-6 rounded-2xl glass-panel border border-emerald-500/35">
+          <div className="h-full flex flex-col justify-between space-y-5">
             <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs text-emerald-400 font-semibold">
+              <div className="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-bold">
                 <Zap className="w-4 h-4" />
                 <span>Auto Payment Gateway</span>
               </div>
-              <h1 className="text-2xl font-bold text-white leading-tight [text-wrap:balance]">
+              <h1 className="text-2xl font-extrabold text-white leading-tight [text-wrap:balance]">
                 Add Money to Wallet
               </h1>
               <p className="text-xs text-emerald-100/70 leading-relaxed">
-                Send funds to the active merchant number, enter your TrxID, and our Auto Payment
-                Gateway verifies and credits your balance within seconds.
+                Select an amount and an active payment channel below to open our instant Auto
+                Payment Gateway and verify your TrxID.
               </p>
             </div>
 
-            <div className="p-4 rounded-xl glass-subpanel space-y-2">
-              <div className="text-xs text-emerald-200/65">Available Balance</div>
-              <div className="text-3xl font-bold text-white tabular-nums">
-                ৳{profile.walletBalance.toLocaleString()}{' '}
-                <span className="text-xs font-medium text-emerald-300/80">BDT</span>
+            <div className="p-4 rounded-2xl bg-[#040807]/85 border border-emerald-500/30 space-y-2">
+              <div className="text-[11px] uppercase tracking-wider text-emerald-200/65 font-semibold">
+                Available Balance
               </div>
-              <div className="text-xs text-emerald-200/60 tabular-nums">
-                Account ID:{' '}
-                <span className="text-emerald-400 font-semibold">{profile.playerCode}</span>
+              <div className="text-3xl font-extrabold text-white tabular-nums">
+                ৳{profile.walletBalance.toLocaleString()}{' '}
+                <span className="text-xs font-bold text-emerald-400">BDT</span>
+              </div>
+              <div className="text-xs text-emerald-200/65 tabular-nums pt-1 border-t border-white/10">
+                FF ID:{' '}
+                <span className="text-emerald-400 font-bold">#{profile.playerCode}</span>
               </div>
             </div>
           </div>
         </TiltCard3D>
 
-        {/* Right Add Money + Payment Method Grid */}
-        <div className="lg:col-span-8 p-6 rounded-2xl glass-panel space-y-5">
+        {/* Right Add Money Card (Shows ONLY Admin-Enabled Gateways) */}
+        <div className="lg:col-span-8 p-5 sm:p-6 rounded-2xl glass-panel border border-emerald-500/35 space-y-5">
           {profile.isBlocked ? (
             <div className="p-4 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-300 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0" />
@@ -424,10 +542,10 @@ export function DepositView({
                 <div
                   className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 leading-relaxed ${
                     feedback.type === 'ok'
-                      ? 'bg-emerald-950/55 border-emerald-400/50 text-emerald-200'
+                      ? 'bg-emerald-950/60 border-emerald-400/50 text-emerald-200'
                       : feedback.type === 'pending'
-                        ? 'bg-amber-950/55 border-amber-400/50 text-amber-200'
-                        : 'bg-red-950/55 border-red-500/50 text-red-200'
+                        ? 'bg-amber-950/60 border-amber-400/50 text-amber-200'
+                        : 'bg-red-950/60 border-red-500/50 text-red-200'
                   }`}
                 >
                   {feedback.type === 'ok' ? (
@@ -441,20 +559,28 @@ export function DepositView({
                 </div>
               )}
 
-              {step === 'form' ? (
-                <form onSubmit={handleProceedToAddMoney} className="space-y-5">
-                  <div className="flex items-center justify-between border-b border-emerald-500/20 pb-3">
-                    <h2 className="text-base font-bold text-white">Add Money</h2>
-                    <span className="text-xs text-emerald-300/80 tabular-nums">
-                      {activeMethods.length} Active Channel{activeMethods.length === 1 ? '' : 's'}
-                    </span>
+              <form onSubmit={handleOpenGateway} className="space-y-5">
+                <div className="flex items-center justify-between border-b border-emerald-500/20 pb-3">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-extrabold text-white">Add Money</h2>
+                    <p className="text-[11px] text-emerald-200/65">
+                      Choose amount &amp; active payment method
+                    </p>
                   </div>
+                  <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-xs font-bold text-emerald-300 tabular-nums">
+                    {activeMethods.length} Active
+                  </span>
+                </div>
 
-                  {/* Enter the amount */}
-                  <div className="space-y-2.5">
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold text-emerald-100/85">
-                        Enter the amount
+                {/* Amount Input + Quick Amount Pills */}
+                <div className="space-y-2.5">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-emerald-100/85">
+                      Deposit Amount (BDT ৳)
+                    </span>
+                    <div className="relative">
+                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-base font-extrabold text-emerald-400">
+                        ৳
                       </span>
                       <input
                         type="number"
@@ -464,221 +590,106 @@ export function DepositView({
                         required
                         value={amountInput}
                         onChange={(e) => setAmountInput(e.target.value)}
-                        placeholder="Amount"
-                        className="w-full px-4 py-3 rounded-xl bg-[#040807]/90 border border-emerald-500/30 text-sm text-white font-semibold tabular-nums focus:outline-none focus:border-emerald-400"
+                        placeholder="100"
+                        className="w-full pl-9 pr-4 py-3.5 rounded-xl bg-[#040807]/90 border border-emerald-500/35 text-base text-white font-extrabold tabular-nums focus:outline-none focus:border-emerald-400"
                       />
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                      {PRESET_AMOUNTS.map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => setAmountInput(amt)}
-                          className={`min-h-[38px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold tabular-nums cursor-pointer transition-colors ${
-                            amountInput === amt
-                              ? 'bg-emerald-500 border-emerald-400 text-[#040807]'
-                              : 'glass-subpanel text-emerald-100 hover:border-emerald-400/50'
-                          }`}
-                        >
-                          ৳{amt}
-                        </button>
-                      ))}
                     </div>
+                  </label>
+
+                  <div className="grid grid-cols-5 gap-2">
+                    {PRESET_AMOUNTS.map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setAmountInput(amt)}
+                        className={`min-h-[40px] px-2 py-1.5 rounded-xl border text-xs font-bold tabular-nums cursor-pointer transition-all ${
+                          amountInput === amt
+                            ? 'bg-emerald-500 border-emerald-400 text-[#040807] shadow-[0_4px_16px_rgba(16,185,129,0.35)]'
+                            : 'bg-[#040807]/70 border-emerald-500/25 text-emerald-100 hover:border-emerald-400/60'
+                        }`}
+                      >
+                        ৳{amt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* ONLY Admin-Enabled Payment Channels */}
+                <div className="space-y-2.5">
+                  <div className="text-xs font-semibold text-emerald-100/85">
+                    Select Payment Method
                   </div>
 
-                  {/* Payment Methods Visual Grid (Screenshot 2 inspired) */}
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-semibold text-emerald-100/85">
-                      Select Payment Method
+                  {activeMethods.length === 0 ? (
+                    <div className="p-6 rounded-2xl bg-[#040807]/70 border border-emerald-500/20 text-center space-y-1.5">
+                      <div className="text-xs font-bold text-white">
+                        No Payment Gateways Active Right Now
+                      </div>
+                      <p className="text-[11px] text-emerald-200/65">
+                        Admin has not turned on any payment channel yet. Please check back soon.
+                      </p>
                     </div>
+                  ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {GATEWAY_METHODS_META.map((meta) => {
-                        const cfg = methodMap.get(meta.id);
-                        const isOpen = Boolean(
-                          cfg && cfg.enabled && cfg.receivingNumber.trim().length > 0
-                        );
-                        const isSelected = isOpen && effectiveSelectedId === meta.id;
+                      {activeMethods.map((meta) => {
+                        const cfg = methodMap.get(meta.id)!;
+                        const isSelected = effectiveSelectedId === meta.id;
                         const vis = METHOD_VISUALS[meta.id];
 
                         return (
                           <button
                             key={meta.id}
                             type="button"
-                            onClick={() => handleMethodClick(meta.id, cfg?.label || meta.label)}
-                            className={`text-left p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-3 min-h-[104px] ${
+                            onClick={() => {
+                              setSelectedMethod(meta.id);
+                              setFeedback(null);
+                            }}
+                            className={`text-left p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer flex items-center gap-3.5 min-h-[82px] ${
                               isSelected
-                                ? 'bg-emerald-500/15 border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.25)] -translate-y-0.5'
-                                : isOpen
-                                  ? 'glass-subpanel border-emerald-500/25 hover:border-emerald-400/60'
-                                  : 'bg-[#040807]/55 border-emerald-500/15 opacity-75 hover:opacity-100 hover:border-cyan-400/40'
+                                ? vis.cardActive
+                                : 'bg-[#040807]/75 border-emerald-500/25 hover:border-emerald-400/55'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span
-                                className={`w-9 h-9 rounded-lg border flex items-center justify-center text-xs font-bold ${vis.badgeBg}`}
-                              >
-                                {vis.iconLabel}
-                              </span>
-                              <span
-                                className={`text-[11px] font-semibold ${
-                                  isOpen ? 'text-emerald-400' : 'text-cyan-300/85'
-                                }`}
-                              >
-                                {isOpen ? 'Auto Pay Open' : 'Coming Soon'}
-                              </span>
+                            <PaymentLogo method={meta.id} size="lg" />
+
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-extrabold text-white truncate">
+                                {meta.shortTag}
+                              </div>
+                              <div className="text-[11px] text-emerald-200/70 truncate mt-0.5">
+                                {cfg.accountType} · Instant Auto Pay
+                              </div>
                             </div>
 
-                            <div>
-                              <div className="text-xs font-bold text-white">
-                                {cfg?.label || meta.label}
-                              </div>
-                              <div className="text-[11px] text-emerald-200/60 mt-0.5">
-                                {isOpen
-                                  ? `${cfg?.accountType || meta.defaultType} · Instant Verify`
-                                  : 'Tap for status'}
-                              </div>
-                            </div>
+                            {isSelected && (
+                              <span className="w-5 h-5 rounded-full bg-emerald-500 text-[#040807] flex items-center justify-center shrink-0">
+                                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              </span>
+                            )}
                           </button>
                         );
                       })}
                     </div>
-                  </div>
+                  )}
+                </div>
 
-                  <button
-                    type="submit"
-                    className="w-full min-h-[48px] py-3 px-6 rounded-xl bg-gradient-to-r from-emerald-500 to-green-400 text-[#040807] text-xs font-bold tracking-wide hover:brightness-110 transition-all cursor-pointer shadow-[0_0_28px_rgba(16,185,129,0.35)] flex items-center justify-center gap-2"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    <span>CLICK HERE TO ADD MONEY</span>
-                  </button>
-                </form>
-              ) : (
-                /* Step 2: Admin Receiving Number + TrxID Auto Verification */
-                <form
-                  onSubmit={handleVerifyPayment}
-                  className="space-y-5 p-5 rounded-xl bg-gradient-to-br from-[#061511] via-[#040c09] to-[#06181c] border border-emerald-400/45"
+                <button
+                  type="submit"
+                  disabled={activeMethods.length === 0}
+                  className="w-full min-h-[50px] py-3 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-green-400 text-[#040807] text-sm font-extrabold tracking-wide hover:brightness-110 transition-all cursor-pointer disabled:opacity-45 shadow-[0_8px_28px_rgba(16,185,129,0.35)] flex items-center justify-center gap-2 active:scale-[0.99]"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
-                    <button
-                      type="button"
-                      disabled={verifying}
-                      onClick={() => setStep('form')}
-                      className="text-xs text-emerald-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Change Method / Amount</span>
-                    </button>
-                    <div className="text-xs font-bold text-white tabular-nums">
-                      {effectiveSelectedConfig?.label} · ৳{Number(amountInput).toLocaleString()}
-                    </div>
-                  </div>
-
-                  {/* Admin Receiving Number Card */}
-                  <div className="p-4 rounded-xl bg-[#040807]/85 border border-emerald-500/30 space-y-2.5">
-                    <div className="flex items-center justify-between text-xs text-emerald-200/75">
-                      <span className="flex items-center gap-1.5">
-                        <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>
-                          Send ৳{Number(amountInput).toLocaleString()} to (
-                          {effectiveSelectedConfig?.accountType})
-                        </span>
-                      </span>
-                      <span className="text-emerald-400 font-semibold">Auto Gateway</span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="text-lg sm:text-xl font-bold text-white tracking-wide tabular-nums">
-                        {effectiveSelectedConfig?.receivingNumber}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyReceivingNumber(effectiveSelectedConfig?.receivingNumber || '')
-                        }
-                        className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-semibold hover:bg-emerald-500/30 inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        {copiedNum ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Copy Number</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    {effectiveSelectedConfig?.instructions && (
-                      <p className="text-[11px] text-emerald-100/70 leading-relaxed">
-                        {effectiveSelectedConfig.instructions}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <label className="block space-y-1">
-                      <span className="text-emerald-100/85 font-semibold">
-                        Transaction ID (TrxID) *
-                      </span>
-                      <input
-                        type="text"
-                        required
-                        minLength={4}
-                        maxLength={40}
-                        value={trxInput}
-                        onChange={(e) => setTrxInput(e.target.value)}
-                        placeholder="e.g. BKS94M2X8Q"
-                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#040807]/90 border border-emerald-500/30 text-white uppercase focus:outline-none focus:border-emerald-400"
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-emerald-100/80">Sender Number / ID (Optional)</span>
-                      <input
-                        type="text"
-                        maxLength={35}
-                        value={senderInput}
-                        onChange={(e) => setSenderInput(e.target.value)}
-                        placeholder="017XXXXXXXX"
-                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#040807]/90 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="text-[11px] text-emerald-200/65">
-                    Each TrxID can only be submitted once. Verified payments credit instantly;
-                    unverified TrxIDs enter the Pending queue.
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={verifying}
-                    className="w-full min-h-[46px] py-2.5 px-5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-[#040807] text-xs font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(16,185,129,0.3)]"
-                  >
-                    {verifying ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Verifying TrxID & Syncing Wallet...</span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>Verify Payment Now</span>
-                      </>
-                    )}
-                  </button>
-                </form>
-              )}
+                  <CreditCard className="w-4 h-4" />
+                  <span>CLICK HERE TO ADD MONEY</span>
+                </button>
+              </form>
             </>
           )}
         </div>
       </section>
 
-      {/* My Deposits Card (Screenshot 3 inspired) */}
-      <section className="rounded-2xl glass-panel overflow-hidden">
-        <div className="px-6 py-4 border-b border-emerald-500/20 flex items-center justify-between">
+      {/* My Deposits History */}
+      <section className="rounded-2xl glass-panel border border-emerald-500/25 overflow-hidden">
+        <div className="px-5 sm:px-6 py-4 border-b border-emerald-500/20 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Wallet className="w-4 h-4 text-emerald-400" />
             <h2 className="text-sm font-bold text-white">My Deposits</h2>
@@ -702,15 +713,29 @@ export function DepositView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-emerald-500/15">
-                {depositHistory.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-emerald-500/10">
-                    <td className="py-3 px-4 text-white font-semibold uppercase">{tx.method}</td>
-                    <td className="py-3 px-4 text-emerald-100/80">
-                      <div>{tx.trxReference || '—'}</div>
-                      <div className="text-[11px] text-emerald-200/50">
-                        {tx.accountNumber || '—'}
-                      </div>
-                    </td>
+                {depositHistory.map((tx) => {
+                  const isKnownGateway =
+                    tx.method === 'bkash' ||
+                    tx.method === 'nagad' ||
+                    tx.method === 'rocket' ||
+                    tx.method === 'binance' ||
+                    tx.method === 'upi';
+                  return (
+                    <tr key={tx.id} className="hover:bg-emerald-500/10">
+                      <td className="py-3 px-4 text-white font-semibold uppercase">
+                        <div className="inline-flex items-center gap-2">
+                          {isKnownGateway && (
+                            <PaymentLogo method={tx.method as GatewayMethodId} size="sm" />
+                          )}
+                          <span>{tx.method}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-emerald-100/80">
+                        <div>{tx.trxReference || '—'}</div>
+                        <div className="text-[11px] text-emerald-200/50">
+                          {tx.accountNumber || '—'}
+                        </div>
+                      </td>
                     <td className="py-3 px-4">
                       <span
                         className={
@@ -728,51 +753,194 @@ export function DepositView({
                       +৳{tx.amount.toLocaleString()}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </section>
 
-      {/* Stylish Coming Soon Modal Popup */}
-      {comingSoonMethod && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl glass-panel border border-cyan-400/45 overflow-hidden shadow-[0_24px_80px_rgba(16,185,129,0.28)]">
-            <div className="p-6 text-center space-y-4 relative">
+      {/* ==================== WHITE AUTO PAYMENT GATEWAY MODAL (Matches Reference Pic) ==================== */}
+      {gatewayModalOpen &&
+        effectiveSelectedMeta &&
+        effectiveSelectedConfig &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            onClick={() => !verifying && setGatewayModalOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-[420px] bg-white text-slate-900 rounded-[28px] p-4 sm:p-5 shadow-[0_24px_80px_rgba(0,0,0,0.65)] space-y-3.5 my-auto"
+            >
+              {/* Floating Top-Right Close Button */}
               <button
                 type="button"
-                onClick={() => setComingSoonMethod(null)}
-                aria-label="Close coming soon popup"
-                className="absolute top-4 right-4 min-h-[36px] min-w-[36px] rounded-lg flex items-center justify-center text-emerald-200/70 hover:text-white hover:bg-emerald-500/15 cursor-pointer"
+                disabled={verifying}
+                onClick={() => setGatewayModalOpen(false)}
+                aria-label="Close payment gateway"
+                className="absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full bg-white text-slate-800 border border-slate-200 shadow-md flex items-center justify-center hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
 
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-emerald-500/25 to-cyan-500/25 border border-cyan-400/45 flex items-center justify-center shadow-[0_0_32px_rgba(34,211,238,0.28)]">
-                <Sparkles className="w-7 h-7 text-cyan-300" />
+              {/* Vibrant Gateway Header Banner */}
+              <div className={`rounded-2xl py-4 px-4 text-center shadow-sm ${activeVisual.bannerBg}`}>
+                <div className="flex items-center justify-center gap-2">
+                  {effectiveSelectedId && <PaymentLogo method={effectiveSelectedId} size="sm" />}
+                  <span className="text-[11px] font-bold uppercase tracking-[0.14em] opacity-95">
+                    AUTO PAYMENT GATEWAY
+                  </span>
+                </div>
+                <div className="text-4xl font-extrabold tabular-nums mt-1 tracking-tight">
+                  {parsedAmount}৳
+                </div>
+                <div className="text-xs font-semibold opacity-95 mt-1">
+                  {effectiveSelectedMeta.shortTag} {effectiveSelectedConfig.accountType}
+                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-cyan-300">Coming Soon</div>
-                <h3 className="text-lg font-bold text-white">{comingSoonMethod}</h3>
-                <p className="text-xs text-emerald-100/75 leading-relaxed">
-                  This payment method is currently not enabled by the Admin. Please select one of
-                  the active Auto Payment channels above.
-                </p>
+              {/* Active Gateway Selector Tabs (ONLY Admin-enabled methods) */}
+              {activeMethods.length > 1 && (
+                <div
+                  className="grid gap-2"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.min(activeMethods.length, 3)}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {activeMethods.map((m) => {
+                    const isActive = m.id === effectiveSelectedId;
+                    const vis = METHOD_VISUALS[m.id];
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        disabled={verifying}
+                        onClick={() => {
+                          setSelectedMethod(m.id);
+                          setModalError(null);
+                          setCopiedNum(false);
+                        }}
+                        className={`min-h-[42px] px-2 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                          isActive
+                            ? vis.tabActive
+                            : 'border border-slate-200 bg-white text-slate-800 hover:border-slate-300'
+                        }`}
+                      >
+                        <PaymentLogo method={m.id} size="sm" />
+                        <span className="truncate">{m.shortTag}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Send Money Number Box with Dashed Border */}
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-slate-500 truncate">
+                    Send Money Number ({effectiveSelectedConfig.accountType})
+                  </div>
+                  <div className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-wide tabular-nums mt-0.5 truncate">
+                    {effectiveSelectedConfig.receivingNumber}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyReceivingNumber(effectiveSelectedConfig.receivingNumber)}
+                  className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
+                >
+                  {copiedNum ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedNum ? 'Copied' : 'Copy'}</span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setComingSoonMethod(null)}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-bold hover:brightness-110 transition-all cursor-pointer"
-              >
-                Got It
-              </button>
+              {/* Light Gray Instructions Box */}
+              <div className="rounded-2xl bg-slate-100 p-3.5 text-xs text-slate-700 space-y-1 leading-relaxed">
+                <div>
+                  ১. আপনার <strong className="text-slate-900">{effectiveSelectedMeta.shortTag}</strong>{' '}
+                  App ওপেন করে {effectiveSelectedId === 'binance' || effectiveSelectedId === 'upi' ? 'Pay / Send' : 'Send Money'} তে যান।
+                </div>
+                <div>
+                  ২. নাম্বার দিন:{' '}
+                  <strong className="text-slate-900 tabular-nums">
+                    {effectiveSelectedConfig.receivingNumber}
+                  </strong>
+                </div>
+                <div>
+                  ৩. ঠিক <strong className="text-slate-900 tabular-nums">{parsedAmount}৳</strong> টাকা
+                  পাঠান।
+                </div>
+                <div>৪. মেসেজ থেকে TrxID কপি করে নিচে দিন।</div>
+                {effectiveSelectedConfig.instructions && (
+                  <div className="pt-1.5 mt-1.5 border-t border-slate-200 text-[11px] text-slate-600">
+                    নোট: {effectiveSelectedConfig.instructions}
+                  </div>
+                )}
+              </div>
+
+              {modalError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                  {modalError}
+                </div>
+              )}
+
+              {/* Form Fields + Green Verify Button */}
+              <form onSubmit={handleVerifyPayment} className="space-y-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-extrabold text-slate-800">
+                    Sender Number (Optional)
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={35}
+                    value={senderInput}
+                    onChange={(e) => setSenderInput(e.target.value)}
+                    placeholder="01XXXXXXXXX"
+                    className="w-full px-3.5 py-3 rounded-xl bg-slate-100 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 tabular-nums focus:outline-none focus:bg-white focus:border-slate-400"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-extrabold text-slate-800">
+                    Transaction ID (TrxID) *
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    minLength={4}
+                    maxLength={40}
+                    value={trxInput}
+                    onChange={(e) => setTrxInput(e.target.value)}
+                    placeholder="E.G. BKA89X72KL"
+                    className="w-full px-3.5 py-3 rounded-xl bg-slate-100 border border-slate-200 text-sm text-slate-900 uppercase placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-slate-400"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={verifying}
+                  className="w-full min-h-[48px] py-3 px-5 rounded-xl bg-[#12882A] hover:bg-[#0F7022] text-white text-sm font-extrabold tracking-wide transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 shadow-md"
+                >
+                  {verifying ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>VERIFYING PAYMENT...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>VERIFY PAYMENT</span>
+                    </>
+                  )}
+                </button>
+              </form>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

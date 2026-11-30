@@ -131,14 +131,36 @@ export function AdminPanel({
   const [authBusy, setAuthBusy] = useState(false);
 
   const [section, setSection] = useState<
-    'users' | 'admins' | 'matches' | 'gateway' | 'finance' | 'alerts' | 'settings'
+    | 'users'
+    | 'admins'
+    | 'matches'
+    | 'match_payouts'
+    | 'gateway'
+    | 'finance'
+    | 'alerts'
+    | 'settings'
   >('users');
   const [showGuide, setShowGuide] = useState(false);
   const [allTransactions, setAllTransactions] = useState<TransactionRecord[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform() && isFirebaseAdmin) {
+      setAdminToken((prev) => prev || 'native-firebase-admin');
+      setAuthStatus({ loading: false, configured: true, source: 'native' });
+      return;
+    }
+
     let active = true;
-    fetch('/api/admin/status')
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+
+    fetch('/api/admin/status', { signal: controller.signal })
       .then(async (res) => {
         const ct = res.headers.get('content-type') || '';
         if (!res.ok || !ct.includes('application/json')) {
@@ -160,9 +182,15 @@ export function AdminPanel({
           setAdminToken('native-firebase-admin');
         }
         setAuthStatus({ loading: false, configured: true, source: 'env' });
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
       });
+
     return () => {
       active = false;
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
   }, [isFirebaseAdmin]);
 
@@ -180,6 +208,20 @@ export function AdminPanel({
     );
     return () => unsub();
   }, [adminToken, isFirebaseAdmin]);
+
+  const pendingFinances = allTransactions.filter((t) => t.status === 'pending').length;
+
+  const startedMatchesCount = useMemo(() => {
+    return tournaments.filter((t) => {
+      if (t.status === 'completed' || t.status === 'cancelled') return false;
+      if (t.status === 'live') return true;
+      if (t.status === 'upcoming' && t.startsAtIso) {
+        const ts = Date.parse(t.startsAtIso);
+        return !Number.isNaN(ts) && ts <= nowMs;
+      }
+      return false;
+    }).length;
+  }, [tournaments, nowMs]);
 
   const handleBootstrap = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -316,8 +358,6 @@ export function AdminPanel({
     );
   }
 
-  const pendingFinances = allTransactions.filter((t) => t.status === 'pending').length;
-
   return (
     <div className="space-y-6">
       <div className="p-5 rounded-2xl glass-panel space-y-4">
@@ -366,8 +406,20 @@ export function AdminPanel({
                   : 'text-emerald-100/70 hover:text-white'
               }`}
             >
+              <Gamepad2 className="w-3.5 h-3.5" />
+              <span>Add Matches</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('match_payouts')}
+              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                section === 'match_payouts'
+                  ? 'bg-emerald-500 text-[#040807] font-semibold'
+                  : 'text-emerald-100/70 hover:text-white'
+              }`}
+            >
               <Trophy className="w-3.5 h-3.5" />
-              <span>Matches & Payouts</span>
+              <span>Match Payment ({startedMatchesCount})</span>
             </button>
             <button
               type="button"
@@ -444,15 +496,15 @@ export function AdminPanel({
               </p>
             </div>
             <div>
-              <div className="text-emerald-400 font-semibold mb-1">2. Matches, Room ID & Payouts</div>
+              <div className="text-emerald-400 font-semibold mb-1">2. Add Matches &amp; Match Payment</div>
               <p className="leading-relaxed">
-                Create matches, edit cover images, 1st/2nd/3rd prizes, publish Room ID/Password, and credit winners directly.
+                Create or edit matches, set countdowns, and publish Room ID/Password in Add Matches. Once a match starts, send winner prizes and mark it Completed inside Match Payment.
               </p>
             </div>
             <div>
               <div className="text-emerald-400 font-semibold mb-1">3. Gateway & 5% Referral Commission</div>
               <p className="leading-relaxed">
-                Enable payment methods and sync TrxIDs. Approved deposits automatically credit 5% referral commission to the depositor&apos;s referrer.
+                Enable payment methods and sync TrxIDs. Only enabled channels appear in Deposit. Approved deposits credit 5% referral commission automatically.
               </p>
             </div>
             <div>
@@ -482,7 +534,16 @@ export function AdminPanel({
           adminUid={currentProfile.uid}
           adminToken={adminToken}
           tournaments={tournaments}
+          nowMs={nowMs}
+          onOpenMatchPayment={() => setSection('match_payouts')}
+        />
+      )}
+
+      {section === 'match_payouts' && (
+        <AdminMatchPaymentSection
+          tournaments={tournaments}
           players={players}
+          nowMs={nowMs}
         />
       )}
 
@@ -771,12 +832,14 @@ function AdminMatchesSection({
   adminUid,
   adminToken,
   tournaments,
-  players,
+  nowMs,
+  onOpenMatchPayment,
 }: {
   adminUid: string;
   adminToken: string;
   tournaments: Tournament[];
-  players: UserProfile[];
+  nowMs: number;
+  onOpenMatchPayment: () => void;
 }) {
   const [title, setTitle] = useState('');
   const [subMode, setSubMode] = useState<TournamentSubMode>('br_solo');
@@ -794,8 +857,10 @@ function AdminMatchesSection({
   const [prize4th, setPrize4th] = useState('30');
   const [prize5th, setPrize5th] = useState('20');
   const [maxSlots, setMaxSlots] = useState('48');
-  const [scheduledAt, setScheduledAt] = useState('Today · 07:30 PM');
+  const [scheduledAt, setScheduledAt] = useState('Countdown Match');
   const [startsAtIso, setStartsAtIso] = useState(() => addMinutesIso(90));
+  const [createDelayHrs, setCreateDelayHrs] = useState('1');
+  const [createDelayMins, setCreateDelayMins] = useState('30');
   const [rulesText, setRulesText] = useState('No teaming, no hacks, no emulators.');
   const [creating, setCreating] = useState(false);
   const [uploadingCover, setUploadingCover] = useState<'create' | 'edit' | null>(null);
@@ -831,10 +896,6 @@ function AdminMatchesSection({
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [roomIdInput, setRoomIdInput] = useState('');
   const [roomPassInput, setRoomPassInput] = useState('');
-  const [payoutEdits, setPayoutEdits] = useState<
-    Record<string, { placement: string; kills: string; prizeWon: string }>
-  >({});
-  const [savingId, setSavingId] = useState<string | null>(null);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -853,7 +914,7 @@ function AdminMatchesSection({
     setEditPrize3rd(selectedMatch.prize3rd || '');
     setEditPrize4th(selectedMatch.prize4th || '');
     setEditPrize5th(selectedMatch.prize5th || '');
-    setEditScheduledAt(selectedMatch.scheduledAt || '');
+    setEditScheduledAt(selectedMatch.scheduledAt || 'Countdown Match');
     setEditStartsAtIso(selectedMatch.startsAtIso || '');
     setEditRulesText(selectedMatch.rulesText || '');
   }, [
@@ -890,21 +951,7 @@ function AdminMatchesSection({
     const unsubReg = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => d.data() as Registration);
-        setRegistrations(list);
-        setPayoutEdits((prev) => {
-          const next = { ...prev };
-          for (const r of list) {
-            if (!next[r.uid]) {
-              next[r.uid] = {
-                placement: String(r.placement || 0),
-                kills: String(r.kills || 0),
-                prizeWon: String(r.prizeWon || 0),
-              };
-            }
-          }
-          return next;
-        });
+        setRegistrations(snap.docs.map((d) => d.data() as Registration));
       },
       (err) => {
         handleFirestoreError(
@@ -992,6 +1039,10 @@ function AdminMatchesSection({
     try {
       const batch = writeBatch(db);
       const subMeta = SUB_MODE_META[subMode];
+      const safeScheduleLabel =
+        scheduledAt.trim().length >= 4
+          ? scheduledAt.trim().slice(0, 40)
+          : 'Countdown Match';
       const docPayload: Record<string, unknown> = {
         id,
         title: title.trim().slice(0, 80),
@@ -1005,7 +1056,7 @@ function AdminMatchesSection({
         maxSlots: Math.max(2, Math.min(100, Number(maxSlots) || subMeta.defaultSlots)),
         joinedCount: 0,
         status: 'upcoming',
-        scheduledAt: scheduledAt.trim().slice(0, 40),
+        scheduledAt: safeScheduleLabel,
         rulesText: rulesText.trim().slice(0, 1000),
         createdBy: adminUid,
         createdAt: serverTimestamp(),
@@ -1055,6 +1106,10 @@ function AdminMatchesSection({
     setStatusFeedback(null);
     try {
       const subMeta = SUB_MODE_META[editSubMode];
+      const safeEditSchedule =
+        editScheduledAt.trim().length >= 4
+          ? editScheduledAt.trim().slice(0, 40)
+          : 'Countdown Match';
       await updateDoc(doc(db, 'tournaments', selectedMatch.id), {
         title: editTitle.trim().slice(0, 80),
         mode: subMeta.mode,
@@ -1071,7 +1126,7 @@ function AdminMatchesSection({
         prize3rd: editPrize3rd.trim() ? editPrize3rd.trim().slice(0, 40) : deleteField(),
         prize4th: editPrize4th.trim() ? editPrize4th.trim().slice(0, 40) : deleteField(),
         prize5th: editPrize5th.trim() ? editPrize5th.trim().slice(0, 40) : deleteField(),
-        scheduledAt: editScheduledAt.trim().slice(0, 40),
+        scheduledAt: safeEditSchedule,
         startsAtIso: editStartsAtIso.trim() ? editStartsAtIso.trim().slice(0, 40) : deleteField(),
         rulesText: editRulesText.trim().slice(0, 1000),
         updatedAt: serverTimestamp(),
@@ -1134,86 +1189,16 @@ function AdminMatchesSection({
     }
   };
 
-  const handleCreditPrize = async (reg: Registration) => {
-    if (!selectedMatch) return;
-    const edit = payoutEdits[reg.uid] || { placement: '0', kills: '0', prizeWon: '0' };
-    const placement = Math.max(0, Number(edit.placement) || 0);
-    const kills = Math.max(0, Number(edit.kills) || 0);
-    const prizeWon = Math.max(0, Number(edit.prizeWon) || 0);
-
-    const deltaPrize = Number((prizeWon - reg.prizeWon).toFixed(2));
-    const deltaKills = kills - reg.kills;
-    const wasWinner = reg.placement === 1;
-    const isNowWinner = placement === 1;
-    const deltaWins = (isNowWinner ? 1 : 0) - (wasWinner ? 1 : 0);
-
-    setSavingId(reg.uid);
-    try {
-      const batch = writeBatch(db);
-      const regRef = doc(db, 'tournaments', selectedMatch.id, 'registrations', reg.uid);
-      const userRef = doc(db, 'users', reg.uid);
-
-      batch.update(regRef, {
-        placement,
-        kills,
-        prizeWon,
-        payoutCredited: prizeWon > 0 || reg.payoutCredited,
-        updatedAt: serverTimestamp(),
-      });
-
-      const targetPlayer = players.find((p) => p.uid === reg.uid);
-      const currentWallet = targetPlayer?.walletBalance ?? 0;
-      const currentEarned = targetPlayer?.totalEarned ?? 0;
-
-      batch.update(userRef, {
-        walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
-        totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
-        kills: increment(deltaKills),
-        wins: increment(deltaWins),
-        updatedAt: serverTimestamp(),
-      });
-
-      if (deltaPrize > 0) {
-        const txId = generateSafeId('tx');
-        batch.set(doc(db, 'transactions', txId), {
-          id: txId,
-          uid: reg.uid,
-          playerCode: reg.playerCode,
-          accountName: reg.accountName,
-          type: 'win_payout',
-          amount: deltaPrize,
-          method: 'admin_payout',
-          tournamentId: selectedMatch.id,
-          status: 'approved',
-          adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      const notifId = generateSafeId('notif');
-      batch.set(doc(db, 'notifications', notifId), {
-        id: notifId,
-        targetUid: reg.uid,
-        title: `Match Result Posted: ${selectedMatch.title}`,
-        body: `Rank #${placement || '-'} · ${kills} Kills · Prize Credited: ৳${prizeWon}`,
-        category: 'finance',
-        isRead: false,
-        createdAt: serverTimestamp(),
-      });
-
-      await batch.commit();
-      setStatusFeedback(`Result & ৳${prizeWon} prize saved for ${reg.ffIgn} (${reg.playerCode}).`);
-    } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.WRITE,
-        `tournaments/${selectedMatch.id}/registrations/${reg.uid}`
-      );
-    } finally {
-      setSavingId(null);
-    }
-  };
+  const isSelectedStarted = Boolean(
+    selectedMatch &&
+      selectedMatch.status !== 'completed' &&
+      selectedMatch.status !== 'cancelled' &&
+      (selectedMatch.status === 'live' ||
+        (selectedMatch.status === 'upcoming' &&
+          typeof selectedMatch.startsAtIso === 'string' &&
+          selectedMatch.startsAtIso.length > 0 &&
+          Date.parse(selectedMatch.startsAtIso) <= nowMs))
+  );
 
   return (
     <div className="space-y-6">
@@ -1417,10 +1402,10 @@ function AdminMatchesSection({
           </label>
         </div>
 
-        <div className="space-y-1 text-xs">
+        <div className="space-y-2 text-xs">
           <span className="text-emerald-100/80 flex items-center gap-1">
             <Clock className="w-3.5 h-3.5 text-emerald-400" />
-            Countdown Start Time
+            Countdown Start Time (Players see Hours / Minutes / Seconds remaining)
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -1432,6 +1417,38 @@ function AdminMatchesSection({
               }}
               className="flex-1 min-w-[190px] px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white text-xs focus:outline-none focus:border-emerald-400"
             />
+            <div className="flex items-center gap-1.5 glass-subpanel px-2 py-1 rounded-lg">
+              <input
+                type="number"
+                min={0}
+                max={72}
+                value={createDelayHrs}
+                onChange={(e) => setCreateDelayHrs(e.target.value)}
+                className="w-12 px-1.5 py-1 rounded bg-[#040807]/85 border border-emerald-500/25 text-white text-center tabular-nums"
+              />
+              <span className="text-[11px] text-emerald-200/70">Hr</span>
+              <input
+                type="number"
+                min={0}
+                max={59}
+                value={createDelayMins}
+                onChange={(e) => setCreateDelayMins(e.target.value)}
+                className="w-12 px-1.5 py-1 rounded bg-[#040807]/85 border border-emerald-500/25 text-white text-center tabular-nums"
+              />
+              <span className="text-[11px] text-emerald-200/70">Min</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const totalM =
+                    Math.max(0, Number(createDelayHrs) || 0) * 60 +
+                    Math.max(0, Number(createDelayMins) || 0);
+                  setStartsAtIso(addMinutesIso(totalM));
+                }}
+                className="px-2 py-1 rounded bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
+              >
+                Apply
+              </button>
+            </div>
             {[
               ['+30m', 30],
               ['+1h', 60],
@@ -1899,13 +1916,30 @@ function AdminMatchesSection({
               </form>
 
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-white">
-                    Joined Participants & Win Payouts
-                  </h4>
-                  <span className="text-xs text-emerald-200/65 tabular-nums">
-                    {registrations.length} Joined
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-white">
+                      Joined Players Roster
+                    </h4>
+                    <p className="text-[11px] text-emerald-200/65">
+                      Prize distribution &amp; match completion are handled in the Match Payment tab once the match starts.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-emerald-200/75 tabular-nums font-semibold">
+                      {registrations.length} Joined
+                    </span>
+                    {isSelectedStarted && (
+                      <button
+                        type="button"
+                        onClick={onOpenMatchPayment}
+                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-amber-500 text-[#040807] text-xs font-bold hover:bg-amber-400 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                      >
+                        <Trophy className="w-3.5 h-3.5" />
+                        <span>Go to Match Payment</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {registrations.length === 0 ? (
@@ -1917,100 +1951,41 @@ function AdminMatchesSection({
                     <table className="w-full text-left text-xs">
                       <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20">
                         <tr>
+                          <th className="py-2.5 px-3 font-medium">Slot</th>
                           <th className="py-2.5 px-3 font-medium">Player ID / Account</th>
                           <th className="py-2.5 px-3 font-medium">FF IGN / UID</th>
-                          <th className="py-2.5 px-3 font-medium w-20">Rank</th>
-                          <th className="py-2.5 px-3 font-medium w-20">Kills</th>
-                          <th className="py-2.5 px-3 font-medium w-24">Prize (৳)</th>
-                          <th className="py-2.5 px-3 font-medium text-right">Action</th>
+                          <th className="py-2.5 px-3 font-medium text-right">Prize Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-emerald-500/15">
-                        {registrations.map((reg) => {
-                          const edit = payoutEdits[reg.uid] || {
-                            placement: String(reg.placement),
-                            kills: String(reg.kills),
-                            prizeWon: String(reg.prizeWon),
-                          };
-                          return (
-                            <tr key={reg.uid} className="hover:bg-emerald-500/10">
-                              <td className="py-2.5 px-3">
-                                <div className="text-emerald-400 font-semibold tabular-nums">
-                                  {reg.playerCode}
-                                </div>
-                                <div className="text-white">{reg.accountName}</div>
-                                <div className="text-[10px] text-emerald-200/50">
-                                  Slot #{reg.slotNumber}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <div className="text-white font-medium">{reg.ffIgn}</div>
-                                <div className="text-[11px] text-emerald-200/60 tabular-nums">
-                                  UID: {reg.ffUid}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={edit.placement}
-                                  onChange={(e) =>
-                                    setPayoutEdits((prev) => ({
-                                      ...prev,
-                                      [reg.uid]: { ...edit, placement: e.target.value },
-                                    }))
-                                  }
-                                  className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums"
-                                />
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={edit.kills}
-                                  onChange={(e) =>
-                                    setPayoutEdits((prev) => ({
-                                      ...prev,
-                                      [reg.uid]: { ...edit, kills: e.target.value },
-                                    }))
-                                  }
-                                  className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums"
-                                />
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={1000000}
-                                  value={edit.prizeWon}
-                                  onChange={(e) =>
-                                    setPayoutEdits((prev) => ({
-                                      ...prev,
-                                      [reg.uid]: { ...edit, prizeWon: e.target.value },
-                                    }))
-                                  }
-                                  className="w-20 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-emerald-400 font-semibold tabular-nums"
-                                />
-                              </td>
-                              <td className="py-2.5 px-3 text-right">
-                                <button
-                                  type="button"
-                                  disabled={savingId === reg.uid}
-                                  onClick={() => handleCreditPrize(reg)}
-                                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                                >
-                                  {savingId === reg.uid
-                                    ? 'Saving...'
-                                    : reg.payoutCredited
-                                      ? 'Update'
-                                      : 'Credit Prize'}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
+                        {registrations.map((reg) => (
+                          <tr key={reg.uid} className="hover:bg-emerald-500/10">
+                            <td className="py-2.5 px-3 font-bold text-white tabular-nums">
+                              #{reg.slotNumber}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="text-emerald-400 font-semibold tabular-nums">
+                                {reg.playerCode}
+                              </div>
+                              <div className="text-white">{reg.accountName}</div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="text-white font-medium">{reg.ffIgn}</div>
+                              <div className="text-[11px] text-emerald-200/60 tabular-nums">
+                                UID: {reg.ffUid}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              {reg.payoutCredited ? (
+                                <span className="text-emerald-400 font-semibold tabular-nums">
+                                  Paid ৳{reg.prizeWon}
+                                </span>
+                              ) : (
+                                <span className="text-emerald-200/55">Pending Match End</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </div>
@@ -2020,6 +1995,561 @@ function AdminMatchesSection({
           ) : (
             <div className="text-xs text-emerald-200/65">
               Create a tournament above to begin managing lobbies.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function parsePrizeAmount(raw?: string): number {
+  if (!raw) return 0;
+  const cleaned = raw.replace(/[^\d.]/g, '');
+  const num = Number(cleaned);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
+
+function AdminMatchPaymentSection({
+  tournaments,
+  players,
+  nowMs,
+}: {
+  tournaments: Tournament[];
+  players: UserProfile[];
+  nowMs: number;
+}) {
+  const startedMatches = useMemo(() => {
+    return tournaments.filter((t) => {
+      if (t.status === 'completed' || t.status === 'cancelled') return false;
+      if (t.status === 'live') return true;
+      if (t.status === 'upcoming' && t.startsAtIso) {
+        const ts = Date.parse(t.startsAtIso);
+        return !Number.isNaN(ts) && ts <= nowMs;
+      }
+      return false;
+    });
+  }, [tournaments, nowMs]);
+
+  const [selectedMatchId, setSelectedMatchId] = useState<string | null>(
+    startedMatches[0]?.id || null
+  );
+  const selectedMatch = useMemo(
+    () => startedMatches.find((t) => t.id === selectedMatchId) || startedMatches[0] || null,
+    [startedMatches, selectedMatchId]
+  );
+
+  const [registrations, setRegistrations] = useState<Registration[]>([]);
+  const [payoutEdits, setPayoutEdits] = useState<
+    Record<string, { placement: string; kills: string; prizeWon: string }>
+  >({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [completingAll, setCompletingAll] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedMatch) {
+      setRegistrations([]);
+      setPayoutEdits({});
+      return;
+    }
+
+    setPayoutEdits({});
+    const q = query(
+      collection(db, 'tournaments', selectedMatch.id, 'registrations'),
+      orderBy('slotNumber', 'asc')
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) => d.data() as Registration);
+        setRegistrations(list);
+        setPayoutEdits((prev) => {
+          const next = { ...prev };
+          for (const r of list) {
+            if (!next[r.uid]) {
+              next[r.uid] = {
+                placement: String(r.placement || 0),
+                kills: String(r.kills || 0),
+                prizeWon: String(r.prizeWon || 0),
+              };
+            }
+          }
+          return next;
+        });
+      },
+      (err) => {
+        handleFirestoreError(
+          err,
+          OperationType.LIST,
+          `tournaments/${selectedMatch.id}/registrations`
+        );
+      }
+    );
+
+    return () => unsub();
+  }, [selectedMatch?.id]);
+
+  const handleAutoCalcPrizes = () => {
+    if (!selectedMatch) return;
+    const rankPrizes: Record<number, number> = {
+      1: parsePrizeAmount(selectedMatch.prize1st),
+      2: parsePrizeAmount(selectedMatch.prize2nd),
+      3: parsePrizeAmount(selectedMatch.prize3rd),
+      4: parsePrizeAmount(selectedMatch.prize4th),
+      5: parsePrizeAmount(selectedMatch.prize5th),
+    };
+
+    setPayoutEdits((prev) => {
+      const next = { ...prev };
+      for (const reg of registrations) {
+        const cur = next[reg.uid] || {
+          placement: String(reg.placement || 0),
+          kills: String(reg.kills || 0),
+          prizeWon: String(reg.prizeWon || 0),
+        };
+        const rank = Math.max(0, Number(cur.placement) || 0);
+        const kills = Math.max(0, Number(cur.kills) || 0);
+        const total =
+          kills * (selectedMatch.perKillPrize || 0) + (rankPrizes[rank] || 0);
+        next[reg.uid] = {
+          ...cur,
+          prizeWon: String(Math.round(total)),
+        };
+      }
+      return next;
+    });
+    setFeedback(
+      'Calculated prizes from kills & placement (1st–5th). Review amounts and click Complete Match & Send All Prizes.'
+    );
+  };
+
+  const handleCreditPrize = async (reg: Registration) => {
+    if (!selectedMatch) return;
+    const edit = payoutEdits[reg.uid] || {
+      placement: String(reg.placement || 0),
+      kills: String(reg.kills || 0),
+      prizeWon: String(reg.prizeWon || 0),
+    };
+    const placement = Math.max(0, Number(edit.placement) || 0);
+    const kills = Math.max(0, Number(edit.kills) || 0);
+    const prizeWon = Math.max(0, Number(edit.prizeWon) || 0);
+
+    const deltaPrize = Number((prizeWon - reg.prizeWon).toFixed(2));
+    const deltaKills = kills - reg.kills;
+    const wasWinner = reg.placement === 1;
+    const isNowWinner = placement === 1;
+    const deltaWins = (isNowWinner ? 1 : 0) - (wasWinner ? 1 : 0);
+
+    setSavingId(reg.uid);
+    setFeedback(null);
+    try {
+      const userRef = doc(db, 'users', reg.uid);
+      const freshSnap = await getDoc(userRef);
+      const freshUser = freshSnap.exists()
+        ? (freshSnap.data() as UserProfile)
+        : players.find((p) => p.uid === reg.uid);
+
+      const batch = writeBatch(db);
+      const regRef = doc(db, 'tournaments', selectedMatch.id, 'registrations', reg.uid);
+
+      batch.update(regRef, {
+        placement,
+        kills,
+        prizeWon,
+        payoutCredited: prizeWon > 0 || reg.payoutCredited,
+        updatedAt: serverTimestamp(),
+      });
+
+      const currentWallet = freshUser?.walletBalance ?? 0;
+      const currentEarned = freshUser?.totalEarned ?? 0;
+
+      batch.update(userRef, {
+        walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
+        totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
+        kills: increment(deltaKills),
+        wins: increment(deltaWins),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (deltaPrize > 0) {
+        const txId = generateSafeId('tx');
+        batch.set(doc(db, 'transactions', txId), {
+          id: txId,
+          uid: reg.uid,
+          playerCode: reg.playerCode,
+          accountName: reg.accountName,
+          type: 'win_payout',
+          amount: deltaPrize,
+          method: 'admin_payout',
+          tournamentId: selectedMatch.id,
+          status: 'approved',
+          adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const notifId = generateSafeId('notif');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: reg.uid,
+        title: `Match Prize Credited: ${selectedMatch.title}`,
+        body: `Rank #${placement || '-'} · ${kills} Kills · Prize Won: ৳${prizeWon}`,
+        category: 'finance',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+      setFeedback(`Credited ৳${prizeWon} prize to ${reg.ffIgn} (${reg.playerCode}).`);
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `tournaments/${selectedMatch.id}/registrations/${reg.uid}`
+      );
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleCompleteAndDistributeAll = async () => {
+    if (!selectedMatch) return;
+    setCompletingAll(true);
+    setFeedback(null);
+    try {
+      const freshSnaps = await Promise.all(
+        registrations.map((reg) => getDoc(doc(db, 'users', reg.uid)))
+      );
+
+      const batch = writeBatch(db);
+      let totalPaidOut = 0;
+      let winnersCount = 0;
+
+      registrations.forEach((reg, idx) => {
+        const edit = payoutEdits[reg.uid] || {
+          placement: String(reg.placement || 0),
+          kills: String(reg.kills || 0),
+          prizeWon: String(reg.prizeWon || 0),
+        };
+        const placement = Math.max(0, Number(edit.placement) || 0);
+        const kills = Math.max(0, Number(edit.kills) || 0);
+        const prizeWon = Math.max(0, Number(edit.prizeWon) || 0);
+
+        const deltaPrize = Number((prizeWon - reg.prizeWon).toFixed(2));
+        const deltaKills = kills - reg.kills;
+        const wasWinner = reg.placement === 1;
+        const isNowWinner = placement === 1;
+        const deltaWins = (isNowWinner ? 1 : 0) - (wasWinner ? 1 : 0);
+
+        if (prizeWon > 0) winnersCount += 1;
+        if (deltaPrize > 0) totalPaidOut += deltaPrize;
+
+        const regRef = doc(db, 'tournaments', selectedMatch.id, 'registrations', reg.uid);
+        batch.update(regRef, {
+          placement,
+          kills,
+          prizeWon,
+          payoutCredited: prizeWon > 0 || reg.payoutCredited,
+          updatedAt: serverTimestamp(),
+        });
+
+        const freshUser = freshSnaps[idx]?.exists()
+          ? (freshSnaps[idx].data() as UserProfile)
+          : players.find((p) => p.uid === reg.uid);
+
+        if (freshUser) {
+          const userRef = doc(db, 'users', reg.uid);
+          const currentWallet = Number(freshUser.walletBalance || 0);
+          const currentEarned = Number(freshUser.totalEarned || 0);
+
+          batch.update(userRef, {
+            walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
+            totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
+            kills: increment(deltaKills),
+            wins: increment(deltaWins),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        if (deltaPrize > 0) {
+          const txId = generateSafeId('tx');
+          batch.set(doc(db, 'transactions', txId), {
+            id: txId,
+            uid: reg.uid,
+            playerCode: reg.playerCode,
+            accountName: reg.accountName,
+            type: 'win_payout',
+            amount: deltaPrize,
+            method: 'admin_payout',
+            tournamentId: selectedMatch.id,
+            status: 'approved',
+            adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        if (deltaPrize > 0 || placement > 0 || kills > 0) {
+          const notifId = generateSafeId('notif');
+          batch.set(doc(db, 'notifications', notifId), {
+            id: notifId,
+            targetUid: reg.uid,
+            title: `Match Completed: ${selectedMatch.title}`,
+            body:
+              prizeWon > 0
+                ? `Congratulations! Rank #${placement || '-'} · ${kills} Kills · ৳${prizeWon} credited to your wallet.`
+                : `Match finalized. Rank #${placement || '-'} · ${kills} Kills.`,
+            category: 'finance',
+            isRead: false,
+            createdAt: serverTimestamp(),
+          });
+        }
+      });
+
+      batch.update(doc(db, 'tournaments', selectedMatch.id), {
+        status: 'completed',
+        updatedAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+      setFeedback(
+        `"${selectedMatch.title}" marked COMPLETED and removed from user Arena. Credited ৳${totalPaidOut.toLocaleString()} across ${winnersCount} prize winner(s).`
+      );
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `tournaments/${selectedMatch.id}`
+      );
+    } finally {
+      setCompletingAll(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {feedback && (
+        <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-400/45 text-xs text-emerald-200">
+          {feedback}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-4 rounded-2xl glass-panel p-4 space-y-2.5 max-h-[650px] overflow-y-auto">
+          <div className="flex items-center justify-between px-2 pb-2 border-b border-emerald-500/20">
+            <span className="text-xs font-bold text-white flex items-center gap-1.5">
+              <Play className="w-3.5 h-3.5 text-amber-400" />
+              <span>Started Matches Only</span>
+            </span>
+            <span className="text-[11px] font-semibold text-emerald-300 tabular-nums">
+              {startedMatches.length}
+            </span>
+          </div>
+
+          {startedMatches.length === 0 ? (
+            <div className="p-5 rounded-xl glass-subpanel text-center text-xs text-emerald-200/65 leading-relaxed">
+              No started matches waiting for payment. Matches appear here automatically once their countdown reaches 0 or Room ID is launched.
+            </div>
+          ) : (
+            startedMatches.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSelectedMatchId(t.id)}
+                className={`w-full text-left p-3 rounded-xl border text-xs transition-colors cursor-pointer ${
+                  selectedMatch?.id === t.id
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-white'
+                    : 'glass-subpanel text-emerald-100/80 hover:border-emerald-400/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold truncate">{t.title}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-300 shrink-0 uppercase">
+                    Started
+                  </span>
+                </div>
+                <div className="text-[11px] text-emerald-200/65 mt-1.5 flex items-center justify-between">
+                  <span>
+                    {MODE_LABELS[t.mode]} · ৳{t.prizePool}
+                  </span>
+                  <span className="tabular-nums">
+                    {t.joinedCount}/{t.maxSlots} Joined
+                  </span>
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="lg:col-span-8 rounded-2xl glass-panel p-5 space-y-5">
+          {selectedMatch ? (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-emerald-500/20">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-xs text-amber-300 font-semibold">
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>
+                      {MODE_LABELS[selectedMatch.mode]} · {selectedMatch.mapName} · Per Kill ৳{selectedMatch.perKillPrize}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-white">{selectedMatch.title}</h3>
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                    {selectedMatch.prize1st && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-amber-300 font-semibold">
+                        1st: ৳{parsePrizeAmount(selectedMatch.prize1st) || selectedMatch.prize1st}
+                      </span>
+                    )}
+                    {selectedMatch.prize2nd && (
+                      <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/35 text-cyan-300 font-semibold">
+                        2nd: ৳{parsePrizeAmount(selectedMatch.prize2nd) || selectedMatch.prize2nd}
+                      </span>
+                    )}
+                    {selectedMatch.prize3rd && (
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 font-semibold">
+                        3rd: ৳{parsePrizeAmount(selectedMatch.prize3rd) || selectedMatch.prize3rd}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={registrations.length === 0 || completingAll}
+                    onClick={handleAutoCalcPrizes}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg glass-subpanel border border-emerald-400/35 text-xs font-semibold text-emerald-300 hover:text-white cursor-pointer disabled:opacity-50"
+                  >
+                    Auto-Calc Kills &amp; Rank
+                  </button>
+                  <button
+                    type="button"
+                    disabled={completingAll}
+                    onClick={handleCompleteAndDistributeAll}
+                    className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-[0_0_20px_rgba(16,185,129,0.28)]"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {completingAll
+                        ? 'Completing & Paying...'
+                        : 'Complete Match & Send All Prizes'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {registrations.length === 0 ? (
+                <div className="p-6 rounded-xl glass-subpanel text-center text-xs text-emerald-200/65">
+                  No players joined this match. You can still click &ldquo;Complete Match &amp; Send All Prizes&rdquo; to archive and hide it from the app.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-emerald-500/20">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20">
+                      <tr>
+                        <th className="py-2.5 px-3 font-medium">Player ID / Account</th>
+                        <th className="py-2.5 px-3 font-medium">FF IGN / UID</th>
+                        <th className="py-2.5 px-3 font-medium w-20">Rank</th>
+                        <th className="py-2.5 px-3 font-medium w-20">Kills</th>
+                        <th className="py-2.5 px-3 font-medium w-24">Prize (৳)</th>
+                        <th className="py-2.5 px-3 font-medium text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-emerald-500/15">
+                      {registrations.map((reg) => {
+                        const edit = payoutEdits[reg.uid] || {
+                          placement: String(reg.placement),
+                          kills: String(reg.kills),
+                          prizeWon: String(reg.prizeWon),
+                        };
+                        return (
+                          <tr key={reg.uid} className="hover:bg-emerald-500/10">
+                            <td className="py-2.5 px-3">
+                              <div className="text-emerald-400 font-semibold tabular-nums">
+                                {reg.playerCode}
+                              </div>
+                              <div className="text-white">{reg.accountName}</div>
+                              <div className="text-[10px] text-emerald-200/50">
+                                Slot #{reg.slotNumber}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="text-white font-medium">{reg.ffIgn}</div>
+                              <div className="text-[11px] text-emerald-200/60 tabular-nums">
+                                UID: {reg.ffUid}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={edit.placement}
+                                onChange={(e) =>
+                                  setPayoutEdits((prev) => ({
+                                    ...prev,
+                                    [reg.uid]: { ...edit, placement: e.target.value },
+                                  }))
+                                }
+                                className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={edit.kills}
+                                onChange={(e) =>
+                                  setPayoutEdits((prev) => ({
+                                    ...prev,
+                                    [reg.uid]: { ...edit, kills: e.target.value },
+                                  }))
+                                }
+                                className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                type="number"
+                                min={0}
+                                max={1000000}
+                                value={edit.prizeWon}
+                                onChange={(e) =>
+                                  setPayoutEdits((prev) => ({
+                                    ...prev,
+                                    [reg.uid]: { ...edit, prizeWon: e.target.value },
+                                  }))
+                                }
+                                className="w-20 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-emerald-400 font-semibold tabular-nums"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <button
+                                type="button"
+                                disabled={savingId === reg.uid || completingAll}
+                                onClick={() => handleCreditPrize(reg)}
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                              >
+                                {savingId === reg.uid
+                                  ? 'Saving...'
+                                  : reg.payoutCredited
+                                    ? 'Update'
+                                    : 'Credit'}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="p-8 text-center text-xs text-emerald-200/65">
+              Select a started match on the left to credit prizes and complete the match.
             </div>
           )}
         </div>
@@ -2598,7 +3128,7 @@ function AdminGatewaySection({
               <span>Payment Channels & Receiving Numbers</span>
             </div>
             <p className="text-xs text-emerald-200/65 mt-0.5">
-              Only enabled methods open for Auto Payment. Disabled methods show a Coming Soon popup to players.
+              Only enabled methods with a receiving number appear in the Deposit section. Disabled channels stay hidden from players.
             </p>
           </div>
         </div>
@@ -2619,7 +3149,7 @@ function AdminGatewaySection({
                   <div>
                     <div className="text-sm font-bold text-white">{meta.label}</div>
                     <div className="text-[11px] text-emerald-200/60">
-                      Status: {draft.enabled ? 'Open for Players' : 'Coming Soon Popup'}
+                      Status: {draft.enabled ? 'Visible to Players' : 'Hidden from Players'}
                     </div>
                   </div>
                   <button

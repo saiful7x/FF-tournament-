@@ -13,9 +13,7 @@ import {
 import {
   AlertTriangle,
   ArrowLeft,
-  Award,
   Bell,
-  Calendar,
   Check,
   ChevronRight,
   Clock,
@@ -59,7 +57,6 @@ import {
   Tournament,
   TournamentMode,
   TournamentRoomSecret,
-  TournamentStatus,
   TournamentSubMode,
   UserProfile,
 } from '../lib/types';
@@ -90,20 +87,18 @@ function useNowTick(): number {
   return now;
 }
 
-function formatCountdown(startsAtIso: string | undefined, fallbackText: string, nowMs: number): string {
-  if (!startsAtIso) return fallbackText;
+function formatCountdown(startsAtIso: string | undefined, nowMs: number): string {
+  if (!startsAtIso) return 'Starting Soon';
   const target = Date.parse(startsAtIso);
-  if (Number.isNaN(target)) return fallbackText;
+  if (Number.isNaN(target)) return 'Starting Soon';
   const diff = target - nowMs;
-  if (diff <= 0) return 'Starting / Live';
+  if (diff <= 0) return 'Match Started · Live';
   const totalSec = Math.floor(diff / 1000);
-  const days = Math.floor(totalSec / 86400);
-  const hours = Math.floor((totalSec % 86400) / 3600);
+  const totalHours = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
   const secs = totalSec % 60;
-  if (days > 0) return `${days}d ${hours}h ${mins}m ${secs}s`;
-  if (hours > 0) return `${hours} Hour ${mins} Min ${secs} Sec`;
-  return `${mins} Minute ${secs} Second`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(totalHours)} Hr ${pad(mins)} Min ${pad(secs)} Sec`;
 }
 
 export function TournamentsView({
@@ -119,7 +114,7 @@ export function TournamentsView({
   const [viewLevel, setViewLevel] = useState<ArenaViewLevel>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<ArenaCategoryId | null>(null);
   const [selectedSubMode, setSelectedSubMode] = useState<TournamentSubMode | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'all' | TournamentStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'live'>('all');
   const [activeModal, setActiveModal] = useState<ActiveModalState>(null);
   const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
 
@@ -163,13 +158,16 @@ export function TournamentsView({
     return () => window.clearInterval(id);
   }, [bannerSlides.length]);
 
-  // Quick track which tournaments current user has joined (for button state on Match List cards)
+  // Quick track which active tournaments current user has joined (for button state on Match List cards)
   useEffect(() => {
-    if (tournaments.length === 0) {
+    const activeTournaments = tournaments.filter(
+      (t) => t.status === 'upcoming' || t.status === 'live'
+    );
+    if (activeTournaments.length === 0) {
       setMyJoinedMap({});
       return;
     }
-    const unsubs = tournaments.slice(0, 40).map((t) =>
+    const unsubs = activeTournaments.map((t) =>
       onSnapshot(
         doc(db, 'tournaments', t.id, 'registrations', profile.uid),
         (snap) => {
@@ -185,15 +183,13 @@ export function TournamentsView({
     return () => unsubs.forEach((u) => u());
   }, [tournaments, profile.uid]);
 
-  // Counts per subMode and category from real Firestore tournaments
+  // Counts per subMode and category from active Firestore tournaments only (completed/cancelled hidden)
   const liveCountBySubMode = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const t of tournaments) {
-      if (t.status === 'cancelled') continue;
+      if (t.status !== 'upcoming' && t.status !== 'live') continue;
       const sm = resolveTournamentSubMode(t);
-      if (t.status === 'upcoming' || t.status === 'live') {
-        counts[sm] = (counts[sm] || 0) + 1;
-      }
+      counts[sm] = (counts[sm] || 0) + 1;
     }
     return counts;
   }, [tournaments]);
@@ -201,7 +197,7 @@ export function TournamentsView({
   const totalCountBySubMode = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const t of tournaments) {
-      if (t.status === 'cancelled') continue;
+      if (t.status !== 'upcoming' && t.status !== 'live') continue;
       const sm = resolveTournamentSubMode(t);
       counts[sm] = (counts[sm] || 0) + 1;
     }
@@ -245,6 +241,7 @@ export function TournamentsView({
 
   const filteredMatches = useMemo(() => {
     return tournaments.filter((t) => {
+      if (t.status !== 'upcoming' && t.status !== 'live') return false;
       const sm = resolveTournamentSubMode(t);
       if (selectedSubMode && sm !== selectedSubMode) return false;
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
@@ -813,7 +810,7 @@ export function TournamentsView({
 
           {/* Status Filter Strip */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {(['all', 'upcoming', 'live', 'completed'] as const).map((st) => (
+            {(['all', 'upcoming', 'live'] as const).map((st) => (
               <button
                 key={st}
                 type="button"
@@ -833,13 +830,13 @@ export function TournamentsView({
           {filteredMatches.length === 0 ? (
             <div className="rounded-2xl glass-panel border border-emerald-500/25 p-10 text-center space-y-2">
               <Gamepad2 className="w-8 h-8 text-emerald-400 mx-auto" />
-              <div className="text-sm font-bold text-white">No Matches Found Here Yet</div>
+              <div className="text-sm font-bold text-white">No Live or Upcoming Matches Here</div>
               <p className="text-xs text-emerald-200/70 max-w-md mx-auto">
-                Admins can create new matches inside Admin Panel → Matches and assign them to{' '}
+                Admins can schedule new matches for{' '}
                 <span className="text-emerald-300 font-semibold">
                   {SUB_MODE_META[selectedSubMode].label}
-                </span>
-                .
+                </span>{' '}
+                inside Admin Panel → Add Matches.
               </p>
             </div>
           ) : (
@@ -847,7 +844,7 @@ export function TournamentsView({
               {filteredMatches.map((t) => {
                 const subMeta = SUB_MODE_META[resolveTournamentSubMode(t)];
                 const matchNumber = getTournamentMatchNumber(t);
-                const countdownText = formatCountdown(t.startsAtIso, t.scheduledAt, nowMs);
+                const countdownText = formatCountdown(t.startsAtIso, nowMs);
                 const fillPct = Math.min(100, Math.round((t.joinedCount / Math.max(1, t.maxSlots)) * 100));
                 const isJoined = Boolean(myJoinedMap[t.id]);
                 const isFull = t.joinedCount >= t.maxSlots;
@@ -864,7 +861,7 @@ export function TournamentsView({
                     </div>
 
                     <div className="p-4 pt-5 space-y-4">
-                      {/* Header Row: Emblem + Title + Date/Time */}
+                      {/* Header Row: Emblem + Title + Live Countdown (No raw clock time) */}
                       <div className="flex items-start gap-3 pr-16">
                         <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-emerald-500/35 shrink-0 bg-[#040807]">
                           <img
@@ -878,9 +875,13 @@ export function TournamentsView({
                           <h3 className="text-sm sm:text-base font-bold text-white leading-snug line-clamp-3">
                             {t.title}
                           </h3>
-                          <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
-                            <Calendar className="w-3.5 h-3.5 shrink-0" />
-                            <span>{t.scheduledAt}</span>
+                          <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-semibold tabular-nums">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {countdownText === 'Match Started · Live'
+                                ? countdownText
+                                : `Starts in ${countdownText}`}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -1001,15 +1002,6 @@ export function TournamentsView({
                           <Check className="w-4 h-4 stroke-[3]" />
                           <span>Joined ✓ · View Room Details</span>
                         </button>
-                      ) : t.status === 'completed' ? (
-                        <button
-                          type="button"
-                          onClick={() => setActiveModal({ type: 'slots', tournamentId: t.id })}
-                          className="w-full min-h-[46px] rounded-xl bg-amber-400 text-[#040807] font-extrabold text-sm hover:bg-amber-300 transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <Award className="w-4 h-4" />
-                          <span>View Match Results</span>
-                        </button>
                       ) : isFull || t.status !== 'upcoming' ? (
                         <button
                           type="button"
@@ -1124,7 +1116,7 @@ export function TournamentsView({
             modeType={activeModal.type}
             tournament={activeModalTournament}
             profile={profile}
-            isAdmin={isAdmin}
+            nowMs={nowMs}
             onClose={() => setActiveModal(null)}
             onSwitchMode={(nextType) =>
               setActiveModal({ type: nextType, tournamentId: activeModalTournament.id })
@@ -1148,7 +1140,7 @@ function MatchInteractionOverlay({
   modeType,
   tournament,
   profile,
-  isAdmin,
+  nowMs,
   onClose,
   onSwitchMode,
   onNavigateDeposit,
@@ -1156,7 +1148,7 @@ function MatchInteractionOverlay({
   modeType: 'slots' | 'room' | 'prizes' | 'join' | 'results';
   tournament: Tournament;
   profile: UserProfile;
-  isAdmin: boolean;
+  nowMs: number;
   onClose: () => void;
   onSwitchMode: (next: 'slots' | 'room' | 'prizes' | 'join' | 'results') => void;
   onNavigateDeposit: () => void;
@@ -1218,7 +1210,7 @@ function MatchInteractionOverlay({
   }, [tournament.id]);
 
   useEffect(() => {
-    if (!myRegistration && !isAdmin) {
+    if (!myRegistration) {
       setRoomSecret(null);
       return;
     }
@@ -1235,7 +1227,7 @@ function MatchInteractionOverlay({
       () => setRoomSecret(null)
     );
     return () => unsub();
-  }, [tournament.id, myRegistration, isAdmin]);
+  }, [tournament.id, myRegistration]);
 
   const takenSlotsMap = useMemo(() => {
     const map = new Map<number, { ffIgn: string; playerCode: string }>();
@@ -1502,7 +1494,10 @@ function MatchInteractionOverlay({
 
   /* -------------------- 2. ROOM DETAILS BOTTOM SHEET (Screenshot 19-21-46-842) -------------------- */
   if (modeType === 'room') {
-    const canViewRoom = Boolean(myRegistration || isAdmin);
+    const canViewRoom = Boolean(myRegistration);
+    const canJoinNow = tournament.status === 'upcoming' && tournament.joinedCount < tournament.maxSlots;
+    const hasEnoughBalance = profile.walletBalance >= tournament.entryFee;
+
     return (
       <div
         className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
@@ -1535,23 +1530,72 @@ function MatchInteractionOverlay({
           </div>
 
           {!canViewRoom ? (
-            <div className="rounded-2xl bg-red-950/35 border border-red-500/35 p-7 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-red-500/15 border border-red-500/35 flex items-center justify-center mx-auto">
-                <Lock className="w-6 h-6 text-red-400" />
+            <div className="rounded-2xl bg-[#040807]/90 border border-amber-500/35 p-5 sm:p-6 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center mx-auto shadow-[0_0_24px_rgba(245,158,11,0.2)]">
+                <Lock className="w-7 h-7 text-amber-300" />
               </div>
-              <div className="space-y-1">
-                <div className="text-base font-extrabold text-red-400">Access Denied</div>
-                <p className="text-xs text-white/75">You&apos;re not joined on this match</p>
+              <div className="space-y-1.5">
+                <div className="text-base font-extrabold text-amber-300">
+                  আপনি এখনো এই ম্যাচে জয়েন করেন নি!
+                </div>
+                <p className="text-xs text-white/80 leading-relaxed max-w-sm mx-auto">
+                  শুধুমাত্র যারা এন্ট্রি ফি দিয়ে এই ম্যাচে জয়েন করেছেন, তারাই Room ID ও Password দেখতে পারবেন।
+                </p>
               </div>
-              {tournament.status === 'upcoming' && tournament.joinedCount < tournament.maxSlots && (
-                <button
-                  type="button"
-                  onClick={() => onSwitchMode('join')}
-                  className="min-h-[42px] px-5 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  <Rocket className="w-3.5 h-3.5" />
-                  <span>Join Match Now</span>
-                </button>
+
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
+                  <div className="text-[10px] text-white/55">Entry Fee</div>
+                  <div className="text-xs font-extrabold text-white tabular-nums mt-0.5">
+                    ৳{tournament.entryFee}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
+                  <div className="text-[10px] text-white/55">Prize Pool</div>
+                  <div className="text-xs font-extrabold text-amber-300 tabular-nums mt-0.5">
+                    ৳{tournament.prizePool}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
+                  <div className="text-[10px] text-white/55">Open Slots</div>
+                  <div className="text-xs font-extrabold text-emerald-400 tabular-nums mt-0.5">
+                    {Math.max(0, tournament.maxSlots - tournament.joinedCount)}/{tournament.maxSlots}
+                  </div>
+                </div>
+              </div>
+
+              {canJoinNow ? (
+                <div className="space-y-2.5 pt-1">
+                  {!hasEnoughBalance && (
+                    <div className="p-2.5 rounded-xl bg-red-950/50 border border-red-500/35 text-[11px] text-red-200">
+                      জয়েন করতে আপনার ওয়ালেটে ৳{tournament.entryFee} প্রয়োজন (বর্তমান ব্যালেন্স: ৳{profile.walletBalance.toLocaleString()})।
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onSwitchMode('join')}
+                    className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-emerald-500 text-[#040807] text-sm font-extrabold hover:bg-emerald-400 transition-all cursor-pointer inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(16,185,129,0.35)]"
+                  >
+                    <Rocket className="w-4 h-4" />
+                    <span>এখনই ম্যাচে জয়েন করুন</span>
+                  </button>
+                  {!hasEnoughBalance && (
+                    <button
+                      type="button"
+                      onClick={onNavigateDeposit}
+                      className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-white/10 border border-white/20 text-white text-xs font-bold hover:bg-white/15 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>আগে টাকা ডিপোজিট করুন</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-white/75">
+                  {tournament.joinedCount >= tournament.maxSlots
+                    ? 'এই ম্যাচের সব স্লট পূর্ণ হয়ে গেছে। অনুগ্রহ করে অন্য একটি আসন্ন ম্যাচে জয়েন করুন।'
+                    : 'ম্যাচটি ইতিমধ্যে শুরু হয়ে গেছে। আসন্ন নতুন ম্যাচে জয়েন করুন।'}
+                </div>
               )}
             </div>
           ) : roomSecret && roomSecret.roomId ? (
@@ -1619,7 +1663,7 @@ function MatchInteractionOverlay({
 
   /* -------------------- 3. SLOTS LIST SCREEN (Screenshot 19-21-26-010) -------------------- */
   if (modeType === 'slots' || modeType === 'results') {
-    const canViewPlayers = Boolean(myRegistration || isAdmin || tournament.status === 'completed');
+    const canViewPlayers = Boolean(myRegistration || tournament.status === 'completed');
     const sortedRegs = [...registrations].sort((a, b) => {
       if (tournament.status === 'completed') {
         if (a.placement > 0 && b.placement > 0) return a.placement - b.placement;
@@ -1671,11 +1715,11 @@ function MatchInteractionOverlay({
             <div className="space-y-3 pl-2">
               <div>
                 <div className="text-[11px] text-emerald-300 flex items-center justify-center gap-1">
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>Schedule</span>
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Starts In</span>
                 </div>
-                <div className="text-sm font-extrabold text-white mt-0.5 truncate">
-                  {tournament.scheduledAt}
+                <div className="text-xs sm:text-sm font-extrabold text-white mt-0.5 tabular-nums truncate">
+                  {formatCountdown(tournament.startsAtIso, nowMs)}
                 </div>
               </div>
               <div className="pt-2 border-t border-emerald-500/15">

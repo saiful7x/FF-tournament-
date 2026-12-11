@@ -8,5 +8,11 @@
   "android": {
     "allowMixedContent": false,
     "backgroundColor": "#040807"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_ffops",
+      "iconColor": "#06B6D4"
+    }
   }
 }

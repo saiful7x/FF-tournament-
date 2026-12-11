@@ -120,6 +120,15 @@ jobs:
             sed -i 's/#[0-9a-fA-F]\{6\}/#000000/g' android/app/src/main/res/values/ic_launcher_background.xml
           fi
 
+          # Copy FF-OPS notification smallIcon (monochrome silhouette) and largeIcon (full color logo)
+          mkdir -p android/app/src/main/res/drawable
+          if [ -f "public/ic_stat_ffops.png" ]; then
+            cp -f public/ic_stat_ffops.png android/app/src/main/res/drawable/ic_stat_ffops.png
+          fi
+          if [ -f "public/app-logo.png" ]; then
+            cp -f public/app-logo.png android/app/src/main/res/drawable/ffops_logo.png
+          fi
+
           npx cap sync android
 
       - name: Accept Android SDK licenses

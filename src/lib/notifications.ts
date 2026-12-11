@@ -89,8 +89,12 @@ export async function dispatchPhoneNotification(payload: {
             id: hashNotificationId(payload.id),
             title: payload.title,
             body: payload.body,
+            largeBody: payload.body,
             channelId: ANDROID_CHANNEL_ID,
-            schedule: { at: new Date(Date.now() + 200) },
+            smallIcon: 'ic_stat_ffops',
+            largeIcon: 'ffops_logo',
+            iconColor: '#06B6D4',
+            autoCancel: true,
           },
         ],
       });
@@ -105,7 +109,7 @@ export async function dispatchPhoneNotification(payload: {
     const options: NotificationOptions = {
       body: payload.body,
       icon: './app-logo.png',
-      badge: './pwa-192x192.png',
+      badge: './ic_stat_ffops.png',
       tag: payload.id,
     };
 

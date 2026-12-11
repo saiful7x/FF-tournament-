@@ -350,7 +350,12 @@ service cloud.firestore {
           'popupEnabled', 'appTheme', 'arenaBannerEnabled', 'arenaBannerImage',
           'arenaBannerImages', 'arenaBannerTag', 'arenaBannerTitle',
           'arenaBannerSubtitle', 'supportCardEnabled', 'tutorialEnabled',
-          'tutorialUrl', 'disabledSubModes', 'updatedAt'
+          'tutorialUrl', 'disabledSubModes',
+          'minWithdrawal', 'appUpdateEnabled', 'appUpdateVersion',
+          'appUpdateTitle', 'appUpdateBody', 'appUpdateUrl',
+          'appMaintenanceEnabled', 'appMaintenanceTitle',
+          'appMaintenanceReason', 'appMaintenanceReopenIso',
+          'updatedAt'
         ]) &&
         data.supportTelegram is string && data.supportTelegram.size() <= 64 &&
         data.welcomeTitle is string && data.welcomeTitle.size() >= 1 && data.welcomeTitle.size() <= 100 &&
@@ -379,6 +384,16 @@ service cloud.firestore {
           data.disabledSubModes.size() <= 20 &&
           (data.disabledSubModes.size() == 0 || (data.disabledSubModes[0] is string && data.disabledSubModes[0].size() <= 40))
         )) &&
+        (!('minWithdrawal' in data) || (data.minWithdrawal is number && data.minWithdrawal >= 10 && data.minWithdrawal <= 100000)) &&
+        (!('appUpdateEnabled' in data) || data.appUpdateEnabled is bool) &&
+        (!('appUpdateVersion' in data) || (data.appUpdateVersion is string && data.appUpdateVersion.size() <= 30)) &&
+        (!('appUpdateTitle' in data) || (data.appUpdateTitle is string && data.appUpdateTitle.size() <= 120)) &&
+        (!('appUpdateBody' in data) || (data.appUpdateBody is string && data.appUpdateBody.size() <= 1500)) &&
+        (!('appUpdateUrl' in data) || (data.appUpdateUrl is string && data.appUpdateUrl.size() <= 400)) &&
+        (!('appMaintenanceEnabled' in data) || data.appMaintenanceEnabled is bool) &&
+        (!('appMaintenanceTitle' in data) || (data.appMaintenanceTitle is string && data.appMaintenanceTitle.size() <= 120)) &&
+        (!('appMaintenanceReason' in data) || (data.appMaintenanceReason is string && data.appMaintenanceReason.size() <= 1000)) &&
+        (!('appMaintenanceReopenIso' in data) || (data.appMaintenanceReopenIso is string && data.appMaintenanceReopenIso.size() <= 40)) &&
         data.updatedAt is timestamp;
     }
 
@@ -847,11 +862,15 @@ service cloud.firestore {
                 getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data.txId == txId &&
                 getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance + incoming().amount
               ) ||
-              // Withdrawal request (must atomically hold funds in user profile)
+              // Withdrawal request (must atomically hold funds in user profile and respect minWithdrawal)
               (
                 incoming().type == 'withdrawal' &&
                 incoming().status == 'pending' &&
                 incoming().method in ['bkash', 'nagad', 'rocket'] &&
+                incoming().amount >= 10 &&
+                (!exists(/databases/$(database)/documents/appSettings/public) ||
+                  !('minWithdrawal' in get(/databases/$(database)/documents/appSettings/public).data) ||
+                  incoming().amount >= get(/databases/$(database)/documents/appSettings/public).data.minWithdrawal) &&
                 getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance - incoming().amount
               ) ||
               // Entry fee record (must atomically join tournament)

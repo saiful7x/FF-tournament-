@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@capacitor/core": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.7",
     "@capgo/capacitor-social-login": "^7.0.0",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/genai": "^2.4.0",

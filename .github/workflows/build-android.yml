@@ -116,6 +116,9 @@ jobs:
               fi
             fi
           done
+          if [ -f "android/app/src/main/res/values/ic_launcher_background.xml" ]; then
+            sed -i 's/#[0-9a-fA-F]\{6\}/#000000/g' android/app/src/main/res/values/ic_launcher_background.xml
+          fi
 
           npx cap sync android
 

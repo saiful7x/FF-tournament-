@@ -13,7 +13,6 @@ import {
   ArrowRight,
   KeyRound,
   Mail,
-  ShieldCheck,
   UserPlus,
 } from 'lucide-react';
 import { auth, GOOGLE_WEB_CLIENT_ID, googleProvider } from '../lib/firebase';
@@ -183,8 +182,12 @@ export function AuthGate() {
             <OfflineIndicator />
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs text-emerald-400 font-semibold">
-                  <ShieldCheck className="w-4 h-4" />
+                <div className="flex items-center gap-2.5 text-xs text-emerald-400 font-semibold">
+                  <img
+                    src="./app-logo.png"
+                    alt="FF-OPS Logo"
+                    className="w-8 h-8 rounded-lg object-cover border border-emerald-400/40 shadow-[0_0_16px_rgba(16,185,129,0.3)]"
+                  />
                   <span>FF-OPS Arena</span>
                 </div>
                 <PWAInstallButton />

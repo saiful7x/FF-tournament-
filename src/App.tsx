@@ -17,11 +17,15 @@ import {
 import {
   ArrowDownToLine,
   Bell,
+  BellRing,
+  Clock,
   Crosshair,
+  Download,
   ExternalLink,
   Headphones,
   LogOut,
   MessageSquare,
+  Rocket,
   Send,
   Shield,
   ShieldAlert,
@@ -29,6 +33,8 @@ import {
   Trophy,
   User as UserIcon,
   Users,
+  Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { AdminPanel } from './components/AdminPanel';
@@ -51,6 +57,12 @@ import {
   OperationType,
 } from './lib/firebase';
 import {
+  checkPhoneNotificationPermission,
+  dispatchPhoneNotification,
+  PhoneNotifPermission,
+  requestPhoneNotificationPermission,
+} from './lib/notifications';
+import {
   AppConfig,
   DEFAULT_APP_CONFIG,
   normalizeExternalTelegramUrl,
@@ -66,6 +78,63 @@ type ActiveTab = 'tournaments' | 'deposit' | 'leaderboard' | 'chat' | 'profile' 
 function toMillis(ts: unknown): number {
   const maybe = ts as { toMillis?: () => number } | undefined;
   return maybe && typeof maybe.toMillis === 'function' ? maybe.toMillis() : 0;
+}
+
+function normalizeExternalActionUrl(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/|$)/.test(trimmed)
+      ? `https://${trimmed}`
+      : trimmed;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function formatMaintenanceCountdown(reopenIso: string | undefined, nowMs: number): string {
+  if (!reopenIso) return 'খুব শীঘ্রই চালু হবে';
+  const target = Date.parse(reopenIso);
+  if (Number.isNaN(target)) return 'খুব শীঘ্রই চালু হবে';
+  const diff = target - nowMs;
+  if (diff <= 0) return 'যেকোনো মুহূর্তে চালু হবে';
+  const totalSec = Math.floor(diff / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (days > 0) {
+    return `${days}d ${pad(hours)} Hr ${pad(mins)} Min ${pad(secs)} Sec`;
+  }
+  return `${pad(hours)} Hr ${pad(mins)} Min ${pad(secs)} Sec`;
+}
+
+function loadDeliveredNotifIds(uid: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(`ffops_delivered_notifs_${uid}`);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDeliveredNotifIds(uid: string, ids: Set<string>): void {
+  try {
+    const compact = Array.from(ids).slice(-120);
+    localStorage.setItem(`ffops_delivered_notifs_${uid}`, JSON.stringify(compact));
+  } catch {
+    // Ignore quota errors
+  }
 }
 
 export default function App() {
@@ -94,10 +163,44 @@ export default function App() {
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const initialNotifLoadRef = useRef(true);
 
+  const [phonePermission, setPhonePermission] = useState<PhoneNotifPermission>('prompt');
+  const [notifPromptOpen, setNotifPromptOpen] = useState(false);
+  const [previewUpdateScreen, setPreviewUpdateScreen] = useState(false);
+  const [previewMaintenanceScreen, setPreviewMaintenanceScreen] = useState(false);
+  const [maintenanceNowMs, setMaintenanceNowMs] = useState(() => Date.now());
+
   useEffect(() => {
     const activeTheme = appConfig.appTheme || 'emerald_ops';
     document.documentElement.dataset.theme = activeTheme;
   }, [appConfig.appTheme]);
+
+  useEffect(() => {
+    let active = true;
+    checkPhoneNotificationPermission().then((perm) => {
+      if (active) setPhonePermission(perm);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!appConfig.appMaintenanceEnabled && !previewMaintenanceScreen) return;
+    setMaintenanceNowMs(Date.now());
+    const id = window.setInterval(() => setMaintenanceNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [appConfig.appMaintenanceEnabled, previewMaintenanceScreen]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !profile) return;
+    if (welcomePopupOpen) return;
+    if (localStorage.getItem('ffops_notif_prompt_done')) return;
+    if (phonePermission !== 'prompt') return;
+    const timer = window.setTimeout(() => {
+      setNotifPromptOpen(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [authReady, firebaseUser, profile, welcomePopupOpen, phonePermission]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
@@ -253,15 +356,41 @@ export default function App() {
           .map((d) => d.data() as NotificationItem)
           .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
 
+        const delivered = loadDeliveredNotifIds(uid);
+
         if (initialNotifLoadRef.current) {
-          for (const item of list) seenNotifIdsRef.current.add(item.id);
+          const unreadUnpushed = list.find(
+            (n) => n.targetUid === uid && !n.isRead && !delivered.has(n.id)
+          );
+          for (const item of list) {
+            seenNotifIdsRef.current.add(item.id);
+            delivered.add(item.id);
+          }
+          saveDeliveredNotifIds(uid, delivered);
           initialNotifLoadRef.current = false;
+
+          if (unreadUnpushed) {
+            void dispatchPhoneNotification({
+              id: unreadUnpushed.id,
+              title: unreadUnpushed.title,
+              body: unreadUnpushed.body,
+            });
+          }
         } else {
           const newest = list.find((n) => !seenNotifIdsRef.current.has(n.id));
-          for (const item of list) seenNotifIdsRef.current.add(item.id);
+          for (const item of list) {
+            seenNotifIdsRef.current.add(item.id);
+            delivered.add(item.id);
+          }
+          saveDeliveredNotifIds(uid, delivered);
           if (newest) {
             setLiveToast(newest);
             window.setTimeout(() => setLiveToast(null), 5000);
+            void dispatchPhoneNotification({
+              id: newest.id,
+              title: newest.title,
+              body: newest.body,
+            });
           }
         }
 
@@ -347,8 +476,24 @@ export default function App() {
     () => normalizeExternalTelegramUrl(appConfig.supportGroupUrl),
     [appConfig.supportGroupUrl]
   );
+  const appUpdateHref = useMemo(
+    () => normalizeExternalActionUrl(appConfig.appUpdateUrl),
+    [appConfig.appUpdateUrl]
+  );
+
+  const handleEnablePhoneNotifications = async () => {
+    const result = await requestPhoneNotificationPermission();
+    setPhonePermission(result);
+    localStorage.setItem('ffops_notif_prompt_done', '1');
+    setNotifPromptOpen(false);
+  };
 
   const activeTheme = appConfig.appTheme || 'emerald_ops';
+  const showMaintenanceOverlay =
+    previewMaintenanceScreen || (Boolean(appConfig.appMaintenanceEnabled) && !isFirebaseAdmin);
+  const showUpdateOverlay =
+    !showMaintenanceOverlay &&
+    (previewUpdateScreen || (Boolean(appConfig.appUpdateEnabled) && !isFirebaseAdmin));
 
   if (!authReady) {
     return (
@@ -394,15 +539,20 @@ export default function App() {
       <AmbientLighting theme={activeTheme} />
       <BinaryRain opacity={0.14} theme={activeTheme} />
 
-      {/* Clean Non-Sticky Top Bar (3-Zone Contract) */}
-      <header className="relative z-20 bg-black/65 backdrop-blur-xl border-b border-emerald-500/20">
-        <div className="max-w-7xl mx-auto px-4 lg:px-8 h-14 flex items-center justify-between gap-8">
+      {/* Clean Single Top Header */}
+      <header className="relative z-20 pt-[env(safe-area-inset-top)] bg-black/75 backdrop-blur-xl border-b border-emerald-500/20">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 h-14 flex items-center justify-between gap-2 sm:gap-6">
           <button
             type="button"
             onClick={() => setActiveTab('tournaments')}
-            className="text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-2 text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
-            FF-OPS
+            <img
+              src="./app-logo.png"
+              alt="FF-OPS Logo"
+              className="w-8 h-8 rounded-lg object-cover border border-emerald-400/45 shadow-[0_0_14px_rgba(16,185,129,0.3)]"
+            />
+            <span>FF-OPS</span>
           </button>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-medium text-emerald-100/70">
@@ -422,8 +572,21 @@ export default function App() {
             ))}
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('deposit')}
+              aria-label="Open Wallet & Deposit"
+              className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="text-xs font-extrabold text-white tabular-nums">
+                ৳{profile.walletBalance.toLocaleString()}
+              </span>
+            </button>
+
             <PWAInstallButton />
+
             <button
               type="button"
               onClick={async () => {
@@ -432,50 +595,50 @@ export default function App() {
                 }
                 await signOut(auth);
               }}
-              className="px-4 py-2 text-xs font-semibold text-[#040807] bg-emerald-500 rounded-lg hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.28)]"
+              aria-label="Sign Out"
+              className="min-h-[36px] px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-[#040807] bg-emerald-500 rounded-xl hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer shadow-[0_0_18px_rgba(16,185,129,0.28)]"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open Notifications"
+              className="relative min-h-[38px] w-[38px] rounded-xl glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <Bell className="w-4 h-4 text-emerald-300" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center border border-[#040807] tabular-nums shadow-[0_2px_8px_rgba(244,63,94,0.65)]">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
       </header>
       <OfflineIndicator />
 
-      {/* Workspace Info Strip */}
-      <div className="relative z-10 border-b border-emerald-500/15 bg-black/50 backdrop-blur-lg">
-        <div className="max-w-7xl mx-auto px-4 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-4 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-emerald-100/70">
-            <span className="text-white font-semibold">{profile.displayName}</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-emerald-400 font-semibold tabular-nums">
-              {profile.playerCode}
+      {isFirebaseAdmin && (appConfig.appMaintenanceEnabled || appConfig.appUpdateEnabled) && (
+        <div className="relative z-10 bg-amber-950/70 border-b border-amber-400/40 backdrop-blur-md">
+          <div className="max-w-7xl mx-auto px-4 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-200">
+            <span className="font-semibold">
+              {appConfig.appMaintenanceEnabled
+                ? 'App Maintenance Mode (App Off) is ACTIVE for players.'
+                : 'App Update Screen is ACTIVE for players.'}{' '}
+              Admin bypass is active so you can manage controls.
             </span>
-            <span aria-hidden="true">·</span>
             <button
               type="button"
-              onClick={() => setActiveTab('profile')}
-              className="tabular-nums text-emerald-100 hover:text-emerald-400 transition-colors cursor-pointer"
+              onClick={() => setActiveTab('admin')}
+              className="px-2.5 py-1 rounded-md bg-amber-400 text-[#040807] font-bold hover:bg-amber-300 cursor-pointer"
             >
-              Balance: ৳{profile.walletBalance.toLocaleString()}
+              Manage in Admin
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="min-h-[36px] px-3 py-1.5 rounded-lg glass-subpanel text-emerald-100 hover:border-emerald-400/50 transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Bell className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Alerts</span>
-            {unreadCount > 0 && (
-              <span className="text-emerald-400 font-bold tabular-nums">
-                ({unreadCount})
-              </span>
-            )}
-          </button>
         </div>
-      </div>
+      )}
 
       {/* Blocked User Banner */}
       {profile.isBlocked && (
@@ -499,7 +662,6 @@ export default function App() {
             appConfig={appConfig}
             isAdmin={isFirebaseAdmin}
             onNavigateDeposit={() => setActiveTab('deposit')}
-            onOpenAlerts={() => setDrawerOpen(true)}
             onNavigateChat={() => setActiveTab('chat')}
             onNavigateProfile={() => setActiveTab('profile')}
           />
@@ -531,6 +693,7 @@ export default function App() {
             profile={profile}
             email={firebaseUser.email || ''}
             transactions={transactions}
+            appConfig={appConfig}
             onNavigateDeposit={() => setActiveTab('deposit')}
           />
         )}
@@ -549,6 +712,8 @@ export default function App() {
               setPopupLinkNotice(null);
               setWelcomePopupOpen(true);
             }}
+            onPreviewUpdateScreen={() => setPreviewUpdateScreen(true)}
+            onPreviewMaintenanceScreen={() => setPreviewMaintenanceScreen(true)}
           />
         )}
       </main>
@@ -781,6 +946,216 @@ export default function App() {
         </div>
       )}
 
+      {/* First-Launch Phone Notification Permission Prompt */}
+      {notifPromptOpen &&
+        !welcomePopupOpen &&
+        !showMaintenanceOverlay &&
+        !showUpdateOverlay && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <div className="w-full max-w-sm glass-panel rounded-2xl border border-emerald-400/40 shadow-2xl overflow-hidden">
+              <div className="h-1.5 w-full bg-gradient-to-r from-emerald-500 via-cyan-400 to-emerald-400" />
+              <div className="p-6 space-y-4 text-center">
+                <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center">
+                  <BellRing className="w-7 h-7 text-emerald-400" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="text-base font-extrabold text-white">
+                    ফোনে সরাসরি নোটিফিকেশন চালু করুন
+                  </h2>
+                  <p className="text-xs text-emerald-100/80 leading-relaxed">
+                    ম্যাচের Room ID ও Password, টুর্নামেন্ট শুরু হওয়ার সময়, প্রাইজ/রিফান্ড ও ডিপোজিট আপডেট সরাসরি আপনার ফোনের নোটিফিকেশনে পেতে Allow করুন।
+                  </p>
+                </div>
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleEnablePhoneNotifications}
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-extrabold hover:brightness-110 transition-all cursor-pointer shadow-[0_8px_22px_rgba(16,185,129,0.3)]"
+                  >
+                    Allow Notifications
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      localStorage.setItem('ffops_notif_prompt_done', '1');
+                      setNotifPromptOpen(false);
+                    }}
+                    className="w-full min-h-[38px] py-2 px-4 rounded-xl border border-emerald-500/25 text-xs text-emerald-200/75 hover:text-white cursor-pointer"
+                  >
+                    Later
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+      {/* Full-Screen App Update Overlay */}
+      {showUpdateOverlay && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-[#030706]/95 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div className="w-full max-w-md glass-panel rounded-2xl border border-cyan-400/45 shadow-[0_24px_90px_rgba(0,0,0,0.9)] overflow-hidden my-auto">
+            <div className="h-1.5 w-full bg-gradient-to-r from-cyan-400 via-emerald-400 to-cyan-500" />
+            <div className="p-6 space-y-5">
+              <div className="flex items-center gap-3.5">
+                <img
+                  src="./app-logo.png"
+                  alt="FF-OPS Logo"
+                  className="w-14 h-14 rounded-2xl object-cover border border-cyan-400/40 shadow-[0_0_24px_rgba(34,211,238,0.3)] shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-400/40 text-[10px] font-extrabold text-cyan-300 uppercase">
+                    <Rocket className="w-3 h-3" />
+                    <span>{appConfig.appUpdateVersion || 'v2.0.0'}</span>
+                  </div>
+                  <h2 className="text-lg font-extrabold text-white mt-1 leading-snug">
+                    {appConfig.appUpdateTitle || DEFAULT_APP_CONFIG.appUpdateTitle}
+                  </h2>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl glass-subpanel border border-emerald-500/20 text-xs text-emerald-100/85 leading-relaxed whitespace-pre-line max-h-64 overflow-y-auto">
+                {appConfig.appUpdateBody || DEFAULT_APP_CONFIG.appUpdateBody}
+              </div>
+
+              <div className="space-y-2.5">
+                {appUpdateHref ? (
+                  <a
+                    href={appUpdateHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-extrabold text-sm hover:brightness-110 transition-all inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(16,185,129,0.35)]"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>Update Now</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                ) : (
+                  <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-400/35 text-[11px] text-amber-200 text-center">
+                    Update download link is being finalized by Admin. Please check back shortly.
+                  </div>
+                )}
+
+                {previewUpdateScreen ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewUpdateScreen(false)}
+                    className="w-full min-h-[40px] py-2 px-4 rounded-xl border border-emerald-500/25 text-xs font-semibold text-emerald-200 hover:text-white cursor-pointer"
+                  >
+                    Close Admin Preview
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (Capacitor.isNativePlatform()) {
+                        await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+                      }
+                      await signOut(auth);
+                    }}
+                    className="w-full min-h-[38px] py-2 px-4 rounded-xl border border-emerald-500/20 text-xs text-emerald-200/70 hover:text-white cursor-pointer"
+                  >
+                    Sign Out
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen App Off / Maintenance Overlay */}
+      {showMaintenanceOverlay && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-[#030706]/95 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div className="w-full max-w-md glass-panel rounded-2xl border border-amber-400/45 shadow-[0_24px_90px_rgba(0,0,0,0.92)] overflow-hidden my-auto">
+            <div className="h-1.5 w-full bg-gradient-to-r from-amber-500 via-rose-500 to-amber-400" />
+            <div className="p-6 space-y-5 text-center">
+              <div className="flex flex-col items-center gap-3">
+                <img
+                  src="./app-logo.png"
+                  alt="FF-OPS Logo"
+                  className="w-16 h-16 rounded-2xl object-cover border border-amber-400/45 shadow-[0_0_24px_rgba(245,158,11,0.3)]"
+                />
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-[11px] font-extrabold text-amber-300 uppercase">
+                  <Wrench className="w-3.5 h-3.5" />
+                  <span>App Temporarily Closed</span>
+                </div>
+                <h2 className="text-xl font-extrabold text-white">
+                  {appConfig.appMaintenanceTitle || DEFAULT_APP_CONFIG.appMaintenanceTitle}
+                </h2>
+              </div>
+
+              <div className="p-4 rounded-xl glass-subpanel border border-emerald-500/20 text-xs text-emerald-100/85 leading-relaxed whitespace-pre-line text-left">
+                {appConfig.appMaintenanceReason || DEFAULT_APP_CONFIG.appMaintenanceReason}
+              </div>
+
+              <div className="p-4 rounded-xl bg-amber-950/45 border border-amber-400/40 space-y-1.5">
+                <div className="text-[11px] font-semibold text-amber-200/80 flex items-center justify-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-amber-400" />
+                  <span>অ্যাপটি পুনরায় চালু হতে বাকি</span>
+                </div>
+                <div className="text-lg sm:text-xl font-extrabold text-amber-300 tabular-nums tracking-wide">
+                  {formatMaintenanceCountdown(appConfig.appMaintenanceReopenIso, maintenanceNowMs)}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {officialChannelHref ? (
+                  <a
+                    href={officialChannelHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-extrabold text-xs sm:text-sm hover:brightness-110 transition-all inline-flex items-center justify-center gap-2 shadow-[0_10px_28px_rgba(16,185,129,0.35)]"
+                  >
+                    <Send className="w-4 h-4 shrink-0" />
+                    <span>{appConfig.officialChannelLabel || 'Join Official Channel'}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                ) : (
+                  <div className="p-3 rounded-xl glass-subpanel text-[11px] text-emerald-200/70">
+                    Official Channel link is not configured yet.
+                  </div>
+                )}
+
+                {previewMaintenanceScreen ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMaintenanceScreen(false)}
+                    className="w-full min-h-[40px] py-2 px-4 rounded-xl border border-emerald-500/25 text-xs font-semibold text-emerald-200 hover:text-white cursor-pointer"
+                  >
+                    Close Admin Preview
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (Capacitor.isNativePlatform()) {
+                        await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+                      }
+                      await signOut(auth);
+                    }}
+                    className="w-full min-h-[38px] py-2 px-4 rounded-xl border border-emerald-500/20 text-xs text-emerald-200/70 hover:text-white cursor-pointer"
+                  >
+                    Sign Out
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Notifications Drawer */}
       <NotificationsDrawer
         open={drawerOpen}
@@ -791,6 +1166,8 @@ export default function App() {
         onMarkBroadcastRead={(id) =>
           setReadBroadcastIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
         }
+        phonePermission={phonePermission}
+        onRequestPhonePermission={handleEnablePhoneNotifications}
       />
     </div>
   );

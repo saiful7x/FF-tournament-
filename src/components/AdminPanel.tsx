@@ -23,6 +23,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
   Award,
   Ban,
   BellPlus,
@@ -40,6 +41,8 @@ import {
   Palette,
   Play,
   Plus,
+  Rocket,
+  RotateCcw,
   Save,
   Search,
   Send,
@@ -55,6 +58,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  Wrench,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -107,6 +111,8 @@ interface AdminPanelProps {
   paymentMethods: PaymentMethodConfig[];
   appConfig: AppConfig;
   onPreviewWelcomePopup: () => void;
+  onPreviewUpdateScreen: () => void;
+  onPreviewMaintenanceScreen: () => void;
 }
 
 export function AdminPanel({
@@ -119,6 +125,8 @@ export function AdminPanel({
   paymentMethods,
   appConfig,
   onPreviewWelcomePopup,
+  onPreviewUpdateScreen,
+  onPreviewMaintenanceScreen,
 }: AdminPanelProps) {
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<{
@@ -562,6 +570,8 @@ export function AdminPanel({
           appConfig={appConfig}
           adminToken={adminToken}
           onPreviewWelcomePopup={onPreviewWelcomePopup}
+          onPreviewUpdateScreen={onPreviewUpdateScreen}
+          onPreviewMaintenanceScreen={onPreviewMaintenanceScreen}
         />
       )}
     </div>
@@ -2045,9 +2055,12 @@ function AdminMatchPaymentSection({
   >({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [completingAll, setCompletingAll] = useState(false);
+  const [confirmRefundOpen, setConfirmRefundOpen] = useState(false);
+  const [refundingAll, setRefundingAll] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
+    setConfirmRefundOpen(false);
     if (!selectedMatch) {
       setRegistrations([]);
       setPayoutEdits({});
@@ -2328,6 +2341,114 @@ function AdminMatchPaymentSection({
     }
   };
 
+  const handleRefundAllAndCancelMatch = async () => {
+    if (!selectedMatch) return;
+    setRefundingAll(true);
+    setFeedback(null);
+    try {
+      const freshSnaps =
+        registrations.length > 0
+          ? await Promise.all(registrations.map((reg) => getDoc(doc(db, 'users', reg.uid))))
+          : [];
+
+      let totalRefunded = 0;
+      const CHUNK_SIZE = 100;
+
+      if (registrations.length === 0) {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'tournaments', selectedMatch.id), {
+          status: 'cancelled',
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+      } else {
+        for (let start = 0; start < registrations.length; start += CHUNK_SIZE) {
+          const end = Math.min(start + CHUNK_SIZE, registrations.length);
+          const batch = writeBatch(db);
+
+          for (let i = start; i < end; i += 1) {
+            const reg = registrations[i];
+            const refundAmt = Math.max(
+              0,
+              Number(reg.entryPaid ?? selectedMatch.entryFee ?? 0)
+            );
+            totalRefunded += refundAmt;
+
+            const freshUser = freshSnaps[i]?.exists()
+              ? (freshSnaps[i].data() as UserProfile)
+              : players.find((p) => p.uid === reg.uid);
+
+            if (freshUser && refundAmt > 0) {
+              const currentWallet = Number(freshUser.walletBalance || 0);
+              batch.update(doc(db, 'users', reg.uid), {
+                walletBalance: Number((currentWallet + refundAmt).toFixed(2)),
+                updatedAt: serverTimestamp(),
+              });
+            }
+
+            if (refundAmt > 0) {
+              const txId = generateSafeId('tx');
+              batch.set(doc(db, 'transactions', txId), {
+                id: txId,
+                uid: reg.uid,
+                playerCode: reg.playerCode,
+                accountName: reg.accountName,
+                type: 'refund',
+                amount: refundAmt,
+                method: 'admin_payout',
+                tournamentId: selectedMatch.id,
+                status: 'approved',
+                adminNote: `Match Refunded: ${selectedMatch.title}`.slice(0, 200),
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+
+            const notifId = generateSafeId('notif');
+            batch.set(doc(db, 'notifications', notifId), {
+              id: notifId,
+              targetUid: reg.uid,
+              title: `Match Refunded: ${selectedMatch.title}`.slice(0, 80),
+              body: (refundAmt > 0
+                ? `This match was cancelled by Admin. Your ৳${refundAmt} entry fee has been refunded to your wallet.`
+                : `This match was cancelled by Admin and removed from the Arena schedule.`
+              ).slice(0, 300),
+              category: 'finance',
+              isRead: false,
+              createdAt: serverTimestamp(),
+            });
+          }
+
+          if (end >= registrations.length) {
+            batch.update(doc(db, 'tournaments', selectedMatch.id), {
+              status: 'cancelled',
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          await batch.commit();
+        }
+      }
+
+      setConfirmRefundOpen(false);
+      setFeedback(
+        `"${selectedMatch.title}" refunded (৳${totalRefunded.toLocaleString()} across ${registrations.length} player(s)), notifications sent, and match removed from Arena.`
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `tournaments/${selectedMatch.id}`);
+    } finally {
+      setRefundingAll(false);
+    }
+  };
+
+  const totalRefundPreview = useMemo(() => {
+    if (!selectedMatch) return 0;
+    return registrations.reduce(
+      (sum, r) => sum + Math.max(0, Number(r.entryPaid ?? selectedMatch.entryFee ?? 0)),
+      0
+    );
+  }, [registrations, selectedMatch]);
+
   return (
     <div className="space-y-6">
       {feedback && (
@@ -2417,7 +2538,7 @@ function AdminMatchPaymentSection({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={registrations.length === 0 || completingAll}
+                    disabled={registrations.length === 0 || completingAll || refundingAll}
                     onClick={handleAutoCalcPrizes}
                     className="min-h-[38px] px-3 py-1.5 rounded-lg glass-subpanel border border-emerald-400/35 text-xs font-semibold text-emerald-300 hover:text-white cursor-pointer disabled:opacity-50"
                   >
@@ -2425,7 +2546,16 @@ function AdminMatchPaymentSection({
                   </button>
                   <button
                     type="button"
-                    disabled={completingAll}
+                    disabled={completingAll || refundingAll}
+                    onClick={() => setConfirmRefundOpen((v) => !v)}
+                    className="min-h-[40px] px-3.5 py-2 rounded-lg bg-rose-500/20 border border-rose-400/55 text-rose-200 text-xs font-bold hover:bg-rose-500/30 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Refund All</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={completingAll || refundingAll}
                     onClick={handleCompleteAndDistributeAll}
                     className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-[0_0_20px_rgba(16,185,129,0.28)]"
                   >
@@ -2438,6 +2568,39 @@ function AdminMatchPaymentSection({
                   </button>
                 </div>
               </div>
+
+              {confirmRefundOpen && (
+                <div className="p-4 rounded-xl bg-rose-950/55 border border-rose-400/45 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div className="space-y-1">
+                    <div className="font-extrabold text-rose-200 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                      <span>Confirm Match Refund &amp; Removal</span>
+                    </div>
+                    <p className="text-rose-100/80 leading-relaxed">
+                      This will refund ৳{totalRefundPreview.toLocaleString()} back to{' '}
+                      {registrations.length} joined player(s), send each player a notification, and immediately remove &ldquo;{selectedMatch.title}&rdquo; from the app.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={refundingAll}
+                      onClick={() => setConfirmRefundOpen(false)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg glass-subpanel text-emerald-100/80 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={refundingAll}
+                      onClick={handleRefundAllAndCancelMatch}
+                      className="min-h-[38px] px-4 py-1.5 rounded-lg bg-rose-500 text-white font-bold hover:bg-rose-400 cursor-pointer disabled:opacity-50"
+                    >
+                      {refundingAll ? 'Refunding All...' : 'Confirm Refund All'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {registrations.length === 0 ? (
                 <div className="p-6 rounded-xl glass-subpanel text-center text-xs text-emerald-200/65">
@@ -3395,14 +3558,37 @@ function AdminGatewaySection({
   );
 }
 
+function isoToLocalDatetimeInput(iso?: string): string {
+  if (!iso) return '';
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '';
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+function localDatetimeInputToIso(localVal: string): string {
+  const trimmed = localVal.trim();
+  if (!trimmed) return '';
+  const ts = Date.parse(trimmed);
+  if (Number.isNaN(ts)) return '';
+  return new Date(ts).toISOString();
+}
+
 function AdminSettingsSection({
   appConfig,
   adminToken,
   onPreviewWelcomePopup,
+  onPreviewUpdateScreen,
+  onPreviewMaintenanceScreen,
 }: {
   appConfig: AppConfig;
   adminToken: string;
   onPreviewWelcomePopup: () => void;
+  onPreviewUpdateScreen: () => void;
+  onPreviewMaintenanceScreen: () => void;
 }) {
   const defaultBannerImg =
     DEFAULT_APP_CONFIG.arenaBannerImage || './src/assets/images/arena_promo_banner_1795958957588.jpg';
@@ -3455,6 +3641,35 @@ function AdminSettingsSection({
     appConfig.supportGroupLabel || DEFAULT_APP_CONFIG.supportGroupLabel
   );
   const [supportGroupUrl, setSupportGroupUrl] = useState(appConfig.supportGroupUrl);
+
+  const [minWithdrawalInput, setMinWithdrawalInput] = useState(
+    String(appConfig.minWithdrawal ?? DEFAULT_APP_CONFIG.minWithdrawal ?? 50)
+  );
+  const [appUpdateEnabled, setAppUpdateEnabled] = useState(Boolean(appConfig.appUpdateEnabled));
+  const [appUpdateVersion, setAppUpdateVersion] = useState(
+    appConfig.appUpdateVersion || DEFAULT_APP_CONFIG.appUpdateVersion || 'v2.0.0'
+  );
+  const [appUpdateTitle, setAppUpdateTitle] = useState(
+    appConfig.appUpdateTitle || DEFAULT_APP_CONFIG.appUpdateTitle || 'New Update Available!'
+  );
+  const [appUpdateBody, setAppUpdateBody] = useState(
+    appConfig.appUpdateBody || DEFAULT_APP_CONFIG.appUpdateBody || ''
+  );
+  const [appUpdateUrl, setAppUpdateUrl] = useState(appConfig.appUpdateUrl || '');
+
+  const [appMaintenanceEnabled, setAppMaintenanceEnabled] = useState(
+    Boolean(appConfig.appMaintenanceEnabled)
+  );
+  const [appMaintenanceTitle, setAppMaintenanceTitle] = useState(
+    appConfig.appMaintenanceTitle || DEFAULT_APP_CONFIG.appMaintenanceTitle || 'অ্যাপটি এখন বন্ধ আছে'
+  );
+  const [appMaintenanceReason, setAppMaintenanceReason] = useState(
+    appConfig.appMaintenanceReason || DEFAULT_APP_CONFIG.appMaintenanceReason || ''
+  );
+  const [appMaintenanceReopenLocal, setAppMaintenanceReopenLocal] = useState(
+    isoToLocalDatetimeInput(appConfig.appMaintenanceReopenIso)
+  );
+
   const [saving, setSaving] = useState(false);
   const [applyingThemeId, setApplyingThemeId] = useState<AppThemeId | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -3496,6 +3711,28 @@ function AdminSettingsSection({
       appConfig.supportGroupLabel || DEFAULT_APP_CONFIG.supportGroupLabel
     );
     setSupportGroupUrl(appConfig.supportGroupUrl || '');
+    setMinWithdrawalInput(
+      String(appConfig.minWithdrawal ?? DEFAULT_APP_CONFIG.minWithdrawal ?? 50)
+    );
+    setAppUpdateEnabled(Boolean(appConfig.appUpdateEnabled));
+    setAppUpdateVersion(
+      appConfig.appUpdateVersion || DEFAULT_APP_CONFIG.appUpdateVersion || 'v2.0.0'
+    );
+    setAppUpdateTitle(
+      appConfig.appUpdateTitle || DEFAULT_APP_CONFIG.appUpdateTitle || 'New Update Available!'
+    );
+    setAppUpdateBody(appConfig.appUpdateBody || DEFAULT_APP_CONFIG.appUpdateBody || '');
+    setAppUpdateUrl(appConfig.appUpdateUrl || '');
+    setAppMaintenanceEnabled(Boolean(appConfig.appMaintenanceEnabled));
+    setAppMaintenanceTitle(
+      appConfig.appMaintenanceTitle ||
+        DEFAULT_APP_CONFIG.appMaintenanceTitle ||
+        'অ্যাপটি এখন বন্ধ আছে'
+    );
+    setAppMaintenanceReason(
+      appConfig.appMaintenanceReason || DEFAULT_APP_CONFIG.appMaintenanceReason || ''
+    );
+    setAppMaintenanceReopenLocal(isoToLocalDatetimeInput(appConfig.appMaintenanceReopenIso));
   }, [appConfig, defaultBannerImg]);
 
   const resolvedSupportLink = normalizeExternalTelegramUrl(supportTelegram);
@@ -3563,6 +3800,10 @@ function AdminSettingsSection({
       tutorialEnabled?: boolean;
       disabledSubModes?: string[];
       arenaBannerImages?: string[];
+      appUpdateEnabled?: boolean;
+      appMaintenanceEnabled?: boolean;
+      minWithdrawal?: number;
+      appMaintenanceReopenIso?: string;
     }
   ) => {
     const cleanTitle = welcomeTitle.trim().slice(0, 100) || DEFAULT_APP_CONFIG.welcomeTitle;
@@ -3594,6 +3835,28 @@ function AdminSettingsSection({
       .map((s) => s.trim().slice(0, 40))
       .filter(Boolean)
       .slice(0, 20);
+    const parsedMinW = Math.min(
+      100000,
+      Math.max(10, Math.round(Number(overrides?.minWithdrawal ?? minWithdrawalInput) || 50))
+    );
+    const cleanUpdateVersion =
+      appUpdateVersion.trim().slice(0, 30) || DEFAULT_APP_CONFIG.appUpdateVersion || 'v2.0.0';
+    const cleanUpdateTitle =
+      appUpdateTitle.trim().slice(0, 120) ||
+      DEFAULT_APP_CONFIG.appUpdateTitle ||
+      'New Update Available!';
+    const cleanUpdateBody = appUpdateBody.trim().slice(0, 1500);
+    const cleanUpdateUrl = appUpdateUrl.trim().slice(0, 400);
+    const cleanMaintTitle =
+      appMaintenanceTitle.trim().slice(0, 120) ||
+      DEFAULT_APP_CONFIG.appMaintenanceTitle ||
+      'অ্যাপটি এখন বন্ধ আছে';
+    const cleanMaintReason = appMaintenanceReason.trim().slice(0, 1000);
+    const cleanReopenIso = (
+      overrides?.appMaintenanceReopenIso !== undefined
+        ? overrides.appMaintenanceReopenIso
+        : localDatetimeInputToIso(appMaintenanceReopenLocal)
+    ).slice(0, 40);
 
     return {
       supportTelegram: supportTelegram.trim().slice(0, 64),
@@ -3615,6 +3878,16 @@ function AdminSettingsSection({
       tutorialEnabled: overrides?.tutorialEnabled ?? Boolean(tutorialEnabled),
       tutorialUrl: tutorialUrl.trim().slice(0, 300),
       disabledSubModes: cleanDisabled,
+      minWithdrawal: parsedMinW,
+      appUpdateEnabled: overrides?.appUpdateEnabled ?? Boolean(appUpdateEnabled),
+      appUpdateVersion: cleanUpdateVersion,
+      appUpdateTitle: cleanUpdateTitle,
+      appUpdateBody: cleanUpdateBody,
+      appUpdateUrl: cleanUpdateUrl,
+      appMaintenanceEnabled: overrides?.appMaintenanceEnabled ?? Boolean(appMaintenanceEnabled),
+      appMaintenanceTitle: cleanMaintTitle,
+      appMaintenanceReason: cleanMaintReason,
+      appMaintenanceReopenIso: cleanReopenIso,
       updatedAt: serverTimestamp(),
     };
   };
@@ -3625,6 +3898,10 @@ function AdminSettingsSection({
       supportCardEnabled?: boolean;
       tutorialEnabled?: boolean;
       disabledSubModes?: string[];
+      appUpdateEnabled?: boolean;
+      appMaintenanceEnabled?: boolean;
+      minWithdrawal?: number;
+      appMaintenanceReopenIso?: string;
     },
     successMsg: string
   ) => {
@@ -4245,6 +4522,276 @@ function AdminSettingsSection({
             </div>
           </div>
         </div>
+      </section>
+
+      {/* Minimum Withdrawal Limit */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Wallet className="w-4 h-4 text-emerald-400" />
+              <span>Minimum Withdrawal Limit</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              Set the minimum amount (৳10 – ৳100,000) required before players can submit a withdrawal request.
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-lg glass-subpanel text-[11px] font-bold text-emerald-300 tabular-nums">
+            Current: ৳{Math.min(100000, Math.max(10, Math.round(Number(minWithdrawalInput) || 50)))}
+          </span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <label className="flex-1 space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Minimum Withdrawal Amount (৳)</span>
+            <input
+              type="number"
+              min={10}
+              max={100000}
+              value={minWithdrawalInput}
+              onChange={(e) => setMinWithdrawalInput(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white font-bold tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[50, 100, 200, 500].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setMinWithdrawalInput(String(preset))}
+                className="min-h-[40px] px-3 py-2 rounded-xl glass-subpanel border border-emerald-500/25 text-emerald-200 font-bold hover:border-emerald-400/60 cursor-pointer tabular-nums"
+              >
+                ৳{preset}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() =>
+                void handleToggleArenaControlLive(
+                  {
+                    minWithdrawal: Math.min(
+                      100000,
+                      Math.max(10, Math.round(Number(minWithdrawalInput) || 50))
+                    ),
+                  },
+                  `Minimum withdrawal updated live to ৳${Math.min(
+                    100000,
+                    Math.max(10, Math.round(Number(minWithdrawalInput) || 50))
+                  )}.`
+                )
+              }
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] font-bold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Limit</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* App Update Notice Control */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Rocket className="w-4 h-4 text-cyan-300" />
+              <span>App Update System (Force Update Screen)</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              When turned ON, players see the Update Screen with your message and an &ldquo;Update Now&rdquo; button opening your APK/download link.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onPreviewUpdateScreen}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg glass-subpanel text-cyan-300 hover:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Preview</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !appUpdateEnabled;
+                setAppUpdateEnabled(next);
+                void handleToggleArenaControlLive(
+                  { appUpdateEnabled: next },
+                  `App Update Screen turned ${next ? 'ON' : 'OFF'} for all players.`
+                );
+              }}
+              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg font-extrabold cursor-pointer transition-colors ${
+                appUpdateEnabled
+                  ? 'bg-cyan-400 text-[#040807]'
+                  : 'glass-subpanel border border-emerald-500/30 text-emerald-200'
+              }`}
+            >
+              {appUpdateEnabled ? 'Update Screen: ON' : 'Update Screen: OFF'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Version Tag</span>
+            <input
+              type="text"
+              maxLength={30}
+              value={appUpdateVersion}
+              onChange={(e) => setAppUpdateVersion(e.target.value)}
+              placeholder="v2.1.0"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1.5 md:col-span-2">
+            <span className="text-emerald-100/80 font-medium">Update Headline</span>
+            <input
+              type="text"
+              maxLength={120}
+              value={appUpdateTitle}
+              onChange={(e) => setAppUpdateTitle(e.target.value)}
+              placeholder="New Update Available! 🚀"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1.5">
+          <span className="text-emerald-100/80 font-medium">What&apos;s New / Update Details</span>
+          <textarea
+            rows={4}
+            maxLength={1500}
+            value={appUpdateBody}
+            onChange={(e) => setAppUpdateBody(e.target.value)}
+            placeholder="Write detailed update notes, features, and instructions for players..."
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
+          />
+        </label>
+
+        <label className="block space-y-1.5">
+          <span className="text-emerald-100/80 font-medium">Update Now Download Link (APK / Drive / Website URL)</span>
+          <input
+            type="text"
+            maxLength={400}
+            value={appUpdateUrl}
+            onChange={(e) => setAppUpdateUrl(e.target.value)}
+            placeholder="https://example.com/ffops-latest.apk"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+          />
+        </label>
+      </section>
+
+      {/* App Off / Maintenance Mode Control */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Wrench className="w-4 h-4 text-amber-400" />
+              <span>App Off / Maintenance Mode</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              Temporarily close the app for players, show a live countdown until reopen, and display your Official Channel button below.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onPreviewMaintenanceScreen}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg glass-subpanel text-amber-300 hover:text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Preview</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !appMaintenanceEnabled;
+                setAppMaintenanceEnabled(next);
+                void handleToggleArenaControlLive(
+                  { appMaintenanceEnabled: next },
+                  next
+                    ? 'App Maintenance Mode turned ON — players see the closed countdown screen.'
+                    : 'App Maintenance Mode turned OFF — app is open for all players.'
+                );
+              }}
+              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg font-extrabold cursor-pointer transition-colors ${
+                appMaintenanceEnabled
+                  ? 'bg-rose-500 text-white'
+                  : 'glass-subpanel border border-emerald-500/30 text-emerald-200'
+              }`}
+            >
+              {appMaintenanceEnabled ? 'App Status: OFF (Closed)' : 'App Status: ON (Live)'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Closed Screen Title</span>
+            <input
+              type="text"
+              maxLength={120}
+              value={appMaintenanceTitle}
+              onChange={(e) => setAppMaintenanceTitle(e.target.value)}
+              placeholder="অ্যাপটি এখন বন্ধ আছে"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Reopen Date &amp; Time (Countdown Target)</span>
+            <input
+              type="datetime-local"
+              value={appMaintenanceReopenLocal}
+              onChange={(e) => setAppMaintenanceReopenLocal(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-emerald-200/70 mr-1">Quick Reopen Timer:</span>
+          {[
+            { label: '+30 Min', mins: 30 },
+            { label: '+1 Hour', mins: 60 },
+            { label: '+3 Hours', mins: 180 },
+            { label: '+12 Hours', mins: 720 },
+          ].map((preset) => (
+            <button
+              key={preset.mins}
+              type="button"
+              onClick={() => {
+                const targetIso = new Date(Date.now() + preset.mins * 60_000).toISOString();
+                setAppMaintenanceReopenLocal(isoToLocalDatetimeInput(targetIso));
+              }}
+              className="px-2.5 py-1 rounded-lg glass-subpanel border border-amber-400/30 text-[11px] font-semibold text-amber-200 hover:border-amber-400 cursor-pointer"
+            >
+              {preset.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setAppMaintenanceReopenLocal('')}
+            className="px-2.5 py-1 rounded-lg glass-subpanel border border-emerald-500/20 text-[11px] text-emerald-200/70 hover:text-white cursor-pointer"
+          >
+            Clear Timer
+          </button>
+        </div>
+
+        <label className="block space-y-1.5">
+          <span className="text-emerald-100/80 font-medium">Maintenance Reason / Notice to Players</span>
+          <textarea
+            rows={3}
+            maxLength={1000}
+            value={appMaintenanceReason}
+            onChange={(e) => setAppMaintenanceReason(e.target.value)}
+            placeholder="সার্ভার আপডেটের কাজ চলছে। নির্ধারিত সময় পর অ্যাপটি চালু হবে।"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
+          />
+        </label>
+      </section>
 
         <button
           type="submit"
@@ -4254,7 +4801,6 @@ function AdminSettingsSection({
           <Save className="w-4 h-4" />
           <span>{saving ? 'Saving Settings...' : 'Save App & Support Settings'}</span>
         </button>
-      </section>
     </form>
   );
 }

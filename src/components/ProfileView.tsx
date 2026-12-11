@@ -38,13 +38,14 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import { ReferralRecord, TransactionRecord, UserProfile } from '../lib/types';
+import { AppConfig, ReferralRecord, TransactionRecord, UserProfile } from '../lib/types';
 import { TiltCard3D } from './TiltCard3D';
 
 interface ProfileViewProps {
   profile: UserProfile;
   email: string;
   transactions: TransactionRecord[];
+  appConfig: AppConfig;
   onNavigateDeposit: () => void;
 }
 
@@ -60,8 +61,10 @@ export function ProfileView({
   profile,
   email,
   transactions,
+  appConfig,
   onNavigateDeposit,
 }: ProfileViewProps) {
+  const minWithdrawal = Math.max(10, Math.round(Number(appConfig.minWithdrawal ?? 50)));
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [ffIgn, setFfIgn] = useState(profile.ffIgn || '');
   const [ffUid, setFfUid] = useState(profile.ffUid || '');
@@ -85,7 +88,7 @@ export function ProfileView({
   // Withdrawal Modal State
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [wMethod, setWMethod] = useState<'bkash' | 'nagad' | 'rocket'>('bkash');
-  const [wAmount, setWAmount] = useState('100');
+  const [wAmount, setWAmount] = useState(String(minWithdrawal));
   const [wNumber, setWNumber] = useState('');
   const [wBusy, setWBusy] = useState(false);
   const [wFeedback, setWFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -279,10 +282,10 @@ export function ProfileView({
       return;
     }
     const amount = Number(wAmount);
-    if (!Number.isFinite(amount) || amount < 50 || amount > profile.walletBalance) {
+    if (!Number.isFinite(amount) || amount < minWithdrawal || amount > profile.walletBalance) {
       setWFeedback({
         type: 'err',
-        text: `Amount must be between ৳50 and your available balance (৳${profile.walletBalance}).`,
+        text: `Amount must be between ৳${minWithdrawal} and your available balance (৳${profile.walletBalance}).`,
       });
       return;
     }
@@ -424,6 +427,7 @@ export function ProfileView({
                   type="button"
                   onClick={() => {
                     setWFeedback(null);
+                    setWAmount(String(Math.max(minWithdrawal, Number(wAmount) || minWithdrawal)));
                     setWithdrawOpen(true);
                   }}
                   className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_24px_rgba(16,185,129,0.35)]"
@@ -905,11 +909,13 @@ export function ProfileView({
                   </div>
 
                   <label className="block space-y-1">
-                    <span className="text-xs text-emerald-100/80">Amount (Min ৳50)</span>
+                    <span className="text-xs text-emerald-100/80">
+                      Amount (Min ৳{minWithdrawal})
+                    </span>
                     <input
                       type="number"
-                      min={50}
-                      max={Math.max(50, profile.walletBalance)}
+                      min={minWithdrawal}
+                      max={Math.max(minWithdrawal, profile.walletBalance)}
                       required
                       value={wAmount}
                       onChange={(e) => setWAmount(e.target.value)}
@@ -932,10 +938,14 @@ export function ProfileView({
 
                   <button
                     type="submit"
-                    disabled={wBusy || profile.walletBalance < 50}
+                    disabled={wBusy || profile.walletBalance < minWithdrawal}
                     className="w-full min-h-[44px] py-2.5 px-4 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    {wBusy ? 'Submitting Request...' : 'Confirm Withdrawal'}
+                    {wBusy
+                      ? 'Submitting Request...'
+                      : profile.walletBalance < minWithdrawal
+                        ? `Minimum ৳${minWithdrawal} Required`
+                        : 'Confirm Withdrawal'}
                   </button>
                 </form>
               )}

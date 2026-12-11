@@ -16,7 +16,7 @@ export default defineConfig(() => {
         manifest: false,
         includeAssets: [
           'manifest.webmanifest',
-          'icon.svg',
+          'app-logo.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',

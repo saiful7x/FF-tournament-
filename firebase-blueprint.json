@@ -353,6 +353,16 @@
         "tutorialEnabled": { "type": "boolean" },
         "tutorialUrl": { "type": "string", "maxLength": 300 },
         "disabledSubModes": { "type": "array", "description": "Category and sub-mode keys toggled OFF by Admin." },
+        "minWithdrawal": { "type": "number", "description": "Admin-configured minimum withdrawal amount in BDT." },
+        "appUpdateEnabled": { "type": "boolean" },
+        "appUpdateVersion": { "type": "string", "maxLength": 30 },
+        "appUpdateTitle": { "type": "string", "maxLength": 120 },
+        "appUpdateBody": { "type": "string", "maxLength": 1500 },
+        "appUpdateUrl": { "type": "string", "maxLength": 400 },
+        "appMaintenanceEnabled": { "type": "boolean" },
+        "appMaintenanceTitle": { "type": "string", "maxLength": 120 },
+        "appMaintenanceReason": { "type": "string", "maxLength": 1000 },
+        "appMaintenanceReopenIso": { "type": "string", "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [

@@ -116,6 +116,16 @@ export interface AppConfig {
   tutorialEnabled?: boolean;
   tutorialUrl?: string;
   disabledSubModes?: string[];
+  minWithdrawal?: number;
+  appUpdateEnabled?: boolean;
+  appUpdateVersion?: string;
+  appUpdateTitle?: string;
+  appUpdateBody?: string;
+  appUpdateUrl?: string;
+  appMaintenanceEnabled?: boolean;
+  appMaintenanceTitle?: string;
+  appMaintenanceReason?: string;
+  appMaintenanceReopenIso?: string;
   updatedAt?: unknown;
 }
 
@@ -144,6 +154,18 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   tutorialEnabled: true,
   tutorialUrl: '',
   disabledSubModes: [],
+  minWithdrawal: 50,
+  appUpdateEnabled: false,
+  appUpdateVersion: 'v2.0.0',
+  appUpdateTitle: 'New Update Available! 🚀',
+  appUpdateBody:
+    '• নতুন ও দ্রুততম অটো পেমেন্ট গেটওয়ে সাপোর্ট\n• রিয়েল-টাইম ফোন পুশ নোটিফিকেশন (ম্যাচ রুম আইডি ও প্রাইজ অ্যালার্ট)\n• উন্নত সিকিউরিটি, বাগ ফিক্স এবং আরো স্মুথ টুর্নামেন্ট অভিজ্ঞতা\n\nনিরবচ্ছিন্নভাবে ম্যাচ খেলতে নিচের Update Now বাটনে ক্লিক করে নতুন ভার্সনটি ডাউনলোড করুন।',
+  appUpdateUrl: '',
+  appMaintenanceEnabled: false,
+  appMaintenanceTitle: 'অ্যাপটি এখন বন্ধ আছে',
+  appMaintenanceReason:
+    'সার্ভার আপডেট এবং নতুন টুর্নামেন্ট সেটআপের কাজ চলছে। নির্ধারিত সময় পর অ্যাপটি আবার সবার জন্য চালু করা হবে।',
+  appMaintenanceReopenIso: '',
 };
 
 export function sanitizeDisplayImageUrl(raw: string | undefined, fallback: string): string {

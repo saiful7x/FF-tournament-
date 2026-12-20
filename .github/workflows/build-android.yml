@@ -300,7 +300,7 @@ jobs:
             HTTP_CODE=$(curl -sS --max-time 180 -o "$RESP_FILE" -w "%{http_code}" \
               -X POST "${API_BASE}/sendDocument" \
               -F "chat_id=${TELEGRAM_CHAT_ID}" \
-              -F "document=@${APK_PATH};filename=FF-OPS-Arena-build-${BUILD_NUMBER}.apk" \
+              -F "document=@${APK_PATH};filename=FF-OPS-tournament.apk" \
               -F "caption=${CAPTION}")
           else
             MSG_TEXT=$(printf 'FF-OPS Arena APK Ready (Build #%s - %s)\nSize: %s MB (over Telegram 50 MB direct upload limit)\n\nDownload APK directly:\n%s' \

@@ -1,0 +1,5389 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FF-OPS Operations Console</title>
+    <meta
+      name="description"
+      content="Standalone web admin console for FF-OPS Arena tournament, player, finance, gateway, and app operations."
+    />
+    <link rel="icon" type="image/png" href="data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20width%3D%2264%22%20height%3D%2264%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231d4ed8%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22url(%23g)%22%2F%3E%3Cpath%20d%3D%22M32%2011L49%2018v13c0%2011.2-7.3%2019.6-17%2022-9.7-2.4-17-10.8-17-22V18l17-7z%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-width%3D%222.5%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2239%22%20font-family%3D%22system-ui%2Csans-serif%22%20font-size%3D%2218%22%20font-weight%3D%22800%22%20fill%3D%22%23ffffff%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%22-0.5%22%3EFF%3C%2Ftext%3E%3C%2Fsvg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --surface-alt: #f8fafc;
+  --surface-hover: #f1f5f9;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text: #0f172a;
+  --text-secondary: #475569;
+  --muted: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #eff6ff;
+  --green: #16a34a;
+  --green-soft: #f0fdf4;
+  --amber: #d97706;
+  --amber-soft: #fffbeb;
+  --red: #dc2626;
+  --red-hover: #b91c1c;
+  --red-soft: #fef2f2;
+  --slate-soft: #f1f5f9;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-drawer: 0 20px 50px rgba(15, 23, 42, 0.16);
+  --font-display: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
+  --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --topbar-h: 64px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Auth Screens */
+.auth-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: radial-gradient(circle at top left, #e8f0fe 0%, var(--bg) 48%);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+}
+
+.auth-card--center {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.auth-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.auth-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.auth-subtitle {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.auth-footnote {
+  margin: 18px 0 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.icon-circle {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-circle--danger {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Console Shell & Top Bar */
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: var(--topbar-h);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.topbar-left,
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+  flex-shrink: 0;
+}
+
+.icon-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brand-name {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.brand-section {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding-right: 8px;
+  border-right: 1px solid var(--border);
+}
+
+.admin-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.admin-role {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.2;
+}
+
+/* Slide-Over 3-Bar Navigation Drawer */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.36);
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.drawer-backdrop.open {
+  opacity: 1;
+}
+
+.nav-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 50;
+  width: min(300px, 86vw);
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  box-shadow: var(--shadow-drawer);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(-100%);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-drawer.open {
+  transform: translateX(0);
+}
+
+.drawer-header {
+  height: var(--topbar-h);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.drawer-nav {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nav-group-label {
+  padding: 0 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.nav-item {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  font-weight: 500;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.nav-item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.nav-item.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.nav-item svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.nav-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-item-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-item-count--alert {
+  color: var(--amber);
+}
+
+.nav-item.active .nav-item-count {
+  color: var(--accent);
+}
+
+.drawer-footer {
+  padding: 14px 16px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.drawer-email {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-footer-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* Main Workspace */
+.main-content {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 24px 20px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.page-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.page-desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn--sm {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.btn--lg {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+.btn--full {
+  width: 100%;
+}
+
+.btn--primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.btn--secondary {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.btn--secondary:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.btn--ghost {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.btn--success {
+  background: var(--green);
+  color: #ffffff;
+}
+
+.btn--success:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.btn--warning {
+  background: var(--amber);
+  color: #ffffff;
+}
+
+.btn--warning:hover:not(:disabled) {
+  background: #b45309;
+}
+
+.btn--danger {
+  background: var(--red);
+  color: #ffffff;
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: var(--red-hover);
+}
+
+.btn--danger-outline {
+  background: var(--surface);
+  border-color: #fecaca;
+  color: var(--red);
+}
+
+.btn--danger-outline:hover:not(:disabled) {
+  background: var(--red-soft);
+}
+
+/* Segmented Filter Controls */
+.segment-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.segment-btn {
+  min-height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.segment-btn:hover {
+  color: var(--text);
+}
+
+.segment-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Cards & Grids */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.card-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.card-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.card-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.card-body {
+  padding: 18px 20px;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.kpi-card--button {
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.kpi-card--button:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-alt);
+}
+
+.kpi-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.kpi-value {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.kpi-value--green {
+  color: var(--green);
+}
+
+.kpi-value--amber {
+  color: var(--amber);
+}
+
+.kpi-value--red {
+  color: var(--red);
+}
+
+.kpi-value--blue {
+  color: var(--accent);
+}
+
+.kpi-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.split-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.95fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.split-layout--sidebar {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.72fr) minmax(0, 1.55fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.stack-xs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stack-md {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.row-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Breakdown Bars */
+.breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.breakdown-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.breakdown-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.breakdown-track {
+  height: 8px;
+  background: var(--slate-soft);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.breakdown-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.breakdown-fill--green {
+  background: var(--green);
+}
+
+.breakdown-fill--amber {
+  background: var(--amber);
+}
+
+.breakdown-fill--red {
+  background: var(--red);
+}
+
+/* Quick Nav Tiles */
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.quick-tile {
+  padding: 12px 14px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.quick-tile:hover {
+  background: var(--accent-soft);
+  border-color: #bfdbfe;
+}
+
+.quick-tile-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.quick-tile-desc {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Tables */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 600px;
+}
+
+.data-table--compact {
+  min-width: 440px;
+}
+
+.data-table th {
+  text-align: left;
+  padding: 11px 16px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  font-size: 13px;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.data-table tbody tr:hover {
+  background: var(--surface-alt);
+}
+
+.data-table tbody tr.selected-row {
+  background: var(--accent-soft);
+}
+
+.cell-primary {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cell-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.text-right {
+  text-align: right;
+}
+
+.status-text {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-text--green {
+  color: var(--green);
+}
+
+.status-text--amber {
+  color: var(--amber);
+}
+
+.status-text--red {
+  color: var(--red);
+}
+
+.status-text--blue {
+  color: var(--accent);
+}
+
+.status-text--muted {
+  color: var(--muted);
+}
+
+/* Forms */
+.toolbar {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface);
+}
+
+.search-input {
+  width: 100%;
+  max-width: 340px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.field textarea {
+  min-height: 82px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.field-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.inline-input {
+  width: 72px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* Switch Row */
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+}
+
+.toggle-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.toggle-desc {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.switch-track {
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color 150ms ease;
+  position: relative;
+}
+
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.2);
+  transition: transform 150ms ease;
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+}
+
+.switch input:checked + .switch-track::after {
+  transform: translateX(20px);
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Inline Alerts & Empty States */
+.inline-alert {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.inline-alert--info {
+  background: var(--accent-soft);
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+.inline-alert--success {
+  background: var(--green-soft);
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
+.inline-alert--warning {
+  background: var(--amber-soft);
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.inline-alert--danger {
+  background: var(--red-soft);
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.confirm-box {
+  padding: 14px 16px;
+  background: var(--red-soft);
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.empty-state {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Detail KV List */
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.kv-item {
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.kv-label {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.kv-value {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+/* Selectable List Items (Matches / Payments) */
+.list-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.list-item {
+  width: 100%;
+  padding: 13px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: background-color 140ms ease;
+}
+
+.list-item:last-child {
+  border-bottom: 0;
+}
+
+.list-item:hover {
+  background: var(--surface-alt);
+}
+
+.list-item.active {
+  background: var(--accent-soft);
+}
+
+.list-item-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.list-item-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Theme Swatch Selector */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.theme-card {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.theme-card:hover {
+  border-color: var(--border-strong);
+}
+
+.theme-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.theme-swatches {
+  display: flex;
+  gap: 6px;
+}
+
+.swatch-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+/* Cover Preset Grid */
+.preset-thumb {
+  width: 100%;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+
+/* Banner Preview */
+.banner-preview {
+  width: 100%;
+  max-height: 160px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+/* Toasts */
+.toast-root {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(380px, calc(100vw - 36px));
+}
+
+.toast {
+  padding: 12px 15px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.toast--success {
+  background: #14532d;
+}
+
+.toast--error {
+  background: #7f1d1d;
+}
+
+.toast--warning {
+  background: #78350f;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .split-layout,
+  .split-layout--sidebar {
+    grid-template-columns: 1fr;
+  }
+
+  .quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .topbar {
+    padding: 0 12px;
+  }
+
+  .main-content {
+    padding: 18px 12px 48px;
+  }
+
+  .admin-meta {
+    display: none;
+  }
+
+  .grid-2,
+  .grid-3,
+  .grid-4 {
+    grid-template-columns: 1fr;
+  }
+
+  .kpi-value {
+    font-size: 24px;
+  }
+
+  .hide-xs {
+    display: none;
+  }
+
+  .quick-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+    </style>
+  </head>
+  <body>
+    <!-- Initial Auth Loading Gate -->
+    <div id="loading-gate" class="auth-screen">
+      <div class="auth-card auth-card--center">
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="auth-subtitle">Connecting to FF-OPS Console…</p>
+      </div>
+    </div>
+
+    <!-- Sign-In Gate -->
+    <div id="auth-gate" class="auth-screen hidden">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <img src="data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20width%3D%2264%22%20height%3D%2264%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231d4ed8%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22url(%23g)%22%2F%3E%3Cpath%20d%3D%22M32%2011L49%2018v13c0%2011.2-7.3%2019.6-17%2022-9.7-2.4-17-10.8-17-22V18l17-7z%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-width%3D%222.5%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2239%22%20font-family%3D%22system-ui%2Csans-serif%22%20font-size%3D%2218%22%20font-weight%3D%22800%22%20fill%3D%22%23ffffff%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%22-0.5%22%3EFF%3C%2Ftext%3E%3C%2Fsvg%3E" alt="FF-OPS Logo" class="auth-logo" />
+          <div>
+            <h1 class="auth-title">FF-OPS Console</h1>
+            <p class="auth-subtitle">Web Operations &amp; Admin Portal</p>
+          </div>
+        </div>
+
+        <div id="auth-error" class="inline-alert inline-alert--danger hidden" role="alert"></div>
+
+        <button id="google-signin-btn" type="button" class="btn btn--secondary btn--full btn--lg">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+          </svg>
+          <span>Continue with Google</span>
+        </button>
+
+        <div class="auth-divider"><span>Or Sub-Admin email</span></div>
+
+        <form id="email-signin-form" class="stack-sm">
+          <div class="field">
+            <label for="login-email">Email Address</label>
+            <input
+              id="login-email"
+              type="email"
+              autocomplete="email"
+              placeholder="admin@ffops.com"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input
+              id="login-password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Enter password"
+              required
+            />
+          </div>
+          <button id="email-signin-btn" type="submit" class="btn btn--primary btn--full btn--lg">
+            Sign In
+          </button>
+        </form>
+
+        <button id="auth-download-btn" type="button" class="btn btn--secondary btn--full" style="margin-top: 14px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Download index.html</span>
+        </button>
+
+        <p class="auth-footnote">
+          Access is strictly limited to the verified Super Admin and registered Sub-Admins.
+        </p>
+      </div>
+    </div>
+
+    <!-- Unauthorized Gate -->
+    <div id="denied-gate" class="auth-screen hidden">
+      <div class="auth-card auth-card--center">
+        <div class="icon-circle icon-circle--danger" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </div>
+        <h2 class="auth-title">Access Denied</h2>
+        <p id="denied-detail" class="auth-subtitle">
+          This account does not have administrator privileges for FF-OPS Console.
+        </p>
+        <button id="denied-signout-btn" type="button" class="btn btn--primary btn--full">
+          Sign Out &amp; Switch Account
+        </button>
+      </div>
+    </div>
+
+    <!-- Authenticated Console Shell -->
+    <div id="console-shell" class="shell hidden">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            id="menu-toggle-btn"
+            type="button"
+            class="icon-btn"
+            aria-label="Open navigation menu"
+            aria-controls="nav-drawer"
+            aria-expanded="false"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+
+          <a href="#dashboard" id="brand-home-link" class="brand">
+            <img src="data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20width%3D%2264%22%20height%3D%2264%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231d4ed8%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22url(%23g)%22%2F%3E%3Cpath%20d%3D%22M32%2011L49%2018v13c0%2011.2-7.3%2019.6-17%2022-9.7-2.4-17-10.8-17-22V18l17-7z%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-width%3D%222.5%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2239%22%20font-family%3D%22system-ui%2Csans-serif%22%20font-size%3D%2218%22%20font-weight%3D%22800%22%20fill%3D%22%23ffffff%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%22-0.5%22%3EFF%3C%2Ftext%3E%3C%2Fsvg%3E" alt="" class="brand-logo" />
+            <div class="brand-text">
+              <span class="brand-name">FF-OPS Console</span>
+              <span id="topbar-section-label" class="brand-section">Dashboard</span>
+            </div>
+          </a>
+        </div>
+
+        <div class="topbar-right">
+          <div id="topbar-admin-chip" class="admin-meta" aria-live="polite">
+            <span id="admin-name-label" class="admin-name">Admin</span>
+            <span id="admin-role-label" class="admin-role">Super Admin</span>
+          </div>
+          <button id="download-html-btn" type="button" class="btn btn--primary btn--sm" title="Download standalone index.html file">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span class="hide-xs">Download HTML</span>
+          </button>
+          <button id="refresh-btn" type="button" class="btn btn--ghost btn--sm" title="Refresh data">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+            <span class="hide-xs">Refresh</span>
+          </button>
+          <button id="signout-btn" type="button" class="btn btn--secondary btn--sm">
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      <!-- Slide-Over 3-Bar Navigation Drawer -->
+      <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+      <aside id="nav-drawer" class="nav-drawer" aria-label="Admin sections" aria-hidden="true">
+        <div class="drawer-header">
+          <div class="brand">
+            <img src="data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20width%3D%2264%22%20height%3D%2264%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231d4ed8%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22url(%23g)%22%2F%3E%3Cpath%20d%3D%22M32%2011L49%2018v13c0%2011.2-7.3%2019.6-17%2022-9.7-2.4-17-10.8-17-22V18l17-7z%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-width%3D%222.5%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2239%22%20font-family%3D%22system-ui%2Csans-serif%22%20font-size%3D%2218%22%20font-weight%3D%22800%22%20fill%3D%22%23ffffff%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%22-0.5%22%3EFF%3C%2Ftext%3E%3C%2Fsvg%3E" alt="" class="brand-logo" />
+            <div>
+              <div class="brand-name">FF-OPS Arena</div>
+              <div class="brand-section">Admin Operations Menu</div>
+            </div>
+          </div>
+          <button id="drawer-close-btn" type="button" class="icon-btn" aria-label="Close navigation menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <nav id="drawer-nav" class="drawer-nav">
+          <!-- Populated safely via JS -->
+        </nav>
+
+        <div class="drawer-footer">
+          <div id="drawer-admin-email" class="drawer-email"></div>
+          <button id="drawer-download-btn" type="button" class="btn btn--primary btn--sm btn--full">
+            Download index.html
+          </button>
+          <div class="drawer-footer-actions">
+            <a href="https://ais-pre-3vw2wnfmtsfa7viv54lgel-19070205497.asia-southeast1.run.app" target="_blank" rel="noopener noreferrer" class="btn btn--ghost btn--sm btn--full">Open Player App</a>
+            <button id="drawer-signout-btn" type="button" class="btn btn--secondary btn--sm btn--full">
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Workspace -->
+      <main id="main-content" class="main-content" tabindex="-1">
+        <!-- Rendered safely via JS -->
+      </main>
+    </div>
+
+    <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+
+    <script type="module">
+import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+} from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
+import {
+  getFirestore,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  orderBy,
+  writeBatch,
+  serverTimestamp,
+} from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js';
+
+const SUPER_ADMIN_EMAIL = 'sksaifulvip4@gmail.com';
+
+const NAV_GROUPS = [
+  {
+    label: 'Overview',
+    items: [
+      { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
+    ],
+  },
+  {
+    label: 'Players & Access',
+    items: [
+      { id: 'users', label: 'Users & UID', icon: 'users' },
+      { id: 'subadmins', label: 'Sub-Admins', icon: 'shield' },
+    ],
+  },
+  {
+    label: 'Tournaments',
+    items: [
+      { id: 'matches', label: 'Add Matches', icon: 'trophy' },
+      { id: 'payments', label: 'Match Payment', icon: 'award' },
+    ],
+  },
+  {
+    label: 'Money & Alerts',
+    items: [
+      { id: 'gateway', label: 'Gateway', icon: 'card' },
+      { id: 'finance', label: 'Finance', icon: 'wallet' },
+      { id: 'broadcast', label: 'Broadcast', icon: 'bell' },
+    ],
+  },
+  {
+    label: 'System',
+    items: [
+      { id: 'settings', label: 'Settings', icon: 'settings' },
+    ],
+  },
+];
+
+const APP_THEMES = [
+  { id: 'emerald_ops', label: 'Emerald Ops', description: 'Tactical green & cyan HUD', accentHex: '#10B981', secondaryHex: '#22D3EE', bgHex: '#040807' },
+  { id: 'crimson_fury', label: 'Crimson Fury', description: 'Battle scarlet & ember glow', accentHex: '#F43F5E', secondaryHex: '#FB923C', bgHex: '#0B0406' },
+  { id: 'cyber_blue', label: 'Cyber Blue', description: 'Electric cobalt & arctic blue', accentHex: '#38BDF8', secondaryHex: '#818CF8', bgHex: '#040810' },
+  { id: 'royal_gold', label: 'Royal Gold', description: 'Championship amber gold', accentHex: '#F59E0B', secondaryHex: '#FDE047', bgHex: '#090704' },
+  { id: 'violet_storm', label: 'Violet Storm', description: 'Esports purple & magenta', accentHex: '#A855F7', secondaryHex: '#EC4899', bgHex: '#07040C' },
+];
+
+const GATEWAY_METHODS = [
+  { id: 'bkash', label: 'bKash (Auto Payment)', shortTag: 'bKash', defaultType: 'Personal', placeholder: '017XXXXXXXX' },
+  { id: 'nagad', label: 'Nagad (Auto Payment)', shortTag: 'Nagad', defaultType: 'Personal', placeholder: '018XXXXXXXX' },
+  { id: 'rocket', label: 'Rocket (Auto Payment)', shortTag: 'Rocket', defaultType: 'Personal', placeholder: '019XXXXXXXX' },
+  { id: 'binance', label: 'Binance Pay (USDT)', shortTag: 'Binance Pay', defaultType: 'Binance Pay ID', placeholder: 'Pay ID / UID' },
+  { id: 'upi', label: 'India / UPI', shortTag: 'India / UPI', defaultType: 'UPI ID', placeholder: 'name@upi' },
+];
+
+const SUB_MODE_META = {
+  br_solo: { id: 'br_solo', categoryId: 'cat_br', label: 'BR Solo', mode: 'br_solo', defaultSlots: 48, imageUrl: './src/assets/images/badge_br_match_1795958955390.jpg' },
+  br_duo: { id: 'br_duo', categoryId: 'cat_br', label: 'BR Duo', mode: 'br_duo', defaultSlots: 48, imageUrl: './src/assets/images/badge_br_match_1795958955390.jpg' },
+  br_esports: { id: 'br_esports', categoryId: 'cat_br', label: 'BR E-Sports PRO League', mode: 'br_duo', defaultSlots: 48, imageUrl: './src/assets/images/badge_br_match_1795958955390.jpg' },
+  cs_4v4: { id: 'cs_4v4', categoryId: 'cat_cs', label: 'Clash Squad (4v4)', mode: 'cs', defaultSlots: 8, imageUrl: './src/assets/images/badge_cs_match_1795958956306.jpg' },
+  cs_1v1: { id: 'cs_1v1', categoryId: 'cat_cs', label: 'CS 1v1', mode: 'cs', defaultSlots: 2, imageUrl: './src/assets/images/badge_cs_match_1795958956306.jpg' },
+  cs_headshot: { id: 'cs_headshot', categoryId: 'cat_cs', label: 'CS Headshot Only', mode: 'cs', defaultSlots: 8, imageUrl: './src/assets/images/badge_cs_match_1795958956306.jpg' },
+  lw_1v1: { id: 'lw_1v1', categoryId: 'cat_lw', label: 'Lone Wolf 1V1', mode: 'lone_wolf', defaultSlots: 2, imageUrl: './src/assets/images/badge_lw_match_1795958956460.jpg' },
+  lw_2v2: { id: 'lw_2v2', categoryId: 'cat_lw', label: 'Lone Wolf 2V2', mode: 'lone_wolf', defaultSlots: 4, imageUrl: './src/assets/images/badge_lw_match_1795958956460.jpg' },
+  lw_lose_to_win: { id: 'lw_lose_to_win', categoryId: 'cat_lw', label: 'Lose To Win', mode: 'lone_wolf', defaultSlots: 2, imageUrl: './src/assets/images/badge_lw_match_1795958956460.jpg' },
+  lw_headshot: { id: 'lw_headshot', categoryId: 'cat_lw', label: 'LW Headshot Only', mode: 'lone_wolf', defaultSlots: 4, imageUrl: './src/assets/images/badge_lw_match_1795958956460.jpg' },
+  tournament_special: { id: 'tournament_special', categoryId: 'cat_tournament', label: 'Tournament Match', mode: 'br_duo', defaultSlots: 48, imageUrl: './src/assets/images/badge_tourney_match_1795958957392.jpg' },
+};
+
+const ARENA_CATEGORIES = [
+  { id: 'cat_br', title: 'BR MATCHES', subModes: ['br_solo', 'br_duo', 'br_esports'] },
+  { id: 'cat_cs', title: 'CS MATCHES', subModes: ['cs_4v4', 'cs_1v1', 'cs_headshot'] },
+  { id: 'cat_lw', title: 'LW MATCHES', subModes: ['lw_1v1', 'lw_2v2', 'lw_lose_to_win', 'lw_headshot'] },
+  { id: 'cat_tournament', title: 'TOURNAMENT MATCH', subModes: ['tournament_special'] },
+];
+
+const PRESET_COVERS = [
+  { label: 'Arena Hero', url: './src/assets/images/arena_promo_banner_1795958957588.jpg' },
+  { label: 'Battle Royale', url: './src/assets/images/mode_battle_royale_1795866093429.jpg' },
+  { label: 'Clash Squad', url: './src/assets/images/mode_clash_squad_1795866093538.jpg' },
+  { label: 'Lone Wolf', url: './src/assets/images/mode_lone_wolf_1795866092977.jpg' },
+  { label: 'Command Ops', url: './src/assets/images/hero_tactical_arena_1795866094051.jpg' },
+];
+
+const DEFAULT_APP_CONFIG = {
+  supportTelegram: '',
+  welcomeTitle: 'Welcome to FF-OPS Arena',
+  welcomeBody:
+    'Compete in daily BR Solo, BR Duo, Lone Wolf & Clash Squad custom tournaments. Add funds via our Auto Payment Gateway, lock your match slot, and win instant cash prizes.',
+  officialChannelLabel: 'Join Official Channel',
+  officialChannelUrl: '',
+  supportGroupLabel: 'Support Group',
+  supportGroupUrl: '',
+  popupEnabled: true,
+  appTheme: 'emerald_ops',
+  arenaBannerEnabled: true,
+  arenaBannerImage: './src/assets/images/arena_promo_banner_1795958957588.jpg',
+  arenaBannerImages: [
+    './src/assets/images/arena_promo_banner_1795958957588.jpg',
+    './src/assets/images/hero_tactical_arena_1795866094051.jpg',
+  ],
+  arenaBannerTag: 'Active Tournament Operations',
+  arenaBannerTitle: 'Deploy Into Verified Free Fire Custom Rooms',
+  arenaBannerSubtitle:
+    'Pick your custom slot in BR Solo, BR Duo, Lone Wolf, and Clash Squad lobbies. Inspect 1st/2nd/3rd prizes, watch live countdowns, and receive automated payouts.',
+  supportCardEnabled: true,
+  tutorialEnabled: true,
+  tutorialUrl: '',
+  disabledSubModes: [],
+  minWithdrawal: 50,
+  appUpdateEnabled: false,
+  appUpdateVersion: 'v2.0.0',
+  appUpdateTitle: 'New Update Available!',
+  appUpdateBody:
+    '• নতুন ও দ্রুততম অটো পেমেন্ট গেটওয়ে সাপোর্ট\n• রিয়েল-টাইম ফোন পুশ নোটিফিকেশন\n• উন্নত সিকিউরিটি এবং আরো স্মুথ টুর্নামেন্ট অভিজ্ঞতা',
+  appUpdateUrl: '',
+  appMaintenanceEnabled: false,
+  appMaintenanceTitle: 'অ্যাপটি এখন বন্ধ আছে',
+  appMaintenanceReason:
+    'সার্ভার আপডেট এবং নতুন টুর্নামেন্ট সেটআপের কাজ চলছে। নির্ধারিত সময় পর অ্যাপটি আবার চালু করা হবে।',
+  appMaintenanceReopenIso: '',
+};
+
+const ICON_PATHS = {
+  grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
+  users: ['M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', 'M23 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+  shield: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'],
+  trophy: ['M6 9H4.5a2.5 2.5 0 0 1 0-5H6', 'M18 9h1.5a2.5 2.5 0 0 0 0-5H18', 'M4 22h16', 'M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22', 'M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22', 'M18 2H6v7a6 6 0 0 0 12 0V2Z'],
+  award: ['M12 15a7 7 0 1 0 0-14 7 7 0 0 0 0 14z', 'M8.21 13.89L7 23l5-3 5 3-1.21-9.12'],
+  card: ['M2 5h20v14H2z', 'M2 10h20'],
+  wallet: ['M21 12V7H5a2 2 0 0 1 0-4h14v4', 'M3 5v14a2 2 0 0 0 2 2h16v-5', 'M18 12a2 2 0 0 0 0 4h4v-4h-4z'],
+  bell: ['M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9', 'M13.73 21a2 2 0 0 1-3.46 0'],
+  settings: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'],
+};
+
+const state = {
+  cfg: null,
+  firebaseApp: null,
+  auth: null,
+  db: null,
+  user: null,
+  isSuperAdmin: false,
+  activeSection: readSectionFromHash(),
+  unsubs: [],
+  regUnsub: null,
+  receiptUnsub: null,
+
+  // Live collections
+  users: [],
+  transactions: [],
+  tournaments: [],
+  admins: [],
+  paymentMethods: [],
+  appConfig: { ...DEFAULT_APP_CONFIG },
+  gatewayReceipts: [],
+
+  // View UI state
+  userSearch: '',
+  userFilter: 'all',
+  selectedUserUid: null,
+  blockReasonDraft: '',
+  busyKey: null,
+
+  // Matches view state
+  selectedMatchId: null,
+  confirmDeleteMatchId: null,
+  matchRoomDraft: { roomId: '', roomPassword: '' },
+  matchCreateDraft: defaultCreateMatchDraft(),
+  matchEditDraft: null,
+
+  // Match Payment view state
+  selectedPayMatchId: null,
+  payRegistrations: [],
+  regDrafts: {},
+  confirmRefundOpen: false,
+
+  // Finance view state
+  financeFilter: 'pending',
+  financeTypeFilter: 'all',
+  financeNoteDrafts: {},
+
+  // Gateway view state
+  gatewayDrafts: {},
+  smsText: '',
+  receiptDraft: { method: 'bkash', amount: '200', trxId: '', sender: '' },
+
+  // Broadcast view state
+  broadcastDraft: { targetUid: 'all', category: 'system', title: '', body: '' },
+
+  // Sub-admin view state
+  subAdminDraft: { email: '', password: '', displayName: '', promoteUid: '' },
+
+  // Settings draft
+  settingsDraft: { ...DEFAULT_APP_CONFIG, bannerUrlsText: '' },
+  settingsDirty: false,
+};
+
+function defaultCreateMatchDraft() {
+  return {
+    title: '',
+    subMode: 'br_solo',
+    pov: 'TPP',
+    matchNumber: '',
+    mapName: 'Bermuda',
+    scheduledAt: 'Today 9:00 PM',
+    startsAtLocal: toLocalDateTimeInput(Date.now() + 3600_000),
+    entryFee: '50',
+    prizePool: '2000',
+    perKillPrize: '10',
+    prize1st: '800',
+    prize2nd: '400',
+    prize3rd: '200',
+    prize4th: '',
+    prize5th: '',
+    maxSlots: '48',
+    imageUrl: SUB_MODE_META.br_solo.imageUrl,
+    rulesText:
+      '1. Join custom room 10 minutes before start.\n2. Hacks, scripts, or teaming will result in an instant ban.\n3. Prizes are credited to your wallet after result verification.',
+    roomId: '',
+    roomPassword: '',
+    sendAlert: true,
+  };
+}
+
+// ============================================================
+// Safe DOM & Utility Helpers
+// ============================================================
+
+function el(tag, attrs = null, children = null) {
+  const node = document.createElement(tag);
+  if (attrs) {
+    for (const [key, val] of Object.entries(attrs)) {
+      if (val === null || val === undefined || val === false) continue;
+      if (key === 'className') {
+        node.className = val;
+      } else if (key === 'textContent') {
+        node.textContent = String(val);
+      } else if (key === 'style' && typeof val === 'object') {
+        Object.assign(node.style, val);
+      } else if (key.startsWith('on') && typeof val === 'function') {
+        node.addEventListener(key.slice(2).toLowerCase(), val);
+      } else if (key === 'checked' || key === 'disabled' || key === 'selected' || key === 'required') {
+        node[key] = Boolean(val);
+      } else if (key === 'value') {
+        node.value = String(val);
+      } else {
+        node.setAttribute(key, String(val));
+      }
+    }
+  }
+  appendChildren(node, children);
+  return node;
+}
+
+function appendChildren(parent, children) {
+  if (children === null || children === undefined || children === false) return;
+  if (Array.isArray(children)) {
+    for (const c of children) appendChildren(parent, c);
+  } else if (children instanceof Node) {
+    parent.appendChild(children);
+  } else {
+    parent.appendChild(document.createTextNode(String(children)));
+  }
+}
+
+function clearNode(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+function makeIcon(name, size = 18) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ICON_PATHS[name] || ICON_PATHS.grid) {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', d);
+    svg.appendChild(p);
+  }
+  return svg;
+}
+
+const STANDALONE_LOGO_URI = "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20width%3D%2264%22%20height%3D%2264%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231d4ed8%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22url(%23g)%22%2F%3E%3Cpath%20d%3D%22M32%2011L49%2018v13c0%2011.2-7.3%2019.6-17%2022-9.7-2.4-17-10.8-17-22V18l17-7z%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-width%3D%222.5%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2239%22%20font-family%3D%22system-ui%2Csans-serif%22%20font-size%3D%2218%22%20font-weight%3D%22800%22%20fill%3D%22%23ffffff%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%22-0.5%22%3EFF%3C%2Ftext%3E%3C%2Fsvg%3E";
+const HOSTED_APP_ORIGIN = "https://ais-pre-3vw2wnfmtsfa7viv54lgel-19070205497.asia-southeast1.run.app";
+
+function safeImagePreviewUrl(raw, fallback = STANDALONE_LOGO_URI) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('./src/')) return `${HOSTED_APP_ORIGIN}/${trimmed.slice(2)}`;
+  if (trimmed.startsWith('./')) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+  } catch {
+    // ignore invalid URL
+  }
+  return fallback;
+}
+
+function formatMoney(val) {
+  const n = Number(val || 0);
+  if (!Number.isFinite(n)) return '৳0';
+  return `৳${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+}
+
+function toMs(ts) {
+  if (!ts) return 0;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+  if (typeof ts === 'string' || typeof ts === 'number') {
+    const d = new Date(ts).getTime();
+    return Number.isFinite(d) ? d : 0;
+  }
+  return 0;
+}
+
+function formatDateTime(ts) {
+  const ms = toMs(ts);
+  if (!ms) return '—';
+  return new Date(ms).toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function toLocalDateTimeInput(msOrIso) {
+  const d = msOrIso ? new Date(msOrIso) : new Date(Date.now() + 3600_000);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function generateSafeId(prefix = 'id') {
+  const rand = typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID().replace(/-/g, '').slice(0, 14)
+    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+function showToast(message, variant = 'info') {
+  const root = document.getElementById('toast-root');
+  if (!root) return;
+  const item = el('div', { className: `toast toast--${variant}`, role: 'status' }, [
+    el('span', { textContent: message }),
+    el('button', {
+      type: 'button',
+      className: 'btn btn--ghost btn--sm',
+      style: { color: '#ffffff', minHeight: '24px', padding: '0 6px' },
+      textContent: '×',
+      'aria-label': 'Dismiss notification',
+      onClick: () => item.remove(),
+    }),
+  ]);
+  root.appendChild(item);
+  setTimeout(() => {
+    if (item.parentNode) item.remove();
+  }, 4500);
+}
+
+function handleFirestoreError(err, operation, path) {
+  const payload = {
+    error: err instanceof Error ? err.message : String(err),
+    operation,
+    path,
+    uid: state.user?.uid || null,
+  };
+  console.error('Firestore error:', payload);
+  showToast(payload.error || `Failed to ${operation} ${path}`, 'error');
+}
+
+function readSectionFromHash() {
+  const h = (window.location.hash || '').replace(/^#/, '').trim();
+  const valid = new Set(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id)));
+  return valid.has(h) ? h : 'dashboard';
+}
+
+function getSectionLabel(id) {
+  for (const g of NAV_GROUPS) {
+    for (const item of g.items) {
+      if (item.id === id) return item.label;
+    }
+  }
+  return 'Dashboard';
+}
+
+function resolveSubMode(t) {
+  if (t && t.subMode && SUB_MODE_META[t.subMode]) return t.subMode;
+  if (t?.mode === 'br_duo') return 'br_duo';
+  if (t?.mode === 'cs') return 'cs_4v4';
+  if (t?.mode === 'lone_wolf') return 'lw_1v1';
+  return 'br_solo';
+}
+
+function isMatchStarted(t) {
+  if (!t || t.status === 'completed' || t.status === 'cancelled') return false;
+  if (t.status === 'live') return true;
+  if (t.startsAtIso) {
+    const ms = new Date(t.startsAtIso).getTime();
+    if (Number.isFinite(ms) && ms <= Date.now()) return true;
+  }
+  return false;
+}
+
+// ============================================================
+// Metrics Computation
+// ============================================================
+
+function computeMetrics() {
+  const approvedDepositByUid = new Map();
+  let totalApprovedDeposits = 0;
+  let totalApprovedWithdrawals = 0;
+  let pendingDepositCount = 0;
+  let pendingDepositAmount = 0;
+  let pendingWithdrawCount = 0;
+  let pendingWithdrawAmount = 0;
+
+  for (const tx of state.transactions) {
+    const amt = Number(tx.amount || 0);
+    if (tx.type === 'deposit') {
+      if (tx.status === 'approved') {
+        totalApprovedDeposits += amt;
+        approvedDepositByUid.set(tx.uid, (approvedDepositByUid.get(tx.uid) || 0) + amt);
+      } else if (tx.status === 'pending') {
+        pendingDepositCount += 1;
+        pendingDepositAmount += amt;
+      }
+    } else if (tx.type === 'withdrawal') {
+      if (tx.status === 'approved') {
+        totalApprovedWithdrawals += amt;
+      } else if (tx.status === 'pending') {
+        pendingWithdrawCount += 1;
+        pendingWithdrawAmount += amt;
+      }
+    }
+  }
+
+  const totalUsers = state.users.length;
+  let bannedUsers = 0;
+  let activeUsers = 0;
+  let totalWalletBalance = 0;
+  const zeroDepositUsers = [];
+
+  for (const u of state.users) {
+    if (u.isBlocked) bannedUsers += 1;
+    else activeUsers += 1;
+    totalWalletBalance += Number(u.walletBalance || 0);
+    if (!approvedDepositByUid.has(u.uid)) {
+      zeroDepositUsers.push(u);
+    }
+  }
+
+  const depositedUsersCount = totalUsers - zeroDepositUsers.length;
+  const startedMatchesCount = state.tournaments.filter(isMatchStarted).length;
+
+  return {
+    totalUsers,
+    activeUsers,
+    bannedUsers,
+    zeroDepositUsers,
+    zeroDepositCount: zeroDepositUsers.length,
+    depositedUsersCount,
+    approvedDepositByUid,
+    totalApprovedDeposits,
+    totalApprovedWithdrawals,
+    pendingDepositCount,
+    pendingDepositAmount,
+    pendingWithdrawCount,
+    pendingWithdrawAmount,
+    pendingTotalCount: pendingDepositCount + pendingWithdrawCount,
+    totalWalletBalance,
+    startedMatchesCount,
+  };
+}
+
+// ============================================================
+// Auth Gates & Drawer Control
+// ============================================================
+
+function setAuthView(view, deniedMsg = '') {
+  document.getElementById('loading-gate')?.classList.toggle('hidden', view !== 'loading');
+  document.getElementById('auth-gate')?.classList.toggle('hidden', view !== 'signin');
+  document.getElementById('denied-gate')?.classList.toggle('hidden', view !== 'denied');
+  document.getElementById('console-shell')?.classList.toggle('hidden', view !== 'console');
+  if (view === 'denied' && deniedMsg) {
+    const elMsg = document.getElementById('denied-detail');
+    if (elMsg) elMsg.textContent = deniedMsg;
+  }
+}
+
+function setAuthError(msg) {
+  const box = document.getElementById('auth-error');
+  if (!box) return;
+  if (!msg) {
+    box.classList.add('hidden');
+    box.textContent = '';
+  } else {
+    box.classList.remove('hidden');
+    box.textContent = msg;
+  }
+}
+
+function openDrawer() {
+  const drawer = document.getElementById('nav-drawer');
+  const backdrop = document.getElementById('drawer-backdrop');
+  const toggle = document.getElementById('menu-toggle-btn');
+  if (!drawer || !backdrop) return;
+  backdrop.classList.remove('hidden');
+  requestAnimationFrame(() => backdrop.classList.add('open'));
+  drawer.classList.add('open');
+  drawer.setAttribute('aria-hidden', 'false');
+  toggle?.setAttribute('aria-expanded', 'true');
+}
+
+function closeDrawer() {
+  const drawer = document.getElementById('nav-drawer');
+  const backdrop = document.getElementById('drawer-backdrop');
+  const toggle = document.getElementById('menu-toggle-btn');
+  if (!drawer || !backdrop) return;
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  toggle?.setAttribute('aria-expanded', 'false');
+  backdrop.classList.remove('open');
+  setTimeout(() => {
+    if (!drawer.classList.contains('open')) backdrop.classList.add('hidden');
+  }, 190);
+}
+
+function navigateTo(sectionId, opts = {}) {
+  state.activeSection = sectionId;
+  if (opts.userFilter) state.userFilter = opts.userFilter;
+  if (opts.financeFilter) state.financeFilter = opts.financeFilter;
+  if (opts.selectUserUid) state.selectedUserUid = opts.selectUserUid;
+  if (window.location.hash !== `#${sectionId}`) {
+    window.location.hash = sectionId;
+  }
+  closeDrawer();
+  renderDrawerNav();
+  syncTopbarLabels();
+  manageLazyListeners();
+  renderActiveSection();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+function syncTopbarLabels() {
+  const secLabel = document.getElementById('topbar-section-label');
+  if (secLabel) secLabel.textContent = getSectionLabel(state.activeSection);
+  const nameLabel = document.getElementById('admin-name-label');
+  const roleLabel = document.getElementById('admin-role-label');
+  const emailLabel = document.getElementById('drawer-admin-email');
+  if (nameLabel) nameLabel.textContent = state.user?.displayName || state.user?.email?.split('@')[0] || 'Admin';
+  if (roleLabel) roleLabel.textContent = state.isSuperAdmin ? 'Super Admin' : 'Sub-Admin';
+  if (emailLabel) emailLabel.textContent = state.user?.email || '';
+}
+
+function renderDrawerNav() {
+  const nav = document.getElementById('drawer-nav');
+  if (!nav) return;
+  clearNode(nav);
+  const metrics = computeMetrics();
+
+  const countMap = {
+    users: { text: String(metrics.totalUsers), alert: false },
+    subadmins: { text: String(state.admins.length), alert: false },
+    matches: { text: String(state.tournaments.length), alert: false },
+    payments: { text: String(metrics.startedMatchesCount), alert: metrics.startedMatchesCount > 0 },
+    finance: { text: String(metrics.pendingTotalCount), alert: metrics.pendingTotalCount > 0 },
+  };
+
+  for (const group of NAV_GROUPS) {
+    const groupEl = el('div', { className: 'nav-group' }, [
+      el('div', { className: 'nav-group-label', textContent: group.label }),
+    ]);
+
+    for (const item of group.items) {
+      const badge = countMap[item.id];
+      const btn = el('button', {
+        type: 'button',
+        className: `nav-item${state.activeSection === item.id ? ' active' : ''}`,
+        onClick: () => navigateTo(item.id),
+      }, [
+        makeIcon(item.icon, 18),
+        el('span', { className: 'nav-item-label', textContent: item.label }),
+        badge && el('span', {
+          className: `nav-item-count${badge.alert ? ' nav-item-count--alert' : ''}`,
+          textContent: badge.text,
+        }),
+      ]);
+      groupEl.appendChild(btn);
+    }
+
+    nav.appendChild(groupEl);
+  }
+}
+
+// ============================================================
+// Firebase Subscriptions & Lifecycle
+// ============================================================
+
+function clearSubscriptions() {
+  for (const unsub of state.unsubs) {
+    try { unsub(); } catch { /* noop */ }
+  }
+  state.unsubs = [];
+  if (state.regUnsub) {
+    try { state.regUnsub(); } catch { /* noop */ }
+    state.regUnsub = null;
+  }
+  if (state.receiptUnsub) {
+    try { state.receiptUnsub(); } catch { /* noop */ }
+    state.receiptUnsub = null;
+  }
+}
+
+function startCoreSubscriptions() {
+  clearSubscriptions();
+
+  const uUnsub = onSnapshot(
+    collection(state.db, 'users'),
+    (snap) => {
+      state.users = snap.docs
+        .map((d) => ({ uid: d.id, ...d.data() }))
+        .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+      onDataUpdated();
+    },
+    (err) => handleFirestoreError(err, 'list', 'users')
+  );
+
+  const txUnsub = onSnapshot(
+    query(collection(state.db, 'transactions'), orderBy('createdAt', 'desc')),
+    (snap) => {
+      state.transactions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      onDataUpdated();
+    },
+    (err) => handleFirestoreError(err, 'list', 'transactions')
+  );
+
+  const mUnsub = onSnapshot(
+    query(collection(state.db, 'tournaments'), orderBy('createdAt', 'desc')),
+    (snap) => {
+      state.tournaments = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      if (state.selectedMatchId && !state.tournaments.some((t) => t.id === state.selectedMatchId)) {
+        state.selectedMatchId = null;
+        state.matchEditDraft = null;
+      }
+      onDataUpdated();
+    },
+    (err) => handleFirestoreError(err, 'list', 'tournaments')
+  );
+
+  const aUnsub = onSnapshot(
+    collection(state.db, 'admins'),
+    (snap) => {
+      state.admins = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+      onDataUpdated();
+    },
+    (err) => handleFirestoreError(err, 'list', 'admins')
+  );
+
+  const pmUnsub = onSnapshot(
+    collection(state.db, 'paymentMethods'),
+    (snap) => {
+      state.paymentMethods = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      syncGatewayDraftsFromLive();
+      onDataUpdated();
+    },
+    (err) => handleFirestoreError(err, 'list', 'paymentMethods')
+  );
+
+  const cfgUnsub = onSnapshot(
+    doc(state.db, 'appSettings', 'public'),
+    (snap) => {
+      const merged = snap.exists() ? { ...DEFAULT_APP_CONFIG, ...snap.data() } : { ...DEFAULT_APP_CONFIG };
+      state.appConfig = merged;
+      if (!state.settingsDirty) {
+        state.settingsDraft = buildSettingsDraft(merged);
+      }
+      onDataUpdated();
+    },
+    (err) => handleFirestoreError(err, 'get', 'appSettings/public')
+  );
+
+  state.unsubs.push(uUnsub, txUnsub, mUnsub, aUnsub, pmUnsub, cfgUnsub);
+  manageLazyListeners();
+}
+
+function buildSettingsDraft(cfg) {
+  const imgs = Array.isArray(cfg.arenaBannerImages) && cfg.arenaBannerImages.length > 0
+    ? cfg.arenaBannerImages
+    : cfg.arenaBannerImage
+      ? [cfg.arenaBannerImage]
+      : [];
+  return {
+    ...DEFAULT_APP_CONFIG,
+    ...cfg,
+    disabledSubModes: Array.isArray(cfg.disabledSubModes) ? [...cfg.disabledSubModes] : [],
+    bannerUrlsText: imgs.join('\n'),
+    reopenLocal: cfg.appMaintenanceReopenIso ? toLocalDateTimeInput(cfg.appMaintenanceReopenIso) : '',
+  };
+}
+
+function syncGatewayDraftsFromLive() {
+  for (const meta of GATEWAY_METHODS) {
+    const existing = state.paymentMethods.find((m) => m.id === meta.id);
+    if (!state.gatewayDrafts[meta.id] || !state.gatewayDrafts[meta.id]._dirty) {
+      state.gatewayDrafts[meta.id] = {
+        enabled: existing ? Boolean(existing.enabled) : false,
+        receivingNumber: existing?.receivingNumber || '',
+        accountType: existing?.accountType || meta.defaultType,
+        instructions: existing?.instructions || '',
+        _dirty: false,
+      };
+    }
+  }
+}
+
+function manageLazyListeners() {
+  if (!state.db || !state.user) return;
+  if (state.activeSection === 'gateway') {
+    if (!state.receiptUnsub) {
+      state.receiptUnsub = onSnapshot(
+        query(collection(state.db, 'gatewayReceipts'), orderBy('createdAt', 'desc')),
+        (snap) => {
+          state.gatewayReceipts = snap.docs.map((d) => ({ trxKey: d.id, ...d.data() }));
+          if (state.activeSection === 'gateway') renderActiveSection();
+        },
+        (err) => handleFirestoreError(err, 'list', 'gatewayReceipts')
+      );
+    }
+  } else if (state.receiptUnsub) {
+    try { state.receiptUnsub(); } catch { /* noop */ }
+    state.receiptUnsub = null;
+  }
+
+  if (state.activeSection === 'payments' && state.selectedPayMatchId) {
+    subscribeMatchRegistrations(state.selectedPayMatchId);
+  } else if (state.activeSection !== 'payments' && state.regUnsub) {
+    try { state.regUnsub(); } catch { /* noop */ }
+    state.regUnsub = null;
+  }
+}
+
+function subscribeMatchRegistrations(matchId) {
+  if (state.regUnsub) {
+    try { state.regUnsub(); } catch { /* noop */ }
+    state.regUnsub = null;
+  }
+  state.payRegistrations = [];
+  if (!matchId) return;
+  state.regUnsub = onSnapshot(
+    collection(state.db, 'tournaments', matchId, 'registrations'),
+    (snap) => {
+      state.payRegistrations = snap.docs
+        .map((d) => ({ uid: d.id, ...d.data() }))
+        .sort((a, b) => Number(a.slotNumber || 0) - Number(b.slotNumber || 0));
+      for (const reg of state.payRegistrations) {
+        if (!state.regDrafts[reg.uid]) {
+          state.regDrafts[reg.uid] = {
+            placement: String(reg.placement ?? 0),
+            kills: String(reg.kills ?? 0),
+            prizeWon: String(reg.prizeWon ?? 0),
+          };
+        }
+      }
+      if (state.activeSection === 'payments') renderActiveSection();
+    },
+    (err) => handleFirestoreError(err, 'list', `tournaments/${matchId}/registrations`)
+  );
+}
+
+let renderQueued = false;
+function onDataUpdated() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    renderDrawerNav();
+    const activeTag = document.activeElement?.tagName;
+    const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+    if (isTyping && (state.activeSection === 'matches' || state.activeSection === 'settings' || state.activeSection === 'gateway' || state.activeSection === 'broadcast' || state.activeSection === 'subadmins' || state.activeSection === 'payments')) {
+      return;
+    }
+    renderActiveSection();
+  });
+}
+
+async function manualRefresh() {
+  if (!state.db || !state.user) return;
+  showToast('Syncing latest data…', 'info');
+  startCoreSubscriptions();
+}
+
+// ============================================================
+// Render Router
+// ============================================================
+
+function renderActiveSection() {
+  const main = document.getElementById('main-content');
+  if (!main) return;
+  clearNode(main);
+
+  switch (state.activeSection) {
+    case 'dashboard':
+      main.appendChild(renderDashboardSection());
+      break;
+    case 'users':
+      main.appendChild(renderUsersSection());
+      break;
+    case 'subadmins':
+      main.appendChild(renderSubAdminsSection());
+      break;
+    case 'matches':
+      main.appendChild(renderMatchesSection());
+      break;
+    case 'payments':
+      main.appendChild(renderMatchPaymentsSection());
+      break;
+    case 'gateway':
+      main.appendChild(renderGatewaySection());
+      break;
+    case 'finance':
+      main.appendChild(renderFinanceSection());
+      break;
+    case 'broadcast':
+      main.appendChild(renderBroadcastSection());
+      break;
+    case 'settings':
+      main.appendChild(renderSettingsSection());
+      break;
+    default:
+      main.appendChild(renderDashboardSection());
+  }
+}
+
+function pageHeader(title, desc, actions = []) {
+  return el('div', { className: 'page-header' }, [
+    el('div', null, [
+      el('h1', { className: 'page-title', textContent: title }),
+      el('p', { className: 'page-desc', textContent: desc }),
+    ]),
+    actions.length > 0 && el('div', { className: 'page-actions' }, actions),
+  ]);
+}
+
+// ============================================================
+// 1. DASHBOARD SECTION
+// ============================================================
+
+function renderDashboardSection() {
+  const m = computeMetrics();
+  const root = el('div', { className: 'stack-md' });
+
+  root.appendChild(
+    pageHeader(
+      'Dashboard Overview',
+      'Live player growth, ban counts, total deposit & withdrawal totals, and zero-deposit users.',
+      [
+        el('button', {
+          type: 'button',
+          className: 'btn btn--secondary btn--sm',
+          textContent: `Zero-Deposit Users (${m.zeroDepositCount})`,
+          onClick: () => navigateTo('users', { userFilter: 'zero_deposit' }),
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--primary btn--sm',
+          textContent: `Review Finance (${m.pendingTotalCount})`,
+          onClick: () => navigateTo('finance', { financeFilter: 'pending' }),
+        }),
+      ]
+    )
+  );
+
+  // KPI Grid (Top 4: User metrics + Zero Deposit)
+  root.appendChild(
+    el('div', { className: 'kpi-grid' }, [
+      kpiCard('Total Users Joined', String(m.totalUsers), `${m.activeUsers} active accounts`, 'blue', () =>
+        navigateTo('users', { userFilter: 'all' })
+      ),
+      kpiCard('Banned / Blocked Users', String(m.bannedUsers), m.totalUsers ? `${((m.bannedUsers / m.totalUsers) * 100).toFixed(1)}% of all users` : '0% of users', 'red', () =>
+        navigateTo('users', { userFilter: 'banned' })
+      ),
+      kpiCard('Zero-Deposit Users', String(m.zeroDepositCount), 'Never deposited even ৳1', 'amber', () =>
+        navigateTo('users', { userFilter: 'zero_deposit' })
+      ),
+      kpiCard('Deposited Users', String(m.depositedUsersCount), m.totalUsers ? `${((m.depositedUsersCount / m.totalUsers) * 100).toFixed(1)}% conversion rate` : '0% conversion', 'green', () =>
+        navigateTo('users', { userFilter: 'deposited' })
+      ),
+    ])
+  );
+
+  // KPI Grid (Bottom 4: Money metrics)
+  root.appendChild(
+    el('div', { className: 'kpi-grid' }, [
+      kpiCard('Total Deposit (Approved)', formatMoney(m.totalApprovedDeposits), `${m.pendingDepositCount} pending (${formatMoney(m.pendingDepositAmount)})`, 'green', () =>
+        navigateTo('finance', { financeFilter: 'all' })
+      ),
+      kpiCard('Total Withdrawal (Paid)', formatMoney(m.totalApprovedWithdrawals), `${m.pendingWithdrawCount} pending (${formatMoney(m.pendingWithdrawAmount)})`, 'blue', () =>
+        navigateTo('finance', { financeFilter: 'pending' })
+      ),
+      kpiCard('Pending Requests', String(m.pendingTotalCount), `${m.pendingDepositCount} DP · ${m.pendingWithdrawCount} WD`, m.pendingTotalCount > 0 ? 'amber' : '', () =>
+        navigateTo('finance', { financeFilter: 'pending' })
+      ),
+      kpiCard('Total Player Wallet Balance', formatMoney(m.totalWalletBalance), `Net DP - WD: ${formatMoney(m.totalApprovedDeposits - m.totalApprovedWithdrawals)}`, ''),
+    ])
+  );
+
+  // Breakdown + Quick Navigation
+  const pct = (part, whole) => (whole > 0 ? Math.min(100, Math.round((part / whole) * 100)) : 0);
+  const moneyMax = Math.max(m.totalApprovedDeposits, m.totalApprovedWithdrawals, m.totalWalletBalance, 1);
+
+  root.appendChild(
+    el('div', { className: 'grid-2' }, [
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('div', null, [
+            el('h2', { className: 'card-title', textContent: 'User & Finance Breakdown' }),
+            el('p', { className: 'card-subtitle', textContent: 'Proportional snapshot from live records' }),
+          ]),
+        ]),
+        el('div', { className: 'card-body' }, [
+          el('div', { className: 'breakdown-list' }, [
+            breakdownRow('Deposited Users', `${m.depositedUsersCount} / ${m.totalUsers} (${pct(m.depositedUsersCount, m.totalUsers)}%)`, pct(m.depositedUsersCount, m.totalUsers), 'green'),
+            breakdownRow('Zero-Deposit Users (৳0 DP)', `${m.zeroDepositCount} / ${m.totalUsers} (${pct(m.zeroDepositCount, m.totalUsers)}%)`, pct(m.zeroDepositCount, m.totalUsers), 'amber'),
+            breakdownRow('Banned Users', `${m.bannedUsers} / ${m.totalUsers} (${pct(m.bannedUsers, m.totalUsers)}%)`, pct(m.bannedUsers, m.totalUsers), 'red'),
+            breakdownRow('Approved Deposits', formatMoney(m.totalApprovedDeposits), pct(m.totalApprovedDeposits, moneyMax), 'green'),
+            breakdownRow('Approved Withdrawals', formatMoney(m.totalApprovedWithdrawals), pct(m.totalApprovedWithdrawals, moneyMax), ''),
+          ]),
+        ]),
+      ]),
+
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('div', null, [
+            el('h2', { className: 'card-title', textContent: 'Quick Controls' }),
+            el('p', { className: 'card-subtitle', textContent: 'Jump directly to any section from the 3-bar menu' }),
+          ]),
+        ]),
+        el('div', { className: 'card-body' }, [
+          el('div', { className: 'quick-grid' }, [
+            quickTile('Users & UID', `${m.totalUsers} total`, () => navigateTo('users')),
+            quickTile('Add Matches', `${state.tournaments.length} matches`, () => navigateTo('matches')),
+            quickTile('Match Payment', `${m.startedMatchesCount} active`, () => navigateTo('payments')),
+            quickTile('Gateway', `${state.paymentMethods.filter((x) => x.enabled).length} enabled`, () => navigateTo('gateway')),
+            quickTile('Finance', `${m.pendingTotalCount} pending`, () => navigateTo('finance')),
+            quickTile('Settings', `Min WD ${formatMoney(state.appConfig.minWithdrawal || 50)}`, () => navigateTo('settings')),
+          ]),
+        ]),
+      ]),
+    ])
+  );
+
+  // Zero-Deposit Users Table + Recent Transactions
+  const zeroSlice = m.zeroDepositUsers.slice(0, 10);
+  const recentTx = state.transactions.slice(0, 10);
+
+  root.appendChild(
+    el('div', { className: 'grid-2' }, [
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('div', null, [
+            el('h2', { className: 'card-title', textContent: `Zero-Deposit Users (${m.zeroDepositCount})` }),
+            el('p', { className: 'card-subtitle', textContent: 'Players who have never completed a deposit' }),
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--ghost btn--sm',
+            textContent: 'View All →',
+            onClick: () => navigateTo('users', { userFilter: 'zero_deposit' }),
+          }),
+        ]),
+        zeroSlice.length === 0
+          ? el('div', { className: 'empty-state', textContent: 'Every registered user has made at least one deposit.' })
+          : el('div', { className: 'table-wrap' }, [
+              el('table', { className: 'data-table data-table--compact' }, [
+                el('thead', null, [
+                  el('tr', null, [
+                    el('th', { textContent: 'Player' }),
+                    el('th', { textContent: 'Status' }),
+                    el('th', { className: 'text-right', textContent: 'Wallet' }),
+                  ]),
+                ]),
+                el('tbody', null, zeroSlice.map((u) =>
+                  el('tr', {
+                    style: { cursor: 'pointer' },
+                    onClick: () => navigateTo('users', { userFilter: 'zero_deposit', selectUserUid: u.uid }),
+                  }, [
+                    el('td', null, [
+                      el('div', { className: 'cell-primary', textContent: u.displayName || 'Unnamed' }),
+                      el('div', { className: 'cell-sub mono', textContent: `${u.playerCode || '—'} · ${u.ffIgn || 'No IGN'}` }),
+                    ]),
+                    el('td', null, [
+                      el('span', {
+                        className: `status-text ${u.isBlocked ? 'status-text--red' : 'status-text--muted'}`,
+                        textContent: u.isBlocked ? 'Banned' : 'No DP Yet',
+                      }),
+                    ]),
+                    el('td', { className: 'text-right mono', textContent: formatMoney(u.walletBalance) }),
+                  ])
+                )),
+              ]),
+            ]),
+      ]),
+
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('div', null, [
+            el('h2', { className: 'card-title', textContent: 'Recent Transactions' }),
+            el('p', { className: 'card-subtitle', textContent: 'Latest 10 wallet & gateway records' }),
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--ghost btn--sm',
+            textContent: 'Open Queue →',
+            onClick: () => navigateTo('finance'),
+          }),
+        ]),
+        recentTx.length === 0
+          ? el('div', { className: 'empty-state', textContent: 'No transactions recorded yet.' })
+          : el('div', { className: 'table-wrap' }, [
+              el('table', { className: 'data-table data-table--compact' }, [
+                el('thead', null, [
+                  el('tr', null, [
+                    el('th', { textContent: 'Player / Type' }),
+                    el('th', { textContent: 'Status' }),
+                    el('th', { className: 'text-right', textContent: 'Amount' }),
+                  ]),
+                ]),
+                el('tbody', null, recentTx.map((tx) =>
+                  el('tr', null, [
+                    el('td', null, [
+                      el('div', { className: 'cell-primary', textContent: tx.accountName || tx.playerCode || 'Player' }),
+                      el('div', { className: 'cell-sub', textContent: `${String(tx.type || '').replace('_', ' ')} · ${tx.method || '—'}` }),
+                    ]),
+                    el('td', null, [
+                      el('span', {
+                        className: `status-text ${tx.status === 'approved' ? 'status-text--green' : tx.status === 'pending' ? 'status-text--amber' : 'status-text--red'}`,
+                        textContent: (tx.status || 'unknown').toUpperCase(),
+                      }),
+                    ]),
+                    el('td', { className: 'text-right mono', textContent: formatMoney(tx.amount) }),
+                  ])
+                )),
+              ]),
+            ]),
+      ]),
+    ])
+  );
+
+  return root;
+}
+
+function kpiCard(label, value, meta, tone, onClick) {
+  const attrs = {
+    type: onClick ? 'button' : undefined,
+    className: `kpi-card${onClick ? ' kpi-card--button' : ''}`,
+    onClick,
+  };
+  return el(onClick ? 'button' : 'div', attrs, [
+    el('span', { className: 'kpi-label', textContent: label }),
+    el('span', { className: `kpi-value${tone ? ` kpi-value--${tone}` : ''}`, textContent: value }),
+    el('span', { className: 'kpi-meta', textContent: meta }),
+  ]);
+}
+
+function breakdownRow(label, valueText, percent, tone) {
+  return el('div', { className: 'breakdown-row' }, [
+    el('div', { className: 'breakdown-head' }, [
+      el('span', { style: { fontWeight: '600' }, textContent: label }),
+      el('span', { className: 'mono', style: { color: 'var(--text-secondary)' }, textContent: valueText }),
+    ]),
+    el('div', { className: 'breakdown-track' }, [
+      el('div', {
+        className: `breakdown-fill${tone ? ` breakdown-fill--${tone}` : ''}`,
+        style: { width: `${percent}%` },
+      }),
+    ]),
+  ]);
+}
+
+function quickTile(title, desc, onClick) {
+  return el('button', { type: 'button', className: 'quick-tile', onClick }, [
+    el('span', { className: 'quick-tile-title', textContent: title }),
+    el('span', { className: 'quick-tile-desc', textContent: desc }),
+  ]);
+}
+
+// ============================================================
+// 2. USERS & UID SECTION
+// ============================================================
+
+function renderUsersSection() {
+  const m = computeMetrics();
+  const root = el('div', { className: 'stack-md' });
+
+  root.appendChild(
+    pageHeader(
+      'Users & UID Directory',
+      `${m.totalUsers} joined · ${m.activeUsers} active · ${m.bannedUsers} banned · ${m.zeroDepositCount} never deposited`
+    )
+  );
+
+  const q = state.userSearch.trim().toLowerCase();
+  const filtered = state.users.filter((u) => {
+    const depTotal = m.approvedDepositByUid.get(u.uid) || 0;
+    if (state.userFilter === 'active' && u.isBlocked) return false;
+    if (state.userFilter === 'banned' && !u.isBlocked) return false;
+    if (state.userFilter === 'zero_deposit' && depTotal > 0) return false;
+    if (state.userFilter === 'deposited' && depTotal <= 0) return false;
+    if (!q) return true;
+    return [u.displayName, u.playerCode, u.ffIgn, u.ffUid, u.uid]
+      .some((f) => String(f || '').toLowerCase().includes(q));
+  });
+
+  const selected = state.users.find((u) => u.uid === state.selectedUserUid) || filtered[0] || null;
+  if (selected && state.selectedUserUid !== selected.uid) {
+    state.selectedUserUid = selected.uid;
+    state.blockReasonDraft = selected.blockReason || '';
+  }
+
+  const filterButtons = [
+    { id: 'all', label: `All (${m.totalUsers})` },
+    { id: 'active', label: `Active (${m.activeUsers})` },
+    { id: 'banned', label: `Banned (${m.bannedUsers})` },
+    { id: 'zero_deposit', label: `Zero Deposit (${m.zeroDepositCount})` },
+    { id: 'deposited', label: `Deposited (${m.depositedUsersCount})` },
+  ];
+
+  const listCard = el('div', { className: 'card' }, [
+    el('div', { className: 'toolbar' }, [
+      el('input', {
+        type: 'search',
+        className: 'search-input',
+        placeholder: 'Search name, FF-CODE, IGN, or UID…',
+        value: state.userSearch,
+        onInput: (e) => {
+          state.userSearch = e.target.value;
+          clearTimeout(state._userSearchTimer);
+          state._userSearchTimer = setTimeout(() => renderActiveSection(), 120);
+        },
+      }),
+      el('div', { className: 'segment-group' }, filterButtons.map((fb) =>
+        el('button', {
+          type: 'button',
+          className: `segment-btn${state.userFilter === fb.id ? ' active' : ''}`,
+          textContent: fb.label,
+          onClick: () => {
+            state.userFilter = fb.id;
+            renderActiveSection();
+          },
+        })
+      )),
+    ]),
+    filtered.length === 0
+      ? el('div', { className: 'empty-state', textContent: 'No players match your current filter.' })
+      : el('div', { className: 'table-wrap' }, [
+          el('table', { className: 'data-table' }, [
+            el('thead', null, [
+              el('tr', null, [
+                el('th', { textContent: 'Player' }),
+                el('th', { textContent: 'Code / IGN' }),
+                el('th', { className: 'text-right', textContent: 'Wallet' }),
+                el('th', { className: 'text-right', textContent: 'Total DP' }),
+                el('th', { textContent: 'Status' }),
+              ]),
+            ]),
+            el('tbody', null, filtered.map((u) => {
+              const depAmt = m.approvedDepositByUid.get(u.uid) || 0;
+              return el('tr', {
+                className: selected?.uid === u.uid ? 'selected-row' : '',
+                style: { cursor: 'pointer' },
+                onClick: () => {
+                  state.selectedUserUid = u.uid;
+                  state.blockReasonDraft = u.blockReason || '';
+                  renderActiveSection();
+                },
+              }, [
+                el('td', null, [
+                  el('div', { className: 'cell-primary', textContent: u.displayName || 'Unnamed' }),
+                  el('div', { className: 'cell-sub mono', textContent: u.uid.slice(0, 14) + '…' }),
+                ]),
+                el('td', null, [
+                  el('div', { className: 'mono', style: { fontWeight: '600', fontSize: '12px' }, textContent: u.playerCode || '—' }),
+                  el('div', { className: 'cell-sub', textContent: u.ffIgn || 'No IGN' }),
+                ]),
+                el('td', { className: 'text-right mono', textContent: formatMoney(u.walletBalance) }),
+                el('td', { className: 'text-right mono', style: { color: depAmt > 0 ? 'var(--green)' : 'var(--muted)' }, textContent: formatMoney(depAmt) }),
+                el('td', null, [
+                  el('span', {
+                    className: `status-text ${u.isBlocked ? 'status-text--red' : u.isChatMuted ? 'status-text--amber' : 'status-text--green'}`,
+                    textContent: u.isBlocked ? 'Banned' : u.isChatMuted ? 'Muted' : 'Active',
+                  }),
+                ]),
+              ]);
+            })),
+          ]),
+        ]),
+  ]);
+
+  const detailCard = renderUserDetailCard(selected, m);
+  root.appendChild(el('div', { className: 'split-layout' }, [listCard, detailCard]));
+  return root;
+}
+
+function renderUserDetailCard(u, m) {
+  if (!u) {
+    return el('div', { className: 'card' }, [
+      el('div', { className: 'empty-state', textContent: 'Select a player row to inspect profile, wallet, and moderation controls.' }),
+    ]);
+  }
+
+  const depAmt = m.approvedDepositByUid.get(u.uid) || 0;
+  const userTx = state.transactions.filter((t) => t.uid === u.uid).slice(0, 8);
+  const isBusy = state.busyKey === `user_${u.uid}`;
+
+  return el('div', { className: 'card' }, [
+    el('div', { className: 'card-header' }, [
+      el('div', null, [
+        el('h2', { className: 'card-title', textContent: u.displayName || 'Unnamed Player' }),
+        el('p', { className: 'card-subtitle mono', textContent: `${u.playerCode || '—'} · ${u.role || 'player'}` }),
+      ]),
+      el('span', {
+        className: `status-text ${u.isBlocked ? 'status-text--red' : 'status-text--green'}`,
+        textContent: u.isBlocked ? 'BANNED' : 'ACTIVE',
+      }),
+    ]),
+    el('div', { className: 'card-body stack-md' }, [
+      el('div', { className: 'kv-grid' }, [
+        kvItem('Wallet Balance', formatMoney(u.walletBalance)),
+        kvItem('Total Deposited', formatMoney(depAmt)),
+        kvItem('Total Earned', formatMoney(u.totalEarned)),
+        kvItem('Referral Earned', formatMoney(u.referralEarnings)),
+        kvItem('Matches / Wins / Kills', `${u.matchesPlayed || 0} / ${u.wins || 0} / ${u.kills || 0}`),
+        kvItem('Free Fire IGN / UID', `${u.ffIgn || '—'} · ${u.ffUid || '—'}`),
+      ]),
+      el('div', { className: 'stack-xs' }, [
+        el('div', { className: 'cell-sub' }, [`UID: `, el('span', { className: 'mono', textContent: u.uid })]),
+        u.referredByCode && el('div', { className: 'cell-sub', textContent: `Referred by: ${u.referredByCode}` }),
+        el('div', { className: 'cell-sub', textContent: `Joined: ${formatDateTime(u.createdAt)}` }),
+      ]),
+
+      // Ban / Unban
+      el('div', { className: 'stack-sm', style: { paddingTop: '12px', borderTop: '1px solid var(--border)' } }, [
+        el('div', { className: 'field' }, [
+          el('label', { for: 'user-block-reason', textContent: 'Ban / Block Reason' }),
+          el('input', {
+            id: 'user-block-reason',
+            type: 'text',
+            maxlength: '200',
+            placeholder: 'e.g. Cheating, fake TrxID, duplicate account',
+            value: state.blockReasonDraft,
+            onInput: (e) => { state.blockReasonDraft = e.target.value; },
+          }),
+        ]),
+        el('div', { className: 'row-wrap' }, [
+          el('button', {
+            type: 'button',
+            className: `btn ${u.isBlocked ? 'btn--success' : 'btn--danger'} btn--sm`,
+            disabled: isBusy,
+            textContent: u.isBlocked ? 'Unban Account' : 'Block / Ban User',
+            onClick: () => handleToggleBanUser(u),
+          }),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--secondary btn--sm',
+            disabled: isBusy,
+            textContent: u.isChatMuted ? 'Unmute Chat' : 'Mute Chat',
+            onClick: () => handleToggleMuteUser(u),
+          }),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--ghost btn--sm',
+            textContent: 'Send Notification',
+            onClick: () => {
+              state.broadcastDraft.targetUid = u.uid;
+              navigateTo('broadcast');
+            },
+          }),
+        ]),
+      ]),
+
+      // Recent user transactions
+      el('div', { className: 'stack-xs', style: { paddingTop: '12px', borderTop: '1px solid var(--border)' } }, [
+        el('div', { style: { fontWeight: '700', fontSize: '13px' }, textContent: 'Recent Player Transactions' }),
+        userTx.length === 0
+          ? el('div', { className: 'cell-sub', textContent: 'No transactions for this player yet.' })
+          : el('div', { className: 'stack-xs' }, userTx.map((tx) =>
+              el('div', {
+                className: 'row-between',
+                style: { padding: '8px 10px', background: 'var(--surface-alt)', border: '1px solid var(--border)', borderRadius: '8px' },
+              }, [
+                el('div', null, [
+                  el('div', { style: { fontWeight: '600', fontSize: '12px' }, textContent: `${String(tx.type || '').replace('_', ' ')} · ${tx.method || '—'}` }),
+                  el('div', { className: 'cell-sub', textContent: formatDateTime(tx.createdAt) }),
+                ]),
+                el('div', { style: { textAlign: 'right' } }, [
+                  el('div', { className: 'mono', style: { fontWeight: '700', fontSize: '12px' }, textContent: formatMoney(tx.amount) }),
+                  el('div', {
+                    className: `status-text ${tx.status === 'approved' ? 'status-text--green' : tx.status === 'pending' ? 'status-text--amber' : 'status-text--red'}`,
+                    style: { fontSize: '11px' },
+                    textContent: (tx.status || '').toUpperCase(),
+                  }),
+                ]),
+              ])
+            )),
+      ]),
+    ]),
+  ]);
+}
+
+function kvItem(label, value) {
+  return el('div', { className: 'kv-item' }, [
+    el('div', { className: 'kv-label', textContent: label }),
+    el('div', { className: 'kv-value', textContent: value }),
+  ]);
+}
+
+async function handleToggleBanUser(u) {
+  state.busyKey = `user_${u.uid}`;
+  renderActiveSection();
+  try {
+    const nextBlocked = !u.isBlocked;
+    const reason = (state.blockReasonDraft || (nextBlocked ? 'Violation of FF-OPS fair play rules.' : '')).trim().slice(0, 200);
+    const batch = writeBatch(state.db);
+    batch.update(doc(state.db, 'users', u.uid), {
+      isBlocked: nextBlocked,
+      blockReason: nextBlocked ? reason : '',
+      updatedAt: serverTimestamp(),
+    });
+    const nid = generateSafeId('notif');
+    batch.set(doc(state.db, 'notifications', nid), {
+      id: nid,
+      targetUid: u.uid,
+      title: nextBlocked ? 'Account Suspended' : 'Account Restored',
+      body: (nextBlocked
+        ? `Your account has been suspended by Admin. Reason: ${reason}`
+        : 'Your account suspension has been lifted. You can join matches again.'
+      ).slice(0, 300),
+      category: 'security',
+      isRead: false,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    showToast(nextBlocked ? `${u.displayName} has been banned.` : `${u.displayName} has been unbanned.`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'update', `users/${u.uid}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+async function handleToggleMuteUser(u) {
+  state.busyKey = `user_${u.uid}`;
+  renderActiveSection();
+  try {
+    const nextMuted = !u.isChatMuted;
+    await updateDoc(doc(state.db, 'users', u.uid), {
+      isChatMuted: nextMuted,
+      updatedAt: serverTimestamp(),
+    });
+    showToast(nextMuted ? `${u.displayName} muted in chat.` : `${u.displayName} unmuted in chat.`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'update', `users/${u.uid}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+// ============================================================
+// 3. SUB-ADMINS SECTION
+// ============================================================
+
+function renderSubAdminsSection() {
+  const root = el('div', { className: 'stack-md' });
+  root.appendChild(
+    pageHeader(
+      'Sub-Admins & Access',
+      'Create email/password Sub-Admin logins or promote existing players. Super Admin cannot be removed.'
+    )
+  );
+
+  const listCard = el('div', { className: 'card' }, [
+    el('div', { className: 'card-header' }, [
+      el('h2', { className: 'card-title', textContent: `Active Administrators (${state.admins.length})` }),
+    ]),
+    state.admins.length === 0
+      ? el('div', { className: 'empty-state', textContent: 'No Sub-Admin records found in /admins yet.' })
+      : el('div', { className: 'table-wrap' }, [
+          el('table', { className: 'data-table' }, [
+            el('thead', null, [
+              el('tr', null, [
+                el('th', { textContent: 'Admin' }),
+                el('th', { textContent: 'Role' }),
+                el('th', { textContent: 'Granted' }),
+                el('th', { className: 'text-right', textContent: 'Action' }),
+              ]),
+            ]),
+            el('tbody', null, state.admins.map((adm) => {
+              const isSuper = adm.email === SUPER_ADMIN_EMAIL;
+              return el('tr', null, [
+                el('td', null, [
+                  el('div', { className: 'cell-primary', textContent: adm.displayName || adm.email }),
+                  el('div', { className: 'cell-sub mono', textContent: adm.email }),
+                ]),
+                el('td', null, [
+                  el('span', {
+                    className: `status-text ${isSuper ? 'status-text--blue' : 'status-text--green'}`,
+                    textContent: isSuper ? 'SUPER ADMIN' : 'SUB-ADMIN',
+                  }),
+                ]),
+                el('td', { className: 'cell-sub', textContent: formatDateTime(adm.grantedAt) }),
+                el('td', { className: 'text-right' }, [
+                  isSuper
+                    ? el('span', { className: 'cell-sub', textContent: 'Protected' })
+                    : el('button', {
+                        type: 'button',
+                        className: 'btn btn--danger-outline btn--sm',
+                        textContent: 'Revoke',
+                        disabled: state.busyKey === `rev_${adm.uid}`,
+                        onClick: () => handleRevokeSubAdmin(adm),
+                      }),
+                ]),
+              ]);
+            })),
+          ]),
+        ]),
+  ]);
+
+  const createForm = el('form', {
+    className: 'card',
+    onSubmit: (e) => {
+      e.preventDefault();
+      handleCreateSubAdmin();
+    },
+  }, [
+    el('div', { className: 'card-header' }, [
+      el('div', null, [
+        el('h2', { className: 'card-title', textContent: 'Create Sub-Admin Login' }),
+        el('p', { className: 'card-subtitle', textContent: 'Uses a secondary Firebase session so you stay logged in' }),
+      ]),
+    ]),
+    el('div', { className: 'card-body stack-sm' }, [
+      formField('Display Name', 'sa-name', 'text', state.subAdminDraft.displayName, (v) => { state.subAdminDraft.displayName = v; }, { placeholder: 'e.g. Moderator Rahim', required: true }),
+      formField('Email Address', 'sa-email', 'email', state.subAdminDraft.email, (v) => { state.subAdminDraft.email = v; }, { placeholder: 'mod@example.com', required: true }),
+      formField('Password (min 6 chars)', 'sa-pass', 'password', state.subAdminDraft.password, (v) => { state.subAdminDraft.password = v; }, { placeholder: 'Strong password', required: true }),
+      el('button', {
+        type: 'submit',
+        className: 'btn btn--primary',
+        disabled: state.busyKey === 'create_sa',
+        textContent: state.busyKey === 'create_sa' ? 'Creating…' : 'Create Sub-Admin',
+      }),
+    ]),
+  ]);
+
+  const promotable = state.users.filter((u) => !state.admins.some((a) => a.uid === u.uid));
+  const promoteCard = el('div', { className: 'card' }, [
+    el('div', { className: 'card-header' }, [
+      el('h2', { className: 'card-title', textContent: 'Promote Existing Player' }),
+    ]),
+    el('div', { className: 'card-body stack-sm' }, [
+      el('div', { className: 'field' }, [
+        el('label', { for: 'promote-select', textContent: 'Select Player' }),
+        el('select', {
+          id: 'promote-select',
+          value: state.subAdminDraft.promoteUid,
+          onChange: (e) => { state.subAdminDraft.promoteUid = e.target.value; },
+        }, [
+          el('option', { value: '', textContent: 'Choose a registered player…' }),
+          ...promotable.map((p) =>
+            el('option', { value: p.uid, textContent: `${p.displayName} (${p.playerCode})` })
+          ),
+        ]),
+      ]),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--secondary',
+        disabled: state.busyKey === 'promote_sa',
+        textContent: 'Grant Sub-Admin Role',
+        onClick: handlePromotePlayer,
+      }),
+    ]),
+  ]);
+
+  root.appendChild(el('div', { className: 'split-layout' }, [listCard, el('div', { className: 'stack-md' }, [createForm, promoteCard])]));
+  return root;
+}
+
+async function handleCreateSubAdmin() {
+  const email = state.subAdminDraft.email.trim().toLowerCase();
+  const password = state.subAdminDraft.password;
+  const displayName = state.subAdminDraft.displayName.trim().slice(0, 60);
+  if (!email || password.length < 6 || !displayName) {
+    showToast('Enter display name, valid email, and password (min 6 chars).', 'warning');
+    return;
+  }
+  state.busyKey = 'create_sa';
+  renderActiveSection();
+  let secApp = null;
+  try {
+    secApp = initializeApp(state.cfg, `subadmin_${Date.now()}`);
+    const secAuth = getAuth(secApp);
+    const cred = await createUserWithEmailAndPassword(secAuth, email, password);
+    const newUid = cred.user.uid;
+    await signOut(secAuth);
+
+    await setDoc(doc(state.db, 'admins', newUid), {
+      uid: newUid,
+      email,
+      displayName,
+      roleType: 'sub_admin',
+      grantedBy: state.user.uid,
+      grantedAt: serverTimestamp(),
+    });
+    state.subAdminDraft = { email: '', password: '', displayName: '', promoteUid: '' };
+    showToast(`Sub-Admin ${email} created successfully.`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'create', 'admins');
+  } finally {
+    if (secApp) {
+      try { await deleteApp(secApp); } catch { /* noop */ }
+    }
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+async function handlePromotePlayer() {
+  const uid = state.subAdminDraft.promoteUid;
+  const p = state.users.find((u) => u.uid === uid);
+  if (!p) {
+    showToast('Select a player to promote.', 'warning');
+    return;
+  }
+  state.busyKey = 'promote_sa';
+  renderActiveSection();
+  try {
+    let email = `${p.playerCode.toLowerCase()}@player.local`;
+    try {
+      const priv = await getDoc(doc(state.db, 'users', uid, 'private', 'info'));
+      if (priv.exists() && priv.data().email) email = priv.data().email;
+    } catch { /* fallback */ }
+
+    const batch = writeBatch(state.db);
+    batch.set(doc(state.db, 'admins', uid), {
+      uid,
+      email: String(email).slice(0, 120),
+      displayName: String(p.displayName || 'Sub-Admin').slice(0, 60),
+      playerCode: String(p.playerCode || '').slice(0, 20),
+      roleType: 'sub_admin',
+      grantedBy: state.user.uid,
+      grantedAt: serverTimestamp(),
+    });
+    batch.update(doc(state.db, 'users', uid), {
+      role: 'admin',
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    state.subAdminDraft.promoteUid = '';
+    showToast(`${p.displayName} promoted to Sub-Admin.`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'create', `admins/${uid}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+async function handleRevokeSubAdmin(adm) {
+  if (adm.email === SUPER_ADMIN_EMAIL) return;
+  state.busyKey = `rev_${adm.uid}`;
+  renderActiveSection();
+  try {
+    await deleteDoc(doc(state.db, 'admins', adm.uid));
+    if (state.users.some((u) => u.uid === adm.uid)) {
+      await updateDoc(doc(state.db, 'users', adm.uid), { role: 'player', updatedAt: serverTimestamp() });
+    }
+    showToast(`Revoked admin access for ${adm.email}.`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'delete', `admins/${adm.uid}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+// ============================================================
+// 4. ADD MATCHES SECTION
+// ============================================================
+
+function renderMatchesSection() {
+  const root = el('div', { className: 'stack-md' });
+  root.appendChild(
+    pageHeader(
+      'Add & Manage Matches',
+      'Create new tournaments, edit match details, publish Room ID & Password, and control match status.'
+    )
+  );
+
+  // Create Match Form Card
+  const d = state.matchCreateDraft;
+  const createCard = el('form', {
+    className: 'card',
+    onSubmit: (e) => {
+      e.preventDefault();
+      handleCreateMatch();
+    },
+  }, [
+    el('div', { className: 'card-header' }, [
+      el('div', null, [
+        el('h2', { className: 'card-title', textContent: 'Create New Match' }),
+        el('p', { className: 'card-subtitle', textContent: 'Players see a live countdown based on Start Date & Time' }),
+      ]),
+    ]),
+    el('div', { className: 'card-body stack-md' }, [
+      el('div', { className: 'grid-3' }, [
+        formField('Match Title', 'cm-title', 'text', d.title, (v) => { d.title = v; }, { placeholder: 'e.g. Bermuda Pro Solo #42', required: true }),
+        el('div', { className: 'field' }, [
+          el('label', { for: 'cm-submode', textContent: 'Category / Mode' }),
+          el('select', {
+            id: 'cm-submode',
+            value: d.subMode,
+            onChange: (e) => {
+              d.subMode = e.target.value;
+              const meta = SUB_MODE_META[d.subMode];
+              if (meta) {
+                d.maxSlots = String(meta.defaultSlots);
+                d.imageUrl = meta.imageUrl;
+              }
+              renderActiveSection();
+            },
+          }, Object.values(SUB_MODE_META).map((m) =>
+            el('option', { value: m.id, textContent: m.label })
+          )),
+        ]),
+        el('div', { className: 'field' }, [
+          el('label', { for: 'cm-pov', textContent: 'POV' }),
+          el('select', {
+            id: 'cm-pov',
+            value: d.pov,
+            onChange: (e) => { d.pov = e.target.value; },
+          }, [
+            el('option', { value: 'TPP', textContent: 'TPP' }),
+            el('option', { value: 'FPP', textContent: 'FPP' }),
+          ]),
+        ]),
+      ]),
+
+      el('div', { className: 'grid-4' }, [
+        formField('Match #', 'cm-num', 'text', d.matchNumber, (v) => { d.matchNumber = v; }, { placeholder: '#104' }),
+        formField('Map Name', 'cm-map', 'text', d.mapName, (v) => { d.mapName = v; }, { placeholder: 'Bermuda', required: true }),
+        formField('Display Time Label', 'cm-sched', 'text', d.scheduledAt, (v) => { d.scheduledAt = v; }, { placeholder: 'Today 9:00 PM', required: true }),
+        formField('Start Date & Time (Countdown)', 'cm-start', 'datetime-local', d.startsAtLocal, (v) => { d.startsAtLocal = v; }),
+      ]),
+
+      el('div', { className: 'row-wrap' }, [
+        el('span', { className: 'cell-sub', textContent: 'Quick countdown:' }),
+        ...[
+          { label: '+15m', ms: 15 * 60_000 },
+          { label: '+30m', ms: 30 * 60_000 },
+          { label: '+1h', ms: 60 * 60_000 },
+          { label: '+2h', ms: 120 * 60_000 },
+          { label: '+6h', ms: 360 * 60_000 },
+        ].map((p) =>
+          el('button', {
+            type: 'button',
+            className: 'btn btn--secondary btn--sm',
+            textContent: p.label,
+            onClick: () => {
+              d.startsAtLocal = toLocalDateTimeInput(Date.now() + p.ms);
+              renderActiveSection();
+            },
+          })
+        ),
+      ]),
+
+      el('div', { className: 'grid-4' }, [
+        formField('Entry Fee (৳)', 'cm-fee', 'number', d.entryFee, (v) => { d.entryFee = v; }, { required: true }),
+        formField('Total Prize Pool (৳)', 'cm-pool', 'number', d.prizePool, (v) => { d.prizePool = v; }, { required: true }),
+        formField('Per Kill Prize (৳)', 'cm-kill', 'number', d.perKillPrize, (v) => { d.perKillPrize = v; }),
+        formField('Max Slots (2-100)', 'cm-slots', 'number', d.maxSlots, (v) => { d.maxSlots = v; }, { required: true }),
+      ]),
+
+      el('div', { className: 'grid-3' }, [
+        formField('1st Prize', 'cm-p1', 'text', d.prize1st, (v) => { d.prize1st = v; }, { placeholder: '800' }),
+        formField('2nd Prize', 'cm-p2', 'text', d.prize2nd, (v) => { d.prize2nd = v; }, { placeholder: '400' }),
+        formField('3rd Prize', 'cm-p3', 'text', d.prize3rd, (v) => { d.prize3rd = v; }, { placeholder: '200' }),
+      ]),
+      el('div', { className: 'grid-2' }, [
+        formField('4th Prize (Optional)', 'cm-p4', 'text', d.prize4th, (v) => { d.prize4th = v; }),
+        formField('5th Prize (Optional)', 'cm-p5', 'text', d.prize5th, (v) => { d.prize5th = v; }),
+      ]),
+
+      el('div', { className: 'grid-2' }, [
+        formField('Cover Image URL', 'cm-img', 'text', d.imageUrl, (v) => { d.imageUrl = v; }),
+        el('div', { className: 'stack-xs' }, [
+          el('span', { style: { fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }, textContent: 'Preset Covers' }),
+          el('div', { className: 'row-wrap' }, PRESET_COVERS.map((pc) =>
+            el('button', {
+              type: 'button',
+              className: `btn ${d.imageUrl === pc.url ? 'btn--primary' : 'btn--secondary'} btn--sm`,
+              textContent: pc.label,
+              onClick: () => {
+                d.imageUrl = pc.url;
+                renderActiveSection();
+              },
+            })
+          )),
+        ]),
+      ]),
+
+      el('div', { className: 'grid-2' }, [
+        formField('Initial Room ID (Optional)', 'cm-rid', 'text', d.roomId, (v) => { d.roomId = v; }, { placeholder: 'Can publish later' }),
+        formField('Initial Room Password (Optional)', 'cm-rpass', 'text', d.roomPassword, (v) => { d.roomPassword = v; }, { placeholder: 'Can publish later' }),
+      ]),
+
+      el('div', { className: 'field' }, [
+        el('label', { for: 'cm-rules', textContent: 'Match Rules' }),
+        el('textarea', {
+          id: 'cm-rules',
+          maxlength: '1000',
+          value: d.rulesText,
+          onInput: (e) => { d.rulesText = e.target.value; },
+        }),
+      ]),
+
+      el('div', { className: 'row-between' }, [
+        toggleRow('Broadcast new match notification to all players', 'Sends an alert to everyone when published', d.sendAlert, (checked) => {
+          d.sendAlert = checked;
+        }),
+        el('button', {
+          type: 'submit',
+          className: 'btn btn--primary btn--lg',
+          disabled: state.busyKey === 'create_match',
+          textContent: state.busyKey === 'create_match' ? 'Publishing…' : 'Create & Publish Match',
+        }),
+      ]),
+    ]),
+  ]);
+
+  root.appendChild(createCard);
+
+  // Existing Matches List + Inspector
+  const selected = state.tournaments.find((t) => t.id === state.selectedMatchId) || state.tournaments[0] || null;
+  if (selected && state.selectedMatchId !== selected.id) {
+    selectMatchForManage(selected);
+  }
+
+  const listCard = el('div', { className: 'card' }, [
+    el('div', { className: 'card-header' }, [
+      el('h2', { className: 'card-title', textContent: `All Matches (${state.tournaments.length})` }),
+    ]),
+    state.tournaments.length === 0
+      ? el('div', { className: 'empty-state', textContent: 'No matches created yet.' })
+      : el('div', { className: 'list-panel' }, state.tournaments.map((t) => {
+          const stClass = t.status === 'live' ? 'status-text--green' : t.status === 'upcoming' ? 'status-text--blue' : t.status === 'cancelled' ? 'status-text--red' : 'status-text--muted';
+          return el('button', {
+            type: 'button',
+            className: `list-item${selected?.id === t.id ? ' active' : ''}`,
+            onClick: () => {
+              selectMatchForManage(t);
+              renderActiveSection();
+            },
+          }, [
+            el('div', { className: 'row-between' }, [
+              el('span', { className: 'list-item-title', textContent: t.title }),
+              el('span', { className: `status-text ${stClass}`, textContent: (t.status || '').toUpperCase() }),
+            ]),
+            el('div', { className: 'list-item-meta', textContent: `${t.mapName} · Entry ${formatMoney(t.entryFee)} · Pool ${formatMoney(t.prizePool)} · ${t.joinedCount || 0}/${t.maxSlots} slots` }),
+          ]);
+        })),
+  ]);
+
+  const editorCard = renderSelectedMatchEditor(selected);
+  root.appendChild(el('div', { className: 'split-layout--sidebar' }, [listCard, editorCard]));
+  return root;
+}
+
+async function selectMatchForManage(t) {
+  state.selectedMatchId = t.id;
+  state.confirmDeleteMatchId = null;
+  state.matchEditDraft = {
+    title: t.title || '',
+    subMode: resolveSubMode(t),
+    pov: t.pov || 'TPP',
+    matchNumber: t.matchNumber || '',
+    mapName: t.mapName || 'Bermuda',
+    scheduledAt: t.scheduledAt || '',
+    startsAtLocal: t.startsAtIso ? toLocalDateTimeInput(t.startsAtIso) : '',
+    entryFee: String(t.entryFee ?? 0),
+    prizePool: String(t.prizePool ?? 0),
+    perKillPrize: String(t.perKillPrize ?? 0),
+    prize1st: t.prize1st || '',
+    prize2nd: t.prize2nd || '',
+    prize3rd: t.prize3rd || '',
+    prize4th: t.prize4th || '',
+    prize5th: t.prize5th || '',
+    maxSlots: String(t.maxSlots ?? 48),
+    imageUrl: t.imageUrl || SUB_MODE_META[resolveSubMode(t)].imageUrl,
+    rulesText: t.rulesText || '',
+    status: t.status || 'upcoming',
+  };
+  state.matchRoomDraft = { roomId: '', roomPassword: '' };
+  try {
+    const snap = await getDoc(doc(state.db, 'tournaments', t.id, 'secrets', 'room'));
+    if (snap.exists() && state.selectedMatchId === t.id) {
+      state.matchRoomDraft = {
+        roomId: snap.data().roomId || '',
+        roomPassword: snap.data().roomPassword || '',
+      };
+      if (state.activeSection === 'matches') renderActiveSection();
+    }
+  } catch { /* ignore */ }
+}
+
+function renderSelectedMatchEditor(t) {
+  if (!t || !state.matchEditDraft) {
+    return el('div', { className: 'card' }, [
+      el('div', { className: 'empty-state', textContent: 'Select a match on the left to publish room details or edit settings.' }),
+    ]);
+  }
+  const ed = state.matchEditDraft;
+
+  return el('div', { className: 'card' }, [
+    el('div', { className: 'card-header' }, [
+      el('div', null, [
+        el('h2', { className: 'card-title', textContent: t.title }),
+        el('p', { className: 'card-subtitle mono', textContent: `ID: ${t.id} · Joined: ${t.joinedCount || 0}/${t.maxSlots}` }),
+      ]),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--secondary btn--sm',
+        textContent: 'Open in Match Payment →',
+        onClick: () => {
+          state.selectedPayMatchId = t.id;
+          navigateTo('payments');
+        },
+      }),
+    ]),
+    el('div', { className: 'card-body stack-md' }, [
+      // Room ID & Password Box
+      el('div', {
+        className: 'stack-sm',
+        style: { padding: '14px', background: 'var(--accent-soft)', border: '1px solid #bfdbfe', borderRadius: '10px' },
+      }, [
+        el('div', { style: { fontWeight: '700', fontSize: '13px', color: '#1e3a8a' }, textContent: 'Publish Custom Room ID & Password' }),
+        el('div', { className: 'grid-2' }, [
+          formField('Room ID', 'em-rid', 'text', state.matchRoomDraft.roomId, (v) => { state.matchRoomDraft.roomId = v; }, { placeholder: 'e.g. 12345678' }),
+          formField('Room Password', 'em-rpass', 'text', state.matchRoomDraft.roomPassword, (v) => { state.matchRoomDraft.roomPassword = v; }, { placeholder: 'e.g. 9988' }),
+        ]),
+        el('div', { className: 'row-wrap' }, [
+          el('button', {
+            type: 'button',
+            className: 'btn btn--primary btn--sm',
+            disabled: state.busyKey === 'pub_room',
+            textContent: 'Publish Room & Mark Live',
+            onClick: () => handlePublishRoom(t, true),
+          }),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--secondary btn--sm',
+            disabled: state.busyKey === 'pub_room',
+            textContent: 'Save Room Details Only',
+            onClick: () => handlePublishRoom(t, false),
+          }),
+        ]),
+      ]),
+
+      // Edit Match Fields
+      el('div', { className: 'grid-2' }, [
+        formField('Title', 'em-title', 'text', ed.title, (v) => { ed.title = v; }),
+        el('div', { className: 'field' }, [
+          el('label', { for: 'em-status', textContent: 'Match Status' }),
+          el('select', {
+            id: 'em-status',
+            value: ed.status,
+            onChange: (e) => { ed.status = e.target.value; },
+          }, [
+            el('option', { value: 'upcoming', textContent: 'Upcoming' }),
+            el('option', { value: 'live', textContent: 'Live (Started)' }),
+            el('option', { value: 'completed', textContent: 'Completed' }),
+            el('option', { value: 'cancelled', textContent: 'Cancelled' }),
+          ]),
+        ]),
+      ]),
+
+      el('div', { className: 'grid-3' }, [
+        formField('Map', 'em-map', 'text', ed.mapName, (v) => { ed.mapName = v; }),
+        formField('Time Label', 'em-sched', 'text', ed.scheduledAt, (v) => { ed.scheduledAt = v; }),
+        formField('Start Date & Time', 'em-start', 'datetime-local', ed.startsAtLocal, (v) => { ed.startsAtLocal = v; }),
+      ]),
+
+      el('div', { className: 'grid-4' }, [
+        formField('Entry Fee', 'em-fee', 'number', ed.entryFee, (v) => { ed.entryFee = v; }),
+        formField('Prize Pool', 'em-pool', 'number', ed.prizePool, (v) => { ed.prizePool = v; }),
+        formField('Per Kill', 'em-kill', 'number', ed.perKillPrize, (v) => { ed.perKillPrize = v; }),
+        formField('Max Slots', 'em-slots', 'number', ed.maxSlots, (v) => { ed.maxSlots = v; }),
+      ]),
+
+      el('div', { className: 'grid-3' }, [
+        formField('1st Prize', 'em-p1', 'text', ed.prize1st, (v) => { ed.prize1st = v; }),
+        formField('2nd Prize', 'em-p2', 'text', ed.prize2nd, (v) => { ed.prize2nd = v; }),
+        formField('3rd Prize', 'em-p3', 'text', ed.prize3rd, (v) => { ed.prize3rd = v; }),
+      ]),
+
+      el('div', { className: 'row-between', style: { paddingTop: '8px', borderTop: '1px solid var(--border)' } }, [
+        el('button', {
+          type: 'button',
+          className: 'btn btn--primary',
+          disabled: state.busyKey === 'save_match',
+          textContent: state.busyKey === 'save_match' ? 'Saving…' : 'Save Match Changes',
+          onClick: () => handleUpdateMatch(t),
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--danger-outline btn--sm',
+          textContent: 'Delete Match',
+          onClick: () => {
+            state.confirmDeleteMatchId = t.id;
+            renderActiveSection();
+          },
+        }),
+      ]),
+
+      state.confirmDeleteMatchId === t.id &&
+        el('div', { className: 'confirm-box' }, [
+          el('strong', { textContent: `Permanently delete "${t.title}"?` }),
+          el('span', { className: 'cell-sub', textContent: 'This removes the match document. To refund players instead, use Match Payment → Refund All.' }),
+          el('div', { className: 'row-wrap' }, [
+            el('button', {
+              type: 'button',
+              className: 'btn btn--danger btn--sm',
+              textContent: 'Confirm Delete',
+              onClick: () => handleDeleteMatch(t),
+            }),
+            el('button', {
+              type: 'button',
+              className: 'btn btn--secondary btn--sm',
+              textContent: 'Cancel',
+              onClick: () => {
+                state.confirmDeleteMatchId = null;
+                renderActiveSection();
+              },
+            }),
+          ]),
+        ]),
+    ]),
+  ]);
+}
+
+async function handleCreateMatch() {
+  const d = state.matchCreateDraft;
+  const title = d.title.trim().slice(0, 80);
+  const subMeta = SUB_MODE_META[d.subMode] || SUB_MODE_META.br_solo;
+  if (title.length < 3) {
+    showToast('Match title must be at least 3 characters.', 'warning');
+    return;
+  }
+  const maxSlots = Math.max(2, Math.min(100, Math.round(Number(d.maxSlots || subMeta.defaultSlots))));
+  const id = generateSafeId('match');
+  const startsAtIso = d.startsAtLocal ? new Date(d.startsAtLocal).toISOString() : '';
+
+  state.busyKey = 'create_match';
+  renderActiveSection();
+  try {
+    const batch = writeBatch(state.db);
+    batch.set(doc(state.db, 'tournaments', id), {
+      id,
+      title,
+      mode: subMeta.mode,
+      subMode: subMeta.id,
+      pov: d.pov === 'FPP' ? 'FPP' : 'TPP',
+      matchNumber: d.matchNumber.trim().slice(0, 20),
+      mapName: (d.mapName.trim() || 'Bermuda').slice(0, 40),
+      imageUrl: (d.imageUrl.trim() || subMeta.imageUrl).slice(0, 500),
+      entryFee: Math.max(0, Math.min(100000, Number(d.entryFee || 0))),
+      prizePool: Math.max(0, Math.min(10000000, Number(d.prizePool || 0))),
+      perKillPrize: Math.max(0, Math.min(10000, Number(d.perKillPrize || 0))),
+      prize1st: d.prize1st.trim().slice(0, 40),
+      prize2nd: d.prize2nd.trim().slice(0, 40),
+      prize3rd: d.prize3rd.trim().slice(0, 40),
+      prize4th: d.prize4th.trim().slice(0, 40),
+      prize5th: d.prize5th.trim().slice(0, 40),
+      maxSlots,
+      joinedCount: 0,
+      status: 'upcoming',
+      scheduledAt: (d.scheduledAt.trim() || 'Soon').slice(0, 40),
+      startsAtIso: startsAtIso.slice(0, 40),
+      rulesText: d.rulesText.trim().slice(0, 1000),
+      createdBy: state.user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(state.db, 'tournaments', id, 'secrets', 'room'), {
+      roomId: d.roomId.trim().slice(0, 40),
+      roomPassword: d.roomPassword.trim().slice(0, 40),
+      updatedAt: serverTimestamp(),
+    });
+    if (d.sendAlert) {
+      const nid = generateSafeId('notif');
+      batch.set(doc(state.db, 'notifications', nid), {
+        id: nid,
+        targetUid: 'all',
+        title: `New Match: ${title}`.slice(0, 80),
+        body: `Entry ${formatMoney(d.entryFee)} · Prize Pool ${formatMoney(d.prizePool)} · ${maxSlots} slots. Book your slot now!`.slice(0, 300),
+        category: 'match',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    state.matchCreateDraft = defaultCreateMatchDraft();
+    state.selectedMatchId = id;
+    showToast(`Match "${title}" published.`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'create', `tournaments/${id}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+async function handleUpdateMatch(t) {
+  const ed = state.matchEditDraft;
+  if (!ed) return;
+  const maxSlots = Math.max(t.joinedCount || 0, Math.max(2, Math.min(100, Math.round(Number(ed.maxSlots || t.maxSlots)))));
+  state.busyKey = 'save_match';
+  renderActiveSection();
+  try {
+    await updateDoc(doc(state.db, 'tournaments', t.id), {
+      title: (ed.title.trim() || t.title).slice(0, 80),
+      mapName: (ed.mapName.trim() || t.mapName).slice(0, 40),
+      scheduledAt: (ed.scheduledAt.trim() || t.scheduledAt).slice(0, 40),
+      startsAtIso: ed.startsAtLocal ? new Date(ed.startsAtLocal).toISOString().slice(0, 40) : '',
+      entryFee: Math.max(0, Number(ed.entryFee || 0)),
+      prizePool: Math.max(0, Number(ed.prizePool || 0)),
+      perKillPrize: Math.max(0, Number(ed.perKillPrize || 0)),
+      prize1st: ed.prize1st.trim().slice(0, 40),
+      prize2nd: ed.prize2nd.trim().slice(0, 40),
+      prize3rd: ed.prize3rd.trim().slice(0, 40),
+      maxSlots,
+      status: ed.status,
+      updatedAt: serverTimestamp(),
+    });
+    showToast('Match updated successfully.', 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'update', `tournaments/${t.id}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+async function handlePublishRoom(t, markLive) {
+  state.busyKey = 'pub_room';
+  renderActiveSection();
+  try {
+    const rid = state.matchRoomDraft.roomId.trim().slice(0, 40);
+    const rpass = state.matchRoomDraft.roomPassword.trim().slice(0, 40);
+    const batch = writeBatch(state.db);
+    batch.set(doc(state.db, 'tournaments', t.id, 'secrets', 'room'), {
+      roomId: rid,
+      roomPassword: rpass,
+      updatedAt: serverTimestamp(),
+    });
+    if (markLive) {
+      batch.update(doc(state.db, 'tournaments', t.id), {
+        status: 'live',
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+
+    if (markLive && rid) {
+      const regSnap = await getDocs(collection(state.db, 'tournaments', t.id, 'registrations'));
+      const nBatch = writeBatch(state.db);
+      let count = 0;
+      regSnap.forEach((docSnap) => {
+        if (count >= 400) return;
+        const nid = generateSafeId('notif');
+        nBatch.set(doc(state.db, 'notifications', nid), {
+          id: nid,
+          targetUid: docSnap.id,
+          title: `Room Live: ${t.title}`.slice(0, 80),
+          body: `Room ID & Password are now ready! Open the Arena to copy your room credentials.`.slice(0, 300),
+          category: 'match',
+          isRead: false,
+          createdAt: serverTimestamp(),
+        });
+        count += 1;
+      });
+      if (count > 0) await nBatch.commit();
+    }
+    showToast(markLive ? 'Room published & match marked Live!' : 'Room details saved.', 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'write', `tournaments/${t.id}/secrets/room`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+async function handleDeleteMatch(t) {
+  state.busyKey = 'del_match';
+  try {
+    await deleteDoc(doc(state.db, 'tournaments', t.id));
+    state.selectedMatchId = null;
+    state.confirmDeleteMatchId = null;
+    showToast(`Deleted "${t.title}".`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'delete', `tournaments/${t.id}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+// ============================================================
+// 5. MATCH PAYMENT SECTION (Started Matches Only + Refund All)
+// ============================================================
+
+function renderMatchPaymentsSection() {
+  const root = el('div', { className: 'stack-md' });
+  const started = state.tournaments.filter(isMatchStarted);
+  root.appendChild(
+    pageHeader(
+      'Match Payment & Refunds',
+      'Only started/live matches appear here. Credit kill & placement prizes, complete the match, or refund all players.'
+    )
+  );
+
+  if (started.length === 0) {
+    root.appendChild(
+      el('div', { className: 'card' }, [
+        el('div', { className: 'empty-state', textContent: 'No started or live matches waiting for payout right now.' }),
+      ])
+    );
+    return root;
+  }
+
+  let selected = started.find((t) => t.id === state.selectedPayMatchId) || started[0];
+  if (state.selectedPayMatchId !== selected.id) {
+    state.selectedPayMatchId = selected.id;
+    state.confirmRefundOpen = false;
+    state.regDrafts = {};
+    subscribeMatchRegistrations(selected.id);
+  }
+
+  const listCard = el('div', { className: 'card' }, [
+    el('div', { className: 'card-header' }, [
+      el('h2', { className: 'card-title', textContent: `Started Matches (${started.length})` }),
+    ]),
+    el('div', { className: 'list-panel' }, started.map((t) =>
+      el('button', {
+        type: 'button',
+        className: `list-item${selected.id === t.id ? ' active' : ''}`,
+        onClick: () => {
+          state.selectedPayMatchId = t.id;
+          state.confirmRefundOpen = false;
+          state.regDrafts = {};
+          subscribeMatchRegistrations(t.id);
+          renderActiveSection();
+        },
+      }, [
+        el('div', { className: 'list-item-title', textContent: t.title }),
+        el('div', { className: 'list-item-meta', textContent: `${t.joinedCount || 0} players · Pool ${formatMoney(t.prizePool)} · Per Kill ${formatMoney(t.perKillPrize)}` }),
+      ])
+    )),
+  ]);
+
+  const payCard = el('div', { className: 'card' }, [
+    el('div', { className: 'card-header' }, [
+      el('div', null, [
+        el('h2', { className: 'card-title', textContent: selected.title }),
+        el('p', { className: 'card-subtitle', textContent: `Entry ${formatMoney(selected.entryFee)} · Per Kill ${formatMoney(selected.perKillPrize)} · 1st ${selected.prize1st || '0'} · 2nd ${selected.prize2nd || '0'} · 3rd ${selected.prize3rd || '0'}` }),
+      ]),
+      el('div', { className: 'row-wrap' }, [
+        el('button', {
+          type: 'button',
+          className: 'btn btn--secondary btn--sm',
+          textContent: 'Auto-Calc Prizes',
+          onClick: () => handleAutoCalcPrizes(selected),
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--danger-outline btn--sm',
+          textContent: 'Refund All',
+          onClick: () => {
+            state.confirmRefundOpen = !state.confirmRefundOpen;
+            renderActiveSection();
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'btn btn--success btn--sm',
+          disabled: state.busyKey === 'complete_all',
+          textContent: state.busyKey === 'complete_all' ? 'Processing…' : 'Complete & Pay All',
+          onClick: () => handleCompleteMatchAndPayAll(selected),
+        }),
+      ]),
+    ]),
+    state.confirmRefundOpen &&
+      el('div', { className: 'card-body', style: { paddingBottom: '0' } }, [
+        el('div', { className: 'confirm-box' }, [
+          el('strong', { textContent: `Refund entry fees for all ${state.payRegistrations.length} player(s) and cancel "${selected.title}"?` }),
+          el('span', { className: 'cell-sub', textContent: 'Each player gets their entryPaid refunded to their wallet plus a finance notification, and the match leaves the Arena.' }),
+          el('div', { className: 'row-wrap' }, [
+            el('button', {
+              type: 'button',
+              className: 'btn btn--danger btn--sm',
+              disabled: state.busyKey === 'refund_all',
+              textContent: state.busyKey === 'refund_all' ? 'Refunding…' : 'Confirm Refund All',
+              onClick: () => handleRefundAll(selected),
+            }),
+            el('button', {
+              type: 'button',
+              className: 'btn btn--secondary btn--sm',
+              textContent: 'Cancel',
+              onClick: () => {
+                state.confirmRefundOpen = false;
+                renderActiveSection();
+              },
+            }),
+          ]),
+        ]),
+      ]),
+    state.payRegistrations.length === 0
+      ? el('div', { className: 'empty-state', textContent: 'No players joined this match.' })
+      : el('div', { className: 'table-wrap' }, [
+          el('table', { className: 'data-table' }, [
+            el('thead', null, [
+              el('tr', null, [
+                el('th', { textContent: 'Slot / Player' }),
+                el('th', { textContent: 'Rank' }),
+                el('th', { textContent: 'Kills' }),
+                el('th', { textContent: 'Prize (৳)' }),
+                el('th', { className: 'text-right', textContent: 'Action' }),
+              ]),
+            ]),
+            el('tbody', null, state.payRegistrations.map((reg) => {
+              const rd = state.regDrafts[reg.uid] || { placement: '0', kills: '0', prizeWon: '0' };
+              return el('tr', null, [
+                el('td', null, [
+                  el('div', { className: 'cell-primary', textContent: `#${reg.slotNumber} · ${reg.ffIgn}` }),
+                  el('div', { className: 'cell-sub mono', textContent: `${reg.playerCode} · Paid ${formatMoney(reg.entryPaid)}` }),
+                ]),
+                el('td', null, [
+                  el('input', {
+                    type: 'number',
+                    min: '0',
+                    max: '100',
+                    className: 'inline-input',
+                    value: rd.placement,
+                    disabled: reg.payoutCredited,
+                    onInput: (e) => { rd.placement = e.target.value; },
+                  }),
+                ]),
+                el('td', null, [
+                  el('input', {
+                    type: 'number',
+                    min: '0',
+                    max: '100',
+                    className: 'inline-input',
+                    value: rd.kills,
+                    disabled: reg.payoutCredited,
+                    onInput: (e) => { rd.kills = e.target.value; },
+                  }),
+                ]),
+                el('td', null, [
+                  el('input', {
+                    type: 'number',
+                    min: '0',
+                    className: 'inline-input',
+                    style: { width: '90px' },
+                    value: rd.prizeWon,
+                    disabled: reg.payoutCredited,
+                    onInput: (e) => { rd.prizeWon = e.target.value; },
+                  }),
+                ]),
+                el('td', { className: 'text-right' }, [
+                  reg.payoutCredited
+                    ? el('span', { className: 'status-text status-text--green', textContent: `PAID ${formatMoney(reg.prizeWon)}` })
+                    : el('button', {
+                        type: 'button',
+                        className: 'btn btn--primary btn--sm',
+                        disabled: state.busyKey === `pay_${reg.uid}`,
+                        textContent: 'Credit Prize',
+                        onClick: () => handleCreditSinglePlayer(selected, reg),
+                      }),
+                ]),
+              ]);
+            })),
+          ]),
+        ]),
+  ]);
+
+  root.appendChild(el('div', { className: 'split-layout--sidebar' }, [listCard, payCard]));
+  return root;
+}
+
+function parsePrizeAmount(str) {
+  const m = String(str || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
+  return m ? Number(m[1]) : 0;
+}
+
+function handleAutoCalcPrizes(match) {
+  const perKill = Number(match.perKillPrize || 0);
+  const rankMap = {
+    1: parsePrizeAmount(match.prize1st),
+    2: parsePrizeAmount(match.prize2nd),
+    3: parsePrizeAmount(match.prize3rd),
+    4: parsePrizeAmount(match.prize4th),
+    5: parsePrizeAmount(match.prize5th),
+  };
+  for (const reg of state.payRegistrations) {
+    if (reg.payoutCredited) continue;
+    const rd = state.regDrafts[reg.uid] || { placement: '0', kills: '0', prizeWon: '0' };
+    const rank = Math.max(0, Math.round(Number(rd.placement || 0)));
+    const kills = Math.max(0, Math.round(Number(rd.kills || 0)));
+    rd.prizeWon = String(Number((kills * perKill + (rankMap[rank] || 0)).toFixed(2)));
+    state.regDrafts[reg.uid] = rd;
+  }
+  showToast('Calculated prizes from placement + kills.', 'info');
+  renderActiveSection();
+}
+
+async function handleCreditSinglePlayer(match, reg) {
+  const rd = state.regDrafts[reg.uid] || { placement: '0', kills: '0', prizeWon: '0' };
+  const placement = Math.max(0, Math.round(Number(rd.placement || 0)));
+  const kills = Math.max(0, Math.round(Number(rd.kills || 0)));
+  const prizeWon = Math.max(0, Number(rd.prizeWon || 0));
+
+  state.busyKey = `pay_${reg.uid}`;
+  renderActiveSection();
+  try {
+    const userSnap = await getDoc(doc(state.db, 'users', reg.uid));
+    const uData = userSnap.exists() ? userSnap.data() : null;
+    const batch = writeBatch(state.db);
+    batch.update(doc(state.db, 'tournaments', match.id, 'registrations', reg.uid), {
+      placement,
+      kills,
+      prizeWon,
+      payoutCredited: true,
+      updatedAt: serverTimestamp(),
+    });
+    if (uData && (prizeWon > 0 || kills > 0 || placement === 1)) {
+      batch.update(doc(state.db, 'users', reg.uid), {
+        walletBalance: Number((Number(uData.walletBalance || 0) + prizeWon).toFixed(2)),
+        totalEarned: Number((Number(uData.totalEarned || 0) + prizeWon).toFixed(2)),
+        wins: Number(uData.wins || 0) + (placement === 1 ? 1 : 0),
+        kills: Number(uData.kills || 0) + kills,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (prizeWon > 0) {
+      const txId = generateSafeId('tx');
+      batch.set(doc(state.db, 'transactions', txId), {
+        id: txId,
+        uid: reg.uid,
+        playerCode: reg.playerCode,
+        accountName: reg.accountName,
+        type: 'win_payout',
+        amount: prizeWon,
+        method: 'admin_payout',
+        tournamentId: match.id,
+        status: 'approved',
+        adminNote: `Prize: ${match.title} (Rank #${placement}, ${kills} kills)`.slice(0, 200),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      const nid = generateSafeId('notif');
+      batch.set(doc(state.db, 'notifications', nid), {
+        id: nid,
+        targetUid: reg.uid,
+        title: `Prize Credited: ${formatMoney(prizeWon)}`.slice(0, 80),
+        body: `Your prize for "${match.title}" (Rank #${placement}, ${kills} kills) is now in your wallet!`.slice(0, 300),
+        category: 'finance',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    showToast(`Credited ${formatMoney(prizeWon)} to ${reg.ffIgn}.`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'write', `tournaments/${match.id}/registrations/${reg.uid}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+async function handleCompleteMatchAndPayAll(match) {
+  state.busyKey = 'complete_all';
+  renderActiveSection();
+  try {
+    const unpaid = state.payRegistrations.filter((r) => !r.payoutCredited);
+    const freshSnaps = await Promise.all(unpaid.map((r) => getDoc(doc(state.db, 'users', r.uid))));
+    const CHUNK = 80;
+    if (unpaid.length === 0) {
+      await updateDoc(doc(state.db, 'tournaments', match.id), {
+        status: 'completed',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      for (let start = 0; start < unpaid.length; start += CHUNK) {
+        const end = Math.min(start + CHUNK, unpaid.length);
+        const batch = writeBatch(state.db);
+        for (let i = start; i < end; i += 1) {
+          const reg = unpaid[i];
+          const rd = state.regDrafts[reg.uid] || { placement: '0', kills: '0', prizeWon: '0' };
+          const placement = Math.max(0, Math.round(Number(rd.placement || 0)));
+          const kills = Math.max(0, Math.round(Number(rd.kills || 0)));
+          const prizeWon = Math.max(0, Number(rd.prizeWon || 0));
+          batch.update(doc(state.db, 'tournaments', match.id, 'registrations', reg.uid), {
+            placement,
+            kills,
+            prizeWon,
+            payoutCredited: true,
+            updatedAt: serverTimestamp(),
+          });
+          if (freshSnaps[i]?.exists()) {
+            const uData = freshSnaps[i].data();
+            batch.update(doc(state.db, 'users', reg.uid), {
+              walletBalance: Number((Number(uData.walletBalance || 0) + prizeWon).toFixed(2)),
+              totalEarned: Number((Number(uData.totalEarned || 0) + prizeWon).toFixed(2)),
+              wins: Number(uData.wins || 0) + (placement === 1 ? 1 : 0),
+              kills: Number(uData.kills || 0) + kills,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          if (prizeWon > 0) {
+            const txId = generateSafeId('tx');
+            batch.set(doc(state.db, 'transactions', txId), {
+              id: txId,
+              uid: reg.uid,
+              playerCode: reg.playerCode,
+              accountName: reg.accountName,
+              type: 'win_payout',
+              amount: prizeWon,
+              method: 'admin_payout',
+              tournamentId: match.id,
+              status: 'approved',
+              adminNote: `Prize: ${match.title}`.slice(0, 200),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            const nid = generateSafeId('notif');
+            batch.set(doc(state.db, 'notifications', nid), {
+              id: nid,
+              targetUid: reg.uid,
+              title: `Match Completed: +${formatMoney(prizeWon)}`.slice(0, 80),
+              body: `You won ${formatMoney(prizeWon)} in "${match.title}".`.slice(0, 300),
+              category: 'finance',
+              isRead: false,
+              createdAt: serverTimestamp(),
+            });
+          }
+        }
+        if (end >= unpaid.length) {
+          batch.update(doc(state.db, 'tournaments', match.id), {
+            status: 'completed',
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+    }
+    state.selectedPayMatchId = null;
+    showToast(`"${match.title}" completed and all prizes sent!`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'write', `tournaments/${match.id}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+async function handleRefundAll(match) {
+  state.busyKey = 'refund_all';
+  renderActiveSection();
+  try {
+    const regs = state.payRegistrations;
+    const freshSnaps = regs.length > 0
+      ? await Promise.all(regs.map((r) => getDoc(doc(state.db, 'users', r.uid))))
+      : [];
+    let totalRefunded = 0;
+    const CHUNK = 100;
+
+    if (regs.length === 0) {
+      await updateDoc(doc(state.db, 'tournaments', match.id), {
+        status: 'cancelled',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      for (let start = 0; start < regs.length; start += CHUNK) {
+        const end = Math.min(start + CHUNK, regs.length);
+        const batch = writeBatch(state.db);
+        for (let i = start; i < end; i += 1) {
+          const reg = regs[i];
+          const refundAmt = Math.max(0, Number(reg.entryPaid ?? match.entryFee ?? 0));
+          totalRefunded += refundAmt;
+          if (freshSnaps[i]?.exists() && refundAmt > 0) {
+            const cur = Number(freshSnaps[i].data().walletBalance || 0);
+            batch.update(doc(state.db, 'users', reg.uid), {
+              walletBalance: Number((cur + refundAmt).toFixed(2)),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          if (refundAmt > 0) {
+            const txId = generateSafeId('tx');
+            batch.set(doc(state.db, 'transactions', txId), {
+              id: txId,
+              uid: reg.uid,
+              playerCode: reg.playerCode,
+              accountName: reg.accountName,
+              type: 'refund',
+              amount: refundAmt,
+              method: 'admin_payout',
+              tournamentId: match.id,
+              status: 'approved',
+              adminNote: `Match Refunded: ${match.title}`.slice(0, 200),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          const nid = generateSafeId('notif');
+          batch.set(doc(state.db, 'notifications', nid), {
+            id: nid,
+            targetUid: reg.uid,
+            title: `Match Refunded: ${match.title}`.slice(0, 80),
+            body: (refundAmt > 0
+              ? `This match was cancelled by Admin. Your ${formatMoney(refundAmt)} entry fee has been refunded to your wallet.`
+              : `This match was cancelled by Admin and removed from the Arena.`
+            ).slice(0, 300),
+            category: 'finance',
+            isRead: false,
+            createdAt: serverTimestamp(),
+          });
+        }
+        if (end >= regs.length) {
+          batch.update(doc(state.db, 'tournaments', match.id), {
+            status: 'cancelled',
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+    }
+    state.confirmRefundOpen = false;
+    state.selectedPayMatchId = null;
+    showToast(`Refunded ${formatMoney(totalRefunded)} across ${regs.length} player(s). Match cancelled.`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'write', `tournaments/${match.id}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+// ============================================================
+// 6. GATEWAY SECTION
+// ============================================================
+
+function renderGatewaySection() {
+  const root = el('div', { className: 'stack-md' });
+  syncGatewayDraftsFromLive();
+  root.appendChild(
+    pageHeader(
+      'Payment Gateway & Auto-Verify Pool',
+      'Enable/disable deposit methods shown in the app and sync incoming TrxID receipts from SMS.'
+    )
+  );
+
+  // Payment Channels Grid
+  root.appendChild(
+    el('div', { className: 'grid-2' }, GATEWAY_METHODS.map((meta) => {
+      const d = state.gatewayDrafts[meta.id];
+      return el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('div', null, [
+            el('h2', { className: 'card-title', textContent: meta.shortTag }),
+            el('p', { className: 'card-subtitle', textContent: meta.label }),
+          ]),
+          el('span', {
+            className: `status-text ${d.enabled ? 'status-text--green' : 'status-text--muted'}`,
+            textContent: d.enabled ? 'ENABLED' : 'HIDDEN',
+          }),
+        ]),
+        el('div', { className: 'card-body stack-sm' }, [
+          toggleRow(`Show ${meta.shortTag} in Deposit page`, 'Only enabled gateways are visible to players', d.enabled, (checked) => {
+            d.enabled = checked;
+            d._dirty = true;
+            renderActiveSection();
+          }),
+          formField('Receiving Number / Pay ID', `gw-num-${meta.id}`, 'text', d.receivingNumber, (v) => {
+            d.receivingNumber = v;
+            d._dirty = true;
+          }, { placeholder: meta.placeholder }),
+          formField('Account Type', `gw-type-${meta.id}`, 'text', d.accountType, (v) => {
+            d.accountType = v;
+            d._dirty = true;
+          }, { placeholder: meta.defaultType }),
+          formField('Instructions (Optional)', `gw-inst-${meta.id}`, 'text', d.instructions, (v) => {
+            d.instructions = v;
+            d._dirty = true;
+          }, { placeholder: 'e.g. Send Money only' }),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--primary btn--sm',
+            disabled: state.busyKey === `gw_${meta.id}`,
+            textContent: state.busyKey === `gw_${meta.id}` ? 'Saving…' : `Save ${meta.shortTag}`,
+            onClick: () => handleSaveGatewayMethod(meta),
+          }),
+        ]),
+      ]);
+    }))
+  );
+
+  // SMS Parser + Receipts Pool
+  const rd = state.receiptDraft;
+  root.appendChild(
+    el('div', { className: 'split-layout' }, [
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('h2', { className: 'card-title', textContent: 'Sync Incoming TrxID Receipt' }),
+        ]),
+        el('div', { className: 'card-body stack-sm' }, [
+          el('div', { className: 'field' }, [
+            el('label', { for: 'sms-paste', textContent: 'Paste bKash / Nagad / Rocket SMS' }),
+            el('textarea', {
+              id: 'sms-paste',
+              placeholder: 'Paste payment SMS here to auto-fill Method, Amount, TrxID, and Sender…',
+              value: state.smsText,
+              onInput: (e) => { state.smsText = e.target.value; },
+            }),
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--secondary btn--sm',
+            textContent: 'Parse SMS Automatically',
+            onClick: handleParseSms,
+          }),
+          el('div', { className: 'grid-2' }, [
+            el('div', { className: 'field' }, [
+              el('label', { for: 'rc-method', textContent: 'Gateway' }),
+              el('select', {
+                id: 'rc-method',
+                value: rd.method,
+                onChange: (e) => { rd.method = e.target.value; },
+              }, GATEWAY_METHODS.map((m) => el('option', { value: m.id, textContent: m.shortTag }))),
+            ]),
+            formField('Amount (৳)', 'rc-amount', 'number', rd.amount, (v) => { rd.amount = v; }),
+          ]),
+          el('div', { className: 'grid-2' }, [
+            formField('TrxID (Uppercase)', 'rc-trx', 'text', rd.trxId, (v) => { rd.trxId = v; }, { placeholder: 'e.g. BL93X7K2Q1' }),
+            formField('Sender Number', 'rc-sender', 'text', rd.sender, (v) => { rd.sender = v; }, { placeholder: '017XXXXXXXX' }),
+          ]),
+          el('button', {
+            type: 'button',
+            className: 'btn btn--primary',
+            disabled: state.busyKey === 'add_receipt',
+            textContent: state.busyKey === 'add_receipt' ? 'Syncing…' : 'Add to Auto-Verify Pool',
+            onClick: handleAddGatewayReceipt,
+          }),
+        ]),
+      ]),
+
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('h2', { className: 'card-title', textContent: `Synced Receipts (${state.gatewayReceipts.length})` }),
+        ]),
+        state.gatewayReceipts.length === 0
+          ? el('div', { className: 'empty-state', textContent: 'No receipts in the auto-verify pool yet.' })
+          : el('div', { className: 'table-wrap' }, [
+              el('table', { className: 'data-table data-table--compact' }, [
+                el('thead', null, [
+                  el('tr', null, [
+                    el('th', { textContent: 'TrxID / Method' }),
+                    el('th', { className: 'text-right', textContent: 'Amount' }),
+                    el('th', { textContent: 'State' }),
+                    el('th', { className: 'text-right', textContent: 'Action' }),
+                  ]),
+                ]),
+                el('tbody', null, state.gatewayReceipts.slice(0, 40).map((r) =>
+                  el('tr', null, [
+                    el('td', null, [
+                      el('div', { className: 'mono', style: { fontWeight: '600', fontSize: '12px' }, textContent: r.trxKey }),
+                      el('div', { className: 'cell-sub', textContent: `${r.method} · ${r.senderNumber || 'No sender'}` }),
+                    ]),
+                    el('td', { className: 'text-right mono', textContent: formatMoney(r.amount) }),
+                    el('td', null, [
+                      el('span', {
+                        className: `status-text ${r.claimed ? 'status-text--muted' : 'status-text--green'}`,
+                        textContent: r.claimed ? 'CLAIMED' : 'READY',
+                      }),
+                    ]),
+                    el('td', { className: 'text-right' }, [
+                      el('button', {
+                        type: 'button',
+                        className: 'btn btn--danger-outline btn--sm',
+                        textContent: 'Remove',
+                        onClick: async () => {
+                          try {
+                            await deleteDoc(doc(state.db, 'gatewayReceipts', r.trxKey));
+                            showToast(`Removed receipt ${r.trxKey}.`, 'info');
+                          } catch (err) {
+                            handleFirestoreError(err, 'delete', `gatewayReceipts/${r.trxKey}`);
+                          }
+                        },
+                      }),
+                    ]),
+                  ])
+                )),
+              ]),
+            ]),
+      ]),
+    ])
+  );
+
+  return root;
+}
+
+async function handleSaveGatewayMethod(meta) {
+  const d = state.gatewayDrafts[meta.id];
+  if (d.enabled && d.receivingNumber.trim().length < 3) {
+    showToast(`Enter a receiving number/ID before enabling ${meta.shortTag}.`, 'warning');
+    return;
+  }
+  state.busyKey = `gw_${meta.id}`;
+  renderActiveSection();
+  try {
+    await setDoc(doc(state.db, 'paymentMethods', meta.id), {
+      id: meta.id,
+      label: meta.label,
+      enabled: Boolean(d.enabled),
+      receivingNumber: d.receivingNumber.trim().slice(0, 60),
+      accountType: (d.accountType.trim() || meta.defaultType).slice(0, 30),
+      instructions: d.instructions.trim().slice(0, 200),
+      updatedAt: serverTimestamp(),
+    });
+    d._dirty = false;
+    showToast(`${meta.shortTag} updated (${d.enabled ? 'Enabled' : 'Hidden'}).`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'write', `paymentMethods/${meta.id}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+function handleParseSms() {
+  const raw = state.smsText.trim();
+  if (!raw) {
+    showToast('Paste an SMS message first.', 'warning');
+    return;
+  }
+  const lower = raw.toLowerCase();
+  if (lower.includes('nagad')) state.receiptDraft.method = 'nagad';
+  else if (lower.includes('rocket')) state.receiptDraft.method = 'rocket';
+  else if (lower.includes('binance') || lower.includes('usdt')) state.receiptDraft.method = 'binance';
+  else if (lower.includes('upi')) state.receiptDraft.method = 'upi';
+  else state.receiptDraft.method = 'bkash';
+
+  const amtMatch = raw.match(/(?:tk|bdt|৳|inr|rs\.?|usdt)\s*([\d,]+(?:\.\d{1,2})?)/i);
+  if (amtMatch) state.receiptDraft.amount = amtMatch[1].replace(/,/g, '');
+
+  const trxMatch = raw.match(/(?:trxid|txnid|txn\s*id|transaction\s*id|ref(?:erence)?)[\s:.\-#]*([A-Z0-9_-]{4,40})/i);
+  if (trxMatch) state.receiptDraft.trxId = trxMatch[1].toUpperCase();
+
+  const phoneMatch = raw.match(/(?:\+?88)?(01[3-9]\d{8})/);
+  if (phoneMatch) state.receiptDraft.sender = phoneMatch[1];
+
+  showToast('Parsed SMS fields — verify and click Add to Pool.', 'info');
+  renderActiveSection();
+}
+
+async function handleAddGatewayReceipt() {
+  const trxKey = state.receiptDraft.trxId.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const amount = Number(state.receiptDraft.amount || 0);
+  if (trxKey.length < 4 || trxKey.length > 40) {
+    showToast('TrxID must be 4–40 characters (A-Z, 0-9, _, -).', 'warning');
+    return;
+  }
+  if (!Number.isFinite(amount) || amount < 10 || amount > 100000) {
+    showToast('Amount must be between ৳10 and ৳100,000.', 'warning');
+    return;
+  }
+  state.busyKey = 'add_receipt';
+  renderActiveSection();
+  try {
+    await setDoc(doc(state.db, 'gatewayReceipts', trxKey), {
+      trxKey,
+      method: state.receiptDraft.method,
+      amount,
+      senderNumber: state.receiptDraft.sender.trim().slice(0, 40),
+      claimed: false,
+      createdAt: serverTimestamp(),
+    });
+    state.receiptDraft = { ...state.receiptDraft, trxId: '', sender: '' };
+    state.smsText = '';
+    showToast(`Receipt ${trxKey} added to auto-verify pool.`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'create', `gatewayReceipts/${trxKey}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+// ============================================================
+// 7. FINANCE SECTION (Deposit & Withdrawal Queue)
+// ============================================================
+
+function renderFinanceSection() {
+  const m = computeMetrics();
+  const root = el('div', { className: 'stack-md' });
+  root.appendChild(
+    pageHeader(
+      'Finance Queue',
+      `Approved Deposits: ${formatMoney(m.totalApprovedDeposits)} · Approved Withdrawals: ${formatMoney(m.totalApprovedWithdrawals)} · Pending: ${m.pendingTotalCount}`
+    )
+  );
+
+  const filtered = state.transactions.filter((tx) => {
+    if (state.financeFilter === 'pending' && tx.status !== 'pending') return false;
+    if (state.financeTypeFilter === 'deposit' && tx.type !== 'deposit') return false;
+    if (state.financeTypeFilter === 'withdrawal' && tx.type !== 'withdrawal') return false;
+    return true;
+  });
+
+  const card = el('div', { className: 'card' }, [
+    el('div', { className: 'toolbar' }, [
+      el('div', { className: 'segment-group' }, [
+        el('button', {
+          type: 'button',
+          className: `segment-btn${state.financeFilter === 'pending' ? ' active' : ''}`,
+          textContent: `Pending (${m.pendingTotalCount})`,
+          onClick: () => { state.financeFilter = 'pending'; renderActiveSection(); },
+        }),
+        el('button', {
+          type: 'button',
+          className: `segment-btn${state.financeFilter === 'all' ? ' active' : ''}`,
+          textContent: `All Ledger (${state.transactions.length})`,
+          onClick: () => { state.financeFilter = 'all'; renderActiveSection(); },
+        }),
+      ]),
+      el('div', { className: 'segment-group' }, [
+        ['all', 'All Types'],
+        ['deposit', 'Deposits'],
+        ['withdrawal', 'Withdrawals'],
+      ].map(([val, lbl]) =>
+        el('button', {
+          type: 'button',
+          className: `segment-btn${state.financeTypeFilter === val ? ' active' : ''}`,
+          textContent: lbl,
+          onClick: () => { state.financeTypeFilter = val; renderActiveSection(); },
+        })
+      )),
+    ]),
+    filtered.length === 0
+      ? el('div', { className: 'empty-state', textContent: 'No transactions in this queue view.' })
+      : el('div', { className: 'table-wrap' }, [
+          el('table', { className: 'data-table' }, [
+            el('thead', null, [
+              el('tr', null, [
+                el('th', { textContent: 'Player' }),
+                el('th', { textContent: 'Type / Method' }),
+                el('th', { textContent: 'Reference' }),
+                el('th', { className: 'text-right', textContent: 'Amount' }),
+                el('th', { textContent: 'Status' }),
+                el('th', { className: 'text-right', textContent: 'Actions' }),
+              ]),
+            ]),
+            el('tbody', null, filtered.slice(0, 120).map((tx) => {
+              const canAct = tx.status === 'pending' && (tx.type === 'deposit' || tx.type === 'withdrawal');
+              return el('tr', null, [
+                el('td', null, [
+                  el('div', { className: 'cell-primary', textContent: tx.accountName || 'Player' }),
+                  el('div', { className: 'cell-sub mono', textContent: `${tx.playerCode || '—'} · ${formatDateTime(tx.createdAt)}` }),
+                ]),
+                el('td', null, [
+                  el('div', { style: { fontWeight: '600' }, textContent: String(tx.type || '').replace('_', ' ').toUpperCase() }),
+                  el('div', { className: 'cell-sub', textContent: tx.method || '—' }),
+                ]),
+                el('td', null, [
+                  el('div', { className: 'mono', style: { fontSize: '12px' }, textContent: tx.trxReference || tx.accountNumber || '—' }),
+                  tx.adminNote && el('div', { className: 'cell-sub', textContent: tx.adminNote }),
+                ]),
+                el('td', { className: 'text-right mono', style: { fontWeight: '700' }, textContent: formatMoney(tx.amount) }),
+                el('td', null, [
+                  el('span', {
+                    className: `status-text ${tx.status === 'approved' ? 'status-text--green' : tx.status === 'pending' ? 'status-text--amber' : 'status-text--red'}`,
+                    textContent: (tx.status || '').toUpperCase(),
+                  }),
+                ]),
+                el('td', { className: 'text-right' }, [
+                  canAct
+                    ? el('div', { className: 'row-wrap', style: { justifyContent: 'flex-end' } }, [
+                        el('button', {
+                          type: 'button',
+                          className: 'btn btn--success btn--sm',
+                          disabled: state.busyKey === `tx_${tx.id}`,
+                          textContent: 'Approve',
+                          onClick: () => handleProcessTransaction(tx, 'approved'),
+                        }),
+                        el('button', {
+                          type: 'button',
+                          className: 'btn btn--danger-outline btn--sm',
+                          disabled: state.busyKey === `tx_${tx.id}`,
+                          textContent: 'Reject',
+                          onClick: () => handleProcessTransaction(tx, 'rejected'),
+                        }),
+                      ])
+                    : el('span', { className: 'cell-sub', textContent: 'Settled' }),
+                ]),
+              ]);
+            })),
+          ]),
+        ]),
+  ]);
+
+  root.appendChild(card);
+  return root;
+}
+
+async function handleProcessTransaction(tx, decision) {
+  state.busyKey = `tx_${tx.id}`;
+  renderActiveSection();
+  try {
+    const userSnap = await getDoc(doc(state.db, 'users', tx.uid));
+    const uData = userSnap.exists() ? userSnap.data() : null;
+    const batch = writeBatch(state.db);
+    const amt = Number(tx.amount || 0);
+
+    batch.update(doc(state.db, 'transactions', tx.id), {
+      status: decision,
+      adminNote: (decision === 'approved' ? 'Approved via Operations Console' : 'Rejected via Operations Console').slice(0, 200),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (uData && tx.type === 'deposit' && decision === 'approved') {
+      batch.update(doc(state.db, 'users', tx.uid), {
+        walletBalance: Number((Number(uData.walletBalance || 0) + amt).toFixed(2)),
+        updatedAt: serverTimestamp(),
+      });
+
+      // 5% referral commission if referred
+      if (uData.referredByUid) {
+        const comm = Number((amt * 0.05).toFixed(2));
+        if (comm > 0) {
+          const refUserSnap = await getDoc(doc(state.db, 'users', uData.referredByUid));
+          if (refUserSnap.exists()) {
+            const refU = refUserSnap.data();
+            const commTxId = generateSafeId('tx');
+            batch.set(doc(state.db, 'transactions', commTxId), {
+              id: commTxId,
+              uid: refU.uid,
+              playerCode: refU.playerCode,
+              accountName: refU.displayName,
+              type: 'referral_commission',
+              amount: comm,
+              method: 'referral',
+              sourceUid: tx.uid,
+              sourceTxId: tx.id,
+              status: 'approved',
+              adminNote: `5% referral bonus from ${tx.playerCode}`.slice(0, 200),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            batch.update(doc(state.db, 'users', refU.uid), {
+              walletBalance: Number((Number(refU.walletBalance || 0) + comm).toFixed(2)),
+              referralEarnings: Number((Number(refU.referralEarnings || 0) + comm).toFixed(2)),
+              updatedAt: serverTimestamp(),
+            });
+            const refDocRef = doc(state.db, 'referrals', tx.uid);
+            const refDocSnap = await getDoc(refDocRef);
+            if (refDocSnap.exists()) {
+              batch.update(refDocRef, {
+                totalCommissionEarned: Number((Number(refDocSnap.data().totalCommissionEarned || 0) + comm).toFixed(2)),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+        }
+      }
+    }
+
+    if (uData && tx.type === 'withdrawal' && decision === 'rejected') {
+      batch.update(doc(state.db, 'users', tx.uid), {
+        walletBalance: Number((Number(uData.walletBalance || 0) + amt).toFixed(2)),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const nid = generateSafeId('notif');
+    batch.set(doc(state.db, 'notifications', nid), {
+      id: nid,
+      targetUid: tx.uid,
+      title: `${tx.type === 'deposit' ? 'Deposit' : 'Withdrawal'} ${decision === 'approved' ? 'Approved' : 'Rejected'}`.slice(0, 80),
+      body: (tx.type === 'deposit'
+        ? decision === 'approved'
+          ? `${formatMoney(amt)} has been added to your wallet.`
+          : `Your ${formatMoney(amt)} deposit request was rejected. Contact support if needed.`
+        : decision === 'approved'
+          ? `Your ${formatMoney(amt)} withdrawal has been sent to ${tx.accountNumber || tx.method}.`
+          : `Your ${formatMoney(amt)} withdrawal was rejected and refunded to your wallet.`
+      ).slice(0, 300),
+      category: 'finance',
+      isRead: false,
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    showToast(`${tx.type} ${decision} (${formatMoney(amt)}).`, 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'update', `transactions/${tx.id}`);
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+// ============================================================
+// 8. BROADCAST ALERTS SECTION
+// ============================================================
+
+function renderBroadcastSection() {
+  const root = el('div', { className: 'stack-md' });
+  const bd = state.broadcastDraft;
+  root.appendChild(
+    pageHeader(
+      'Broadcast Notifications',
+      'Send real-time alerts to all players or a specific user UID (also triggers phone push notifications).'
+    )
+  );
+
+  root.appendChild(
+    el('form', {
+      className: 'card',
+      style: { maxWidth: '680px' },
+      onSubmit: (e) => {
+        e.preventDefault();
+        handleSendBroadcast();
+      },
+    }, [
+      el('div', { className: 'card-header' }, [
+        el('h2', { className: 'card-title', textContent: 'Compose Notification' }),
+      ]),
+      el('div', { className: 'card-body stack-sm' }, [
+        el('div', { className: 'grid-2' }, [
+          el('div', { className: 'field' }, [
+            el('label', { for: 'bc-target', textContent: 'Recipient' }),
+            el('select', {
+              id: 'bc-target',
+              value: bd.targetUid,
+              onChange: (e) => { bd.targetUid = e.target.value; },
+            }, [
+              el('option', { value: 'all', textContent: 'All Players (Broadcast)' }),
+              ...state.users.map((u) =>
+                el('option', { value: u.uid, textContent: `${u.displayName} (${u.playerCode})` })
+              ),
+            ]),
+          ]),
+          el('div', { className: 'field' }, [
+            el('label', { for: 'bc-cat', textContent: 'Category' }),
+            el('select', {
+              id: 'bc-cat',
+              value: bd.category,
+              onChange: (e) => { bd.category = e.target.value; },
+            }, [
+              el('option', { value: 'system', textContent: 'System Announcement' }),
+              el('option', { value: 'match', textContent: 'Match Alert' }),
+              el('option', { value: 'finance', textContent: 'Finance / Bonus' }),
+              el('option', { value: 'security', textContent: 'Security Notice' }),
+            ]),
+          ]),
+        ]),
+        formField('Headline (max 80 chars)', 'bc-title', 'text', bd.title, (v) => { bd.title = v; }, { placeholder: 'e.g. Big Weekend Tournament Open!', required: true }),
+        el('div', { className: 'field' }, [
+          el('label', { for: 'bc-body', textContent: 'Message (max 300 chars)' }),
+          el('textarea', {
+            id: 'bc-body',
+            maxlength: '300',
+            required: true,
+            placeholder: 'Write the full notification message…',
+            value: bd.body,
+            onInput: (e) => { bd.body = e.target.value; },
+          }),
+        ]),
+        el('button', {
+          type: 'submit',
+          className: 'btn btn--primary btn--lg',
+          disabled: state.busyKey === 'send_bc',
+          textContent: state.busyKey === 'send_bc' ? 'Sending…' : 'Send Notification',
+        }),
+      ]),
+    ])
+  );
+
+  return root;
+}
+
+async function handleSendBroadcast() {
+  const title = state.broadcastDraft.title.trim().slice(0, 80);
+  const body = state.broadcastDraft.body.trim().slice(0, 300);
+  if (!title || !body) {
+    showToast('Enter both headline and message.', 'warning');
+    return;
+  }
+  state.busyKey = 'send_bc';
+  renderActiveSection();
+  try {
+    const nid = generateSafeId('notif');
+    await setDoc(doc(state.db, 'notifications', nid), {
+      id: nid,
+      targetUid: state.broadcastDraft.targetUid || 'all',
+      title,
+      body,
+      category: state.broadcastDraft.category || 'system',
+      isRead: false,
+      createdAt: serverTimestamp(),
+    });
+    state.broadcastDraft.title = '';
+    state.broadcastDraft.body = '';
+    showToast('Notification dispatched live!', 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'create', 'notifications');
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+// ============================================================
+// 9. SETTINGS SECTION (Complete App Controls)
+// ============================================================
+
+function renderSettingsSection() {
+  const root = el('div', { className: 'stack-md' });
+  const s = state.settingsDraft;
+  const markDirty = () => { state.settingsDirty = true; };
+
+  root.appendChild(
+    pageHeader(
+      'App Settings & Controls',
+      'Theme, minimum withdrawal, app update prompt, maintenance mode, banner slider, mode switches, support & popup.',
+      [
+        el('button', {
+          type: 'button',
+          className: 'btn btn--primary',
+          disabled: state.busyKey === 'save_settings',
+          textContent: state.busyKey === 'save_settings' ? 'Saving…' : 'Save All Settings',
+          onClick: handleSaveSettings,
+        }),
+      ]
+    )
+  );
+
+  // 1. Minimum Withdrawal & Update & Maintenance
+  root.appendChild(
+    el('div', { className: 'grid-2' }, [
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('h2', { className: 'card-title', textContent: 'Minimum Withdrawal Limit' }),
+        ]),
+        el('div', { className: 'card-body stack-sm' }, [
+          formField('Minimum Withdrawal Amount (৳)', 'st-minwd', 'number', String(s.minWithdrawal ?? 50), (v) => {
+            s.minWithdrawal = Math.max(10, Number(v || 50));
+            markDirty();
+          }),
+          el('div', { className: 'row-wrap' }, [50, 100, 200, 500].map((preset) =>
+            el('button', {
+              type: 'button',
+              className: `btn ${Number(s.minWithdrawal) === preset ? 'btn--primary' : 'btn--secondary'} btn--sm`,
+              textContent: formatMoney(preset),
+              onClick: () => {
+                s.minWithdrawal = preset;
+                markDirty();
+                renderActiveSection();
+              },
+            })
+          )),
+        ]),
+      ]),
+
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('h2', { className: 'card-title', textContent: 'App Color Theme' }),
+        ]),
+        el('div', { className: 'card-body' }, [
+          el('div', { className: 'theme-grid' }, APP_THEMES.map((th) =>
+            el('button', {
+              type: 'button',
+              className: `theme-card${s.appTheme === th.id ? ' active' : ''}`,
+              onClick: () => {
+                s.appTheme = th.id;
+                markDirty();
+                renderActiveSection();
+              },
+            }, [
+              el('div', { className: 'theme-swatches' }, [
+                el('span', { className: 'swatch-dot', style: { background: th.bgHex } }),
+                el('span', { className: 'swatch-dot', style: { background: th.accentHex } }),
+                el('span', { className: 'swatch-dot', style: { background: th.secondaryHex } }),
+              ]),
+              el('div', { style: { fontWeight: '700', fontSize: '13px' }, textContent: th.label }),
+              el('div', { className: 'cell-sub', textContent: th.description }),
+            ])
+          )),
+        ]),
+      ]),
+    ])
+  );
+
+  // 2. App Update System & Maintenance Mode
+  root.appendChild(
+    el('div', { className: 'grid-2' }, [
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('h2', { className: 'card-title', textContent: 'App Update System' }),
+          el('span', {
+            className: `status-text ${s.appUpdateEnabled ? 'status-text--amber' : 'status-text--muted'}`,
+            textContent: s.appUpdateEnabled ? 'ACTIVE' : 'OFF',
+          }),
+        ]),
+        el('div', { className: 'card-body stack-sm' }, [
+          toggleRow('Force App Update Screen', 'Shows update notice and Update Now button to all players', Boolean(s.appUpdateEnabled), (checked) => {
+            s.appUpdateEnabled = checked;
+            markDirty();
+            renderActiveSection();
+          }),
+          el('div', { className: 'grid-2' }, [
+            formField('Version Label', 'st-upver', 'text', s.appUpdateVersion || '', (v) => { s.appUpdateVersion = v; markDirty(); }, { placeholder: 'v2.0.0' }),
+            formField('Download / Update Link', 'st-upurl', 'url', s.appUpdateUrl || '', (v) => { s.appUpdateUrl = v; markDirty(); }, { placeholder: 'https://...' }),
+          ]),
+          formField('Update Headline', 'st-uptitle', 'text', s.appUpdateTitle || '', (v) => { s.appUpdateTitle = v; markDirty(); }),
+          el('div', { className: 'field' }, [
+            el('label', { for: 'st-upbody', textContent: 'Update Notes / Message' }),
+            el('textarea', {
+              id: 'st-upbody',
+              maxlength: '1500',
+              value: s.appUpdateBody || '',
+              onInput: (e) => { s.appUpdateBody = e.target.value; markDirty(); },
+            }),
+          ]),
+        ]),
+      ]),
+
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('h2', { className: 'card-title', textContent: 'App Off / Maintenance Mode' }),
+          el('span', {
+            className: `status-text ${s.appMaintenanceEnabled ? 'status-text--red' : 'status-text--green'}`,
+            textContent: s.appMaintenanceEnabled ? 'APP OFF' : 'APP ONLINE',
+          }),
+        ]),
+        el('div', { className: 'card-body stack-sm' }, [
+          toggleRow('Turn Off App (Maintenance)', 'Displays countdown timer and Official Channel button', Boolean(s.appMaintenanceEnabled), (checked) => {
+            s.appMaintenanceEnabled = checked;
+            markDirty();
+            renderActiveSection();
+          }),
+          formField('Maintenance Headline', 'st-mnt-title', 'text', s.appMaintenanceTitle || '', (v) => { s.appMaintenanceTitle = v; markDirty(); }),
+          formField('Reopen Date & Time (Countdown)', 'st-mnt-iso', 'datetime-local', s.reopenLocal || '', (v) => { s.reopenLocal = v; markDirty(); }),
+          el('div', { className: 'row-wrap' }, [
+            { label: '+30m', ms: 30 * 60_000 },
+            { label: '+1h', ms: 60 * 60_000 },
+            { label: '+3h', ms: 180 * 60_000 },
+            { label: '+12h', ms: 720 * 60_000 },
+          ].map((p) =>
+            el('button', {
+              type: 'button',
+              className: 'btn btn--secondary btn--sm',
+              textContent: p.label,
+              onClick: () => {
+                s.reopenLocal = toLocalDateTimeInput(Date.now() + p.ms);
+                markDirty();
+                renderActiveSection();
+              },
+            })
+          )),
+          el('div', { className: 'field' }, [
+            el('label', { for: 'st-mnt-reason', textContent: 'Maintenance Reason' }),
+            el('textarea', {
+              id: 'st-mnt-reason',
+              maxlength: '1000',
+              value: s.appMaintenanceReason || '',
+              onInput: (e) => { s.appMaintenanceReason = e.target.value; markDirty(); },
+            }),
+          ]),
+        ]),
+      ]),
+    ])
+  );
+
+  // 3. Arena Banner Slider & Support & Mode Visibility
+  root.appendChild(
+    el('div', { className: 'grid-2' }, [
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('h2', { className: 'card-title', textContent: 'Arena Banner & Cards' }),
+        ]),
+        el('div', { className: 'card-body stack-sm' }, [
+          toggleRow('Arena Banner Slider', 'Show promo image slider on top of Arena', Boolean(s.arenaBannerEnabled), (checked) => {
+            s.arenaBannerEnabled = checked;
+            markDirty();
+          }),
+          toggleRow('Support Card in Arena', 'Display quick Telegram support card', Boolean(s.supportCardEnabled), (checked) => {
+            s.supportCardEnabled = checked;
+            markDirty();
+          }),
+          toggleRow('Tutorial Video Card', 'Show How To Play / Tutorial link card', Boolean(s.tutorialEnabled), (checked) => {
+            s.tutorialEnabled = checked;
+            markDirty();
+          }),
+          formField('Tutorial Video URL', 'st-tut', 'url', s.tutorialUrl || '', (v) => { s.tutorialUrl = v; markDirty(); }, { placeholder: 'https://youtube.com/...' }),
+          el('div', { className: 'field' }, [
+            el('label', { for: 'st-slides', textContent: 'Banner Slide URLs (one per line, max 5)' }),
+            el('textarea', {
+              id: 'st-slides',
+              value: s.bannerUrlsText || '',
+              onInput: (e) => { s.bannerUrlsText = e.target.value; markDirty(); },
+            }),
+          ]),
+        ]),
+      ]),
+
+      el('div', { className: 'card' }, [
+        el('div', { className: 'card-header' }, [
+          el('h2', { className: 'card-title', textContent: 'Support Links & Welcome Popup' }),
+        ]),
+        el('div', { className: 'card-body stack-sm' }, [
+          formField('Support Telegram (@username or URL)', 'st-tg', 'text', s.supportTelegram || '', (v) => { s.supportTelegram = v; markDirty(); }),
+          el('div', { className: 'grid-2' }, [
+            formField('Official Channel Label', 'st-oc-l', 'text', s.officialChannelLabel || '', (v) => { s.officialChannelLabel = v; markDirty(); }),
+            formField('Official Channel URL', 'st-oc-u', 'text', s.officialChannelUrl || '', (v) => { s.officialChannelUrl = v; markDirty(); }),
+          ]),
+          el('div', { className: 'grid-2' }, [
+            formField('Support Group Label', 'st-sg-l', 'text', s.supportGroupLabel || '', (v) => { s.supportGroupLabel = v; markDirty(); }),
+            formField('Support Group URL', 'st-sg-u', 'text', s.supportGroupUrl || '', (v) => { s.supportGroupUrl = v; markDirty(); }),
+          ]),
+          toggleRow('Post-Login Welcome Popup', 'Show announcement modal after sign-in', Boolean(s.popupEnabled), (checked) => {
+            s.popupEnabled = checked;
+            markDirty();
+          }),
+          formField('Popup Title', 'st-pop-t', 'text', s.welcomeTitle || '', (v) => { s.welcomeTitle = v; markDirty(); }),
+          el('div', { className: 'field' }, [
+            el('label', { for: 'st-pop-b', textContent: 'Popup Body' }),
+            el('textarea', {
+              id: 'st-pop-b',
+              maxlength: '1000',
+              value: s.welcomeBody || '',
+              onInput: (e) => { s.welcomeBody = e.target.value; markDirty(); },
+            }),
+          ]),
+        ]),
+      ]),
+    ])
+  );
+
+  // 4. Category & Sub-Mode Visibility Toggles
+  const disabledSet = new Set(s.disabledSubModes || []);
+  root.appendChild(
+    el('div', { className: 'card' }, [
+      el('div', { className: 'card-header' }, [
+        el('div', null, [
+          el('h2', { className: 'card-title', textContent: 'Match Mode ON / OFF Controls' }),
+          el('p', { className: 'card-subtitle', textContent: 'Toggle which Arena modes are visible to players' }),
+        ]),
+      ]),
+      el('div', { className: 'card-body grid-2' }, ARENA_CATEGORIES.map((cat) =>
+        el('div', { className: 'stack-xs' }, [
+          el('div', { style: { fontWeight: '700', fontSize: '13px', marginBottom: '4px' }, textContent: cat.title }),
+          ...cat.subModes.map((smId) => {
+            const meta = SUB_MODE_META[smId];
+            const isEnabled = !disabledSet.has(smId);
+            return toggleRow(meta.label, isEnabled ? 'Visible in Arena' : 'Hidden', isEnabled, (checked) => {
+              const next = new Set(s.disabledSubModes || []);
+              if (checked) next.delete(smId);
+              else next.add(smId);
+              s.disabledSubModes = Array.from(next);
+              markDirty();
+              renderActiveSection();
+            });
+          }),
+        ])
+      )),
+    ])
+  );
+
+  return root;
+}
+
+async function handleSaveSettings() {
+  const s = state.settingsDraft;
+  const slideUrls = String(s.bannerUrlsText || '')
+    .split('\n')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 5)
+    .map((x) => x.slice(0, 500));
+
+  const minWd = Math.max(10, Math.min(100000, Math.round(Number(s.minWithdrawal || 50))));
+  const reopenIso = s.reopenLocal ? new Date(s.reopenLocal).toISOString().slice(0, 40) : '';
+
+  state.busyKey = 'save_settings';
+  renderActiveSection();
+  try {
+    await setDoc(doc(state.db, 'appSettings', 'public'), {
+      supportTelegram: String(s.supportTelegram || '').trim().slice(0, 64),
+      welcomeTitle: (String(s.welcomeTitle || '').trim() || 'Welcome to FF-OPS Arena').slice(0, 100),
+      welcomeBody: (String(s.welcomeBody || '').trim() || DEFAULT_APP_CONFIG.welcomeBody).slice(0, 1000),
+      officialChannelLabel: (String(s.officialChannelLabel || '').trim() || 'Join Official Channel').slice(0, 40),
+      officialChannelUrl: String(s.officialChannelUrl || '').trim().slice(0, 200),
+      supportGroupLabel: (String(s.supportGroupLabel || '').trim() || 'Support Group').slice(0, 40),
+      supportGroupUrl: String(s.supportGroupUrl || '').trim().slice(0, 200),
+      popupEnabled: Boolean(s.popupEnabled),
+      appTheme: APP_THEMES.some((t) => t.id === s.appTheme) ? s.appTheme : 'emerald_ops',
+      arenaBannerEnabled: Boolean(s.arenaBannerEnabled),
+      arenaBannerImage: (slideUrls[0] || DEFAULT_APP_CONFIG.arenaBannerImage).slice(0, 500),
+      arenaBannerImages: slideUrls,
+      arenaBannerTag: String(s.arenaBannerTag || DEFAULT_APP_CONFIG.arenaBannerTag).slice(0, 60),
+      arenaBannerTitle: String(s.arenaBannerTitle || DEFAULT_APP_CONFIG.arenaBannerTitle).slice(0, 120),
+      arenaBannerSubtitle: String(s.arenaBannerSubtitle || DEFAULT_APP_CONFIG.arenaBannerSubtitle).slice(0, 300),
+      supportCardEnabled: Boolean(s.supportCardEnabled),
+      tutorialEnabled: Boolean(s.tutorialEnabled),
+      tutorialUrl: String(s.tutorialUrl || '').trim().slice(0, 300),
+      disabledSubModes: (s.disabledSubModes || []).slice(0, 20),
+      minWithdrawal: minWd,
+      appUpdateEnabled: Boolean(s.appUpdateEnabled),
+      appUpdateVersion: String(s.appUpdateVersion || 'v2.0.0').trim().slice(0, 30),
+      appUpdateTitle: String(s.appUpdateTitle || 'New Update Available!').trim().slice(0, 120),
+      appUpdateBody: String(s.appUpdateBody || '').trim().slice(0, 1500),
+      appUpdateUrl: String(s.appUpdateUrl || '').trim().slice(0, 400),
+      appMaintenanceEnabled: Boolean(s.appMaintenanceEnabled),
+      appMaintenanceTitle: String(s.appMaintenanceTitle || 'অ্যাপটি এখন বন্ধ আছে').trim().slice(0, 120),
+      appMaintenanceReason: String(s.appMaintenanceReason || '').trim().slice(0, 1000),
+      appMaintenanceReopenIso: reopenIso,
+      updatedAt: serverTimestamp(),
+    });
+    state.settingsDirty = false;
+    showToast('All app settings saved live!', 'success');
+  } catch (err) {
+    handleFirestoreError(err, 'write', 'appSettings/public');
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
+}
+
+// ============================================================
+// Form Component Helpers
+// ============================================================
+
+function formField(label, id, type, value, onInput, opts = {}) {
+  return el('div', { className: 'field' }, [
+    el('label', { for: id, textContent: label }),
+    el('input', {
+      id,
+      type,
+      value: value ?? '',
+      placeholder: opts.placeholder || '',
+      required: Boolean(opts.required),
+      onInput: (e) => onInput(e.target.value),
+    }),
+  ]);
+}
+
+function toggleRow(title, desc, checked, onChange) {
+  return el('label', { className: 'toggle-row' }, [
+    el('div', null, [
+      el('div', { className: 'toggle-title', textContent: title }),
+      desc && el('div', { className: 'toggle-desc', textContent: desc }),
+    ]),
+    el('span', { className: 'switch' }, [
+      el('input', {
+        type: 'checkbox',
+        checked: Boolean(checked),
+        onChange: (e) => onChange(Boolean(e.target.checked)),
+      }),
+      el('span', { className: 'switch-track' }),
+    ]),
+  ]);
+}
+
+// ============================================================
+// Bootstrap & Event Wiring
+// ============================================================
+
+async function verifyAdminAndEnter(user) {
+  state.user = user;
+  const isSuper = Boolean(user.emailVerified && String(user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL);
+  let isSubAdmin = false;
+  if (!isSuper) {
+    try {
+      const admSnap = await getDoc(doc(state.db, 'admins', user.uid));
+      isSubAdmin = admSnap.exists();
+    } catch {
+      isSubAdmin = false;
+    }
+  }
+  if (!isSuper && !isSubAdmin) {
+    clearSubscriptions();
+    setAuthView('denied', `Signed in as ${user.email || user.uid}. This account is not registered as an administrator.`);
+    return;
+  }
+
+  state.isSuperAdmin = isSuper;
+  setAuthView('console');
+  syncTopbarLabels();
+  renderDrawerNav();
+  startCoreSubscriptions();
+  renderActiveSection();
+}
+
+async function downloadStandaloneHtml() {
+  if (window.location.protocol === 'content:' || window.location.protocol === 'file:') {
+    showToast('এই ফাইলটি ইতিমধ্যেই আপনার ফোনে ডাউনলোড করা আছে।', 'info');
+    return;
+  }
+  try {
+    const cleanUrl = window.location.href.split('#')[0].split('?')[0];
+    const res = await fetch(cleanUrl, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    const blob = new Blob([text], { type: 'text/html;charset=utf-8' });
+    const objUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objUrl;
+    link.download = 'index.html';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+    showToast('Downloaded standalone index.html!', 'success');
+  } catch (err) {
+    const fallback = document.createElement('a');
+    fallback.href = './download';
+    fallback.download = 'index.html';
+    document.body.appendChild(fallback);
+    fallback.click();
+    fallback.remove();
+    showToast('Starting index.html download…', 'info');
+    console.warn('Blob download fallback:', err);
+  }
+}
+
+function bindStaticEvents() {
+  document.getElementById('menu-toggle-btn')?.addEventListener('click', openDrawer);
+  document.getElementById('drawer-close-btn')?.addEventListener('click', closeDrawer);
+  document.getElementById('drawer-backdrop')?.addEventListener('click', closeDrawer);
+  document.getElementById('refresh-btn')?.addEventListener('click', manualRefresh);
+  document.getElementById('download-html-btn')?.addEventListener('click', downloadStandaloneHtml);
+  document.getElementById('drawer-download-btn')?.addEventListener('click', downloadStandaloneHtml);
+  document.getElementById('auth-download-btn')?.addEventListener('click', downloadStandaloneHtml);
+
+  document.getElementById('brand-home-link')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    navigateTo('dashboard');
+  });
+
+  const doSignOut = async () => {
+    clearSubscriptions();
+    state.user = null;
+    state.isSuperAdmin = false;
+    await signOut(state.auth);
+    setAuthView('signin');
+  };
+
+  document.getElementById('signout-btn')?.addEventListener('click', doSignOut);
+  document.getElementById('drawer-signout-btn')?.addEventListener('click', doSignOut);
+  document.getElementById('denied-signout-btn')?.addEventListener('click', doSignOut);
+
+  document.getElementById('google-signin-btn')?.addEventListener('click', async () => {
+    const proto = window.location.protocol;
+    if (proto === 'content:' || proto === 'file:') {
+      setAuthError(
+        'Google লগইন ফোনের অফলাইন ফাইল (content:// / file://) থেকে কাজ করে না। ফাইলটি Netlify Drop, Vercel, cPanel বা InfinityFree ইত্যাদি হোস্টিংয়ে আপলোড করে https:// লিংক দিয়ে ওপেন করুন, অথবা নিচের Email/Password দিয়ে লগইন করুন।'
+      );
+      return;
+    }
+
+    const btn = document.getElementById('google-signin-btn');
+    if (btn && btn.disabled) return;
+    if (btn) btn.disabled = true;
+    setAuthError('');
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(state.auth, provider);
+    } catch (err) {
+      const code = err?.code || '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `এই ডোমেইন (${window.location.hostname}) এখনও Google Sign-In এর জন্য অনুমোদিত নয়। Firebase Console → Authentication → Settings → Authorized domains-এ এটি যোগ করুন, অথবা Email/Password দিয়ে লগইন করুন।`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError('ব্রাউজার Google লগইন পপআপ ব্লক করেছে। পপআপ Allow করে আবার চেষ্টা করুন।');
+      } else if (code === 'auth/popup-closed-by-user') {
+        setAuthError('Google লগইন পপআপটি বন্ধ করা হয়েছিল। লগইন করতে আবার ক্লিক করুন।');
+      } else if (code === 'auth/cancelled-popup-request') {
+        setAuthError('একসাথে একাধিকবার ক্লিক হওয়ায় লগইন বাতিল হয়েছে। দয়া করে একবার ক্লিক করে অপেক্ষা করুন।');
+      } else if (code === 'auth/operation-not-supported-in-this-environment') {
+        setAuthError('এই ব্রাউজার পরিবেশে Google পপআপ লগইন সমর্থিত নয়। Chrome-এ https:// লিংক দিয়ে ওপেন করুন অথবা Email/Password ব্যবহার করুন।');
+      } else {
+        setAuthError(err?.message || 'Google লগইন ব্যর্থ হয়েছে।');
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('email-signin-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    const email = document.getElementById('login-email')?.value.trim() || '';
+    const password = document.getElementById('login-password')?.value || '';
+    if (!email || !password) {
+      setAuthError('ইমেইল এবং পাসওয়ার্ড দুটোই দিন।');
+      return;
+    }
+    const btn = document.getElementById('email-signin-btn');
+    if (btn) btn.disabled = true;
+    try {
+      await signInWithEmailAndPassword(state.auth, email, password);
+    } catch (err) {
+      const code = err?.code || '';
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        setAuthError('ইমেইল বা পাসওয়ার্ড ভুল হয়েছে।');
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError('Firebase Console-এ Email/Password লগইন চালু করা নেই।');
+      } else {
+        setAuthError(err?.message || 'লগইন ব্যর্থ হয়েছে।');
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  window.addEventListener('hashchange', () => {
+    const next = readSectionFromHash();
+    if (next !== state.activeSection && state.user) {
+      state.activeSection = next;
+      syncTopbarLabels();
+      renderDrawerNav();
+      manageLazyListeners();
+      renderActiveSection();
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeDrawer();
+  });
+}
+
+async function init() {
+  bindStaticEvents();
+  try {
+    // Embedded Firebase public web client configuration (protected by Firebase Auth & Firestore Security Rules)
+    const cfg = {
+          "apiKey": "AIzaSyBDBxcePb6P5urxLl7OtJBsBhcB6oDp_kU",
+          "authDomain": "pera-bot-e70bd.firebaseapp.com",
+          "projectId": "pera-bot-e70bd",
+          "storageBucket": "pera-bot-e70bd.firebasestorage.app",
+          "messagingSenderId": "955164337198",
+          "appId": "1:955164337198:web:7eb7cffd1ed06c70022bbf",
+          "firestoreDatabaseId": "ai-studio-950cd8ba-1f63-4288-ac53-3faff723ca8c"
+    };
+    state.cfg = cfg;
+    state.firebaseApp = initializeApp(cfg);
+    state.auth = getAuth(state.firebaseApp);
+    state.db = getFirestore(state.firebaseApp, cfg.firestoreDatabaseId);
+
+    onAuthStateChanged(state.auth, async (user) => {
+      if (!user) {
+        clearSubscriptions();
+        setAuthView('signin');
+        return;
+      }
+      setAuthView('loading');
+      await verifyAdminAndEnter(user);
+    });
+  } catch (err) {
+    console.error('Console init failed:', err);
+    setAuthView('signin');
+    setAuthError(err instanceof Error ? err.message : 'Failed to initialize Firebase.');
+  }
+}
+
+init();
+
+    </script>
+    <script>
+      (function () {
+        function showFallbackNotice(msg) {
+          var loadGate = document.getElementById('loading-gate');
+          var authGate = document.getElementById('auth-gate');
+          var errBox = document.getElementById('auth-error');
+          if (loadGate) loadGate.classList.add('hidden');
+          if (authGate) authGate.classList.remove('hidden');
+          if (errBox) {
+            errBox.classList.remove('hidden');
+            errBox.textContent = msg;
+          }
+        }
+
+        var proto = window.location.protocol;
+        var isLocalFile = proto === 'file:' || proto === 'content:';
+        if (isLocalFile) {
+          showFallbackNotice(
+            'আপনি index.html ফাইলটি ফোন থেকে অফলাইনে (Downloads / ' + proto + ') ওপেন করেছেন। Chrome-এ নিরাপত্তা নিয়মের কারণে লোকাল ফাইল থেকে Firebase লগইন চলে না। এই ফাইলটি যেকোনো ফ্রি ওয়েব হোস্টিংয়ে (যেমন Netlify Drop, Vercel, cPanel বা InfinityFree) আপলোড করে https:// লিংক দিয়ে ওপেন করুন—সাথে সাথেই পুরো অ্যাডমিন প্যানেল চালু হবে।'
+          );
+          return;
+        }
+
+        setTimeout(function () {
+          var loadGate = document.getElementById('loading-gate');
+          if (loadGate && !loadGate.classList.contains('hidden')) {
+            showFallbackNotice(
+              'Firebase সার্ভারে কানেক্ট হতে বেশি সময় লাগছে। আপনার ইন্টারনেট কানেকশন চেক করে পেজটি রিফ্রেশ করুন।'
+            );
+          }
+        }, 6000);
+      })();
+    </script>
+  </body>
+</html>

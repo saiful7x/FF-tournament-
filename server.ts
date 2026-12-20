@@ -104,6 +104,35 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/firebase-applet-config.json', (_req, res) => {
+  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  if (fs.existsSync(cfgPath)) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(cfgPath);
+  } else {
+    res.status(404).json({ error: 'Firebase configuration not found.' });
+  }
+});
+
+app.get('/admin', (_req, res) => {
+  res.redirect(302, '/admin/');
+});
+
+app.get('/admin/download', (_req, res) => {
+  const candidates = [
+    path.resolve(__dirname, 'public/admin/index.html'),
+    path.resolve(__dirname, 'dist/admin/index.html'),
+  ];
+  const filePath = candidates.find((p) => fs.existsSync(p));
+  if (!filePath) {
+    res.status(404).send('Standalone admin index.html not found.');
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.download(filePath, 'index.html');
+});
+
 app.get('/api/admin/status', (_req, res) => {
   const envConfigured = hasEnvAdminPassword();
   const configured = envConfigured || claimedAdminHash !== null;
@@ -414,6 +443,15 @@ export class ErrorOverlay {}
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
       res.setHeader('Cache-Control', 'no-store');
       res.send(viteClientStub);
+    });
+
+    app.get('/admin/', (_req, res) => {
+      const adminHtml = path.resolve(__dirname, 'public/admin/index.html');
+      if (fs.existsSync(adminHtml)) {
+        res.sendFile(adminHtml);
+      } else {
+        res.status(404).send('Admin panel not found.');
+      }
     });
 
     app.use(vite.middlewares);

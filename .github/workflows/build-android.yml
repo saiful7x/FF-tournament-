@@ -255,3 +255,72 @@ jobs:
             echo "### Direct APK Download (No ZIP Extraction Needed)"
             echo "Open your repository **Releases** page to download \`FF-OPS-release.apk\` directly: https://github.com/${{ github.repository }}/releases/tag/${TAG}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send Latest APK to Telegram Bot
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BUILD_NUMBER: ${{ github.run_number }}
+          REPO_NAME: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            echo "Skipping Telegram upload: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in GitHub Repository Settings -> Secrets and variables -> Actions."
+            {
+              echo ""
+              echo "### Telegram Auto-Send (Setup Required)"
+              echo "Add \`TELEGRAM_BOT_TOKEN\` and \`TELEGRAM_CHAT_ID\` in **Settings → Secrets and variables → Actions** to receive every new APK automatically in Telegram."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          APK_PATH="release-artifacts/FF-OPS-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "APK file not found at $APK_PATH"
+            exit 1
+          fi
+
+          SHORT_SHA=$(printf '%s' "$COMMIT_SHA" | cut -c1-7)
+          APK_BYTES=$(stat -c%s "$APK_PATH")
+          APK_MB=$(awk -v b="$APK_BYTES" 'BEGIN { printf "%.2f", b / (1024 * 1024) }')
+          RELEASE_URL="https://github.com/${REPO_NAME}/releases/download/android-build-${BUILD_NUMBER}/FF-OPS-release.apk"
+          CAPTION=$(printf 'FF-OPS Arena APK Ready\nBuild: #%s (%s)\nBranch: %s\nSize: %s MB\n\nDirect Download: %s' \
+            "$BUILD_NUMBER" "$SHORT_SHA" "$REF_NAME" "$APK_MB" "$RELEASE_URL")
+
+          API_BASE="https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}"
+          RESP_FILE=$(mktemp)
+          trap 'rm -f "$RESP_FILE"' EXIT
+
+          # Telegram Bot API sendDocument limit is 50 MB; use 48 MB threshold for safety.
+          if [ "$APK_BYTES" -le 50331648 ]; then
+            HTTP_CODE=$(curl -sS --max-time 180 -o "$RESP_FILE" -w "%{http_code}" \
+              -X POST "${API_BASE}/sendDocument" \
+              -F "chat_id=${TELEGRAM_CHAT_ID}" \
+              -F "document=@${APK_PATH};filename=FF-OPS-Arena-build-${BUILD_NUMBER}.apk" \
+              -F "caption=${CAPTION}")
+          else
+            MSG_TEXT=$(printf 'FF-OPS Arena APK Ready (Build #%s - %s)\nSize: %s MB (over Telegram 50 MB direct upload limit)\n\nDownload APK directly:\n%s' \
+              "$BUILD_NUMBER" "$SHORT_SHA" "$APK_MB" "$RELEASE_URL")
+            HTTP_CODE=$(curl -sS --max-time 60 -o "$RESP_FILE" -w "%{http_code}" \
+              -X POST "${API_BASE}/sendMessage" \
+              -F "chat_id=${TELEGRAM_CHAT_ID}" \
+              -F "text=${MSG_TEXT}")
+          fi
+
+          OK_FLAG=$(node -e 'const fs=require("fs"); try { const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); console.log(d.ok===true?"true":"false"); } catch { console.log("false"); }' "$RESP_FILE")
+          if [ "$HTTP_CODE" != "200" ] || [ "$OK_FLAG" != "true" ]; then
+            ERR_DESC=$(node -e 'const fs=require("fs"); try { const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); console.log(d.description||"Unknown Telegram API error"); } catch { console.log("Invalid response from Telegram API"); }' "$RESP_FILE")
+            echo "Telegram API request failed (HTTP ${HTTP_CODE}): ${ERR_DESC}"
+            exit 1
+          fi
+
+          echo "Latest APK delivered to Telegram successfully (Build #${BUILD_NUMBER}, ${APK_MB} MB)."
+          {
+            echo ""
+            echo "### Telegram Auto-Send"
+            echo "Latest APK (Build #${BUILD_NUMBER}, ${APK_MB} MB) was sent to your Telegram bot chat."
+          } >> "$GITHUB_STEP_SUMMARY"

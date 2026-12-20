@@ -28,7 +28,7 @@ export default defineConfig(() => {
           globIgnores: ['**/assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//, /^\/admin(\/|$)/, /^\/firebase-applet-config\.json$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -80,6 +80,11 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+          const firebaseConfigSrc = path.resolve(__dirname, 'firebase-applet-config.json');
+          const firebaseConfigDist = path.resolve(distDir, 'firebase-applet-config.json');
+          if (fs.existsSync(distDir) && fs.existsSync(firebaseConfigSrc)) {
+            fs.copyFileSync(firebaseConfigSrc, firebaseConfigDist);
           }
         },
       },

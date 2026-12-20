@@ -31,6 +31,8 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  Download,
+  ExternalLink,
   Eye,
   Gamepad2,
   Headphones,
@@ -378,6 +380,25 @@ export function AdminPanel({
             <h1 className="text-xl font-bold text-white">
               Tournament, User & Financial Operations
             </h1>
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <a
+                href="/admin/download"
+                download="index.html"
+                className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-cyan-500 text-[#040807] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-cyan-400 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download index.html</span>
+              </a>
+              <a
+                href="/admin/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[36px] px-3.5 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-500/20 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open Web Console</span>
+              </a>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1 p-1 glass-subpanel rounded-xl">

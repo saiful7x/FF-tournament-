@@ -2289,18 +2289,22 @@ function startCoreSubscriptions() {
   );
 
   const txUnsub = onSnapshot(
-    query(collection(state.db, 'transactions'), orderBy('createdAt', 'desc')),
+    collection(state.db, 'transactions'),
     (snap) => {
-      state.transactions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      state.transactions = snap.docs
+        .map((d) => ({ ...d.data(), id: d.id }))
+        .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
       onDataUpdated();
     },
     (err) => handleFirestoreError(err, 'list', 'transactions')
   );
 
   const mUnsub = onSnapshot(
-    query(collection(state.db, 'tournaments'), orderBy('createdAt', 'desc')),
+    collection(state.db, 'tournaments'),
     (snap) => {
-      state.tournaments = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      state.tournaments = snap.docs
+        .map((d) => ({ ...d.data(), id: d.id }))
+        .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
       if (state.selectedMatchId && !state.tournaments.some((t) => t.id === state.selectedMatchId)) {
         state.selectedMatchId = null;
         state.matchEditDraft = null;
@@ -2381,9 +2385,11 @@ function manageLazyListeners() {
   if (state.activeSection === 'gateway') {
     if (!state.receiptUnsub) {
       state.receiptUnsub = onSnapshot(
-        query(collection(state.db, 'gatewayReceipts'), orderBy('createdAt', 'desc')),
+        collection(state.db, 'gatewayReceipts'),
         (snap) => {
-          state.gatewayReceipts = snap.docs.map((d) => ({ trxKey: d.id, ...d.data() }));
+          state.gatewayReceipts = snap.docs
+            .map((d) => ({ ...d.data(), trxKey: d.id }))
+            .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
           if (state.activeSection === 'gateway') renderActiveSection();
         },
         (err) => handleFirestoreError(err, 'list', 'gatewayReceipts')
@@ -3687,17 +3693,28 @@ async function handleUpdateMatch(t) {
   const ed = state.matchEditDraft;
   if (!ed) return;
   const maxSlots = Math.max(t.joinedCount || 0, Math.max(2, Math.min(100, Math.round(Number(ed.maxSlots || t.maxSlots)))));
+  const safeTitle = (ed.title.trim() || t.title || 'Untitled Match').slice(0, 80);
+  if (safeTitle.length < 3) {
+    showToast('Match title must be at least 3 characters.', 'error');
+    return;
+  }
+  const safeMap = (ed.mapName.trim() || t.mapName || 'Bermuda').slice(0, 40);
+  if (safeMap.length < 2) {
+    showToast('Map name must be at least 2 characters.', 'error');
+    return;
+  }
+  const safeScheduled = (ed.scheduledAt.trim() || t.scheduledAt || 'Soon').slice(0, 40);
   state.busyKey = 'save_match';
   renderActiveSection();
   try {
     await updateDoc(doc(state.db, 'tournaments', t.id), {
-      title: (ed.title.trim() || t.title).slice(0, 80),
-      mapName: (ed.mapName.trim() || t.mapName).slice(0, 40),
-      scheduledAt: (ed.scheduledAt.trim() || t.scheduledAt).slice(0, 40),
+      title: safeTitle,
+      mapName: safeMap,
+      scheduledAt: safeScheduled.length >= 4 ? safeScheduled : 'Soon',
       startsAtIso: ed.startsAtLocal ? new Date(ed.startsAtLocal).toISOString().slice(0, 40) : '',
-      entryFee: Math.max(0, Number(ed.entryFee || 0)),
-      prizePool: Math.max(0, Number(ed.prizePool || 0)),
-      perKillPrize: Math.max(0, Number(ed.perKillPrize || 0)),
+      entryFee: Math.max(0, Math.min(100000, Number(ed.entryFee || 0))),
+      prizePool: Math.max(0, Math.min(10000000, Number(ed.prizePool || 0))),
+      perKillPrize: Math.max(0, Math.min(10000, Number(ed.perKillPrize || 0))),
       prize1st: ed.prize1st.trim().slice(0, 40),
       prize2nd: ed.prize2nd.trim().slice(0, 40),
       prize3rd: ed.prize3rd.trim().slice(0, 40),
@@ -3766,8 +3783,14 @@ async function handlePublishRoom(t, markLive) {
 async function handleDeleteMatch(t) {
   state.busyKey = 'del_match';
   try {
+    try {
+      await deleteDoc(doc(state.db, 'tournaments', t.id, 'secrets', 'room'));
+    } catch {
+      /* room secret doc may not exist */
+    }
     await deleteDoc(doc(state.db, 'tournaments', t.id));
     state.selectedMatchId = null;
+    state.matchEditDraft = null;
     state.confirmDeleteMatchId = null;
     showToast(`Deleted "${t.title}".`, 'success');
   } catch (err) {

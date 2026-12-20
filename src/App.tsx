@@ -313,9 +313,12 @@ export default function App() {
     );
 
     const unsubTournaments = onSnapshot(
-      query(collection(db, 'tournaments'), orderBy('createdAt', 'desc')),
+      collection(db, 'tournaments'),
       (snap) => {
-        setTournaments(snap.docs.map((d) => d.data() as Tournament));
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as Tournament), id: d.id }))
+          .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+        setTournaments(list);
       },
       (err) => {
         handleFirestoreError(err, OperationType.LIST, 'tournaments');
@@ -325,7 +328,7 @@ export default function App() {
     const unsubPlayers = onSnapshot(
       query(collection(db, 'users'), orderBy('totalEarned', 'desc'), limit(100)),
       (snap) => {
-        setPlayers(snap.docs.map((d) => d.data() as UserProfile));
+        setPlayers(snap.docs.map((d) => ({ ...(d.data() as UserProfile), uid: d.id })));
       },
       (err) => {
         handleFirestoreError(err, OperationType.LIST, 'users');
@@ -336,7 +339,7 @@ export default function App() {
       query(collection(db, 'transactions'), where('uid', '==', uid), limit(100)),
       (snap) => {
         const list = snap.docs
-          .map((d) => d.data() as TransactionRecord)
+          .map((d) => ({ ...(d.data() as TransactionRecord), id: d.id }))
           .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
         setTransactions(list);
       },
@@ -353,7 +356,7 @@ export default function App() {
       ),
       (snap) => {
         const list = snap.docs
-          .map((d) => d.data() as NotificationItem)
+          .map((d) => ({ ...(d.data() as NotificationItem), id: d.id }))
           .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
 
         const delivered = loadDeliveredNotifIds(uid);

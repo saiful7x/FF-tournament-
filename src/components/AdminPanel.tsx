@@ -117,6 +117,21 @@ interface AdminPanelProps {
   onPreviewMaintenanceScreen: () => void;
 }
 
+function toTsMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof (ts as { toMillis?: () => number }).toMillis === 'function') {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  if (typeof (ts as { seconds?: number }).seconds === 'number') {
+    return (ts as { seconds: number }).seconds * 1000;
+  }
+  if (typeof ts === 'string' || typeof ts === 'number') {
+    const parsed = new Date(ts).getTime();
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
 export function AdminPanel({
   currentProfile,
   currentEmail,
@@ -206,11 +221,13 @@ export function AdminPanel({
 
   useEffect(() => {
     if (!adminToken || !isFirebaseAdmin) return;
-    const q = query(collection(db, 'transactions'), orderBy('createdAt', 'desc'));
     const unsub = onSnapshot(
-      q,
+      collection(db, 'transactions'),
       (snap) => {
-        setAllTransactions(snap.docs.map((d) => d.data() as TransactionRecord));
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as TransactionRecord), id: d.id }))
+          .sort((a, b) => toTsMillis(b.createdAt) - toTsMillis(a.createdAt));
+        setAllTransactions(list);
       },
       (err) => {
         handleFirestoreError(err, OperationType.LIST, 'transactions');
@@ -641,17 +658,18 @@ function AdminUsersSection({
       const batch = writeBatch(db);
       batch.update(doc(db, 'users', target.uid), {
         isBlocked: nextBlocked,
-        blockReason: nextBlocked ? banReason.trim() || 'Blocked by Admin' : '',
+        blockReason: nextBlocked ? (banReason.trim() || 'Blocked by Admin').slice(0, 200) : '',
         updatedAt: serverTimestamp(),
       });
       const notifId = generateSafeId('notif');
       batch.set(doc(db, 'notifications', notifId), {
         id: notifId,
         targetUid: target.uid,
-        title: nextBlocked ? 'Account Suspended' : 'Account Reinstated',
-        body: nextBlocked
+        title: (nextBlocked ? 'Account Suspended' : 'Account Reinstated').slice(0, 80),
+        body: (nextBlocked
           ? `Your account was blocked: ${banReason.trim() || 'Policy violation'}`
-          : 'Your operator access has been restored by the administrator.',
+          : 'Your operator access has been restored by the administrator.'
+        ).slice(0, 300),
         category: 'security',
         isRead: false,
         createdAt: serverTimestamp(),
@@ -896,12 +914,30 @@ function AdminMatchesSection({
   const [creating, setCreating] = useState(false);
   const [uploadingCover, setUploadingCover] = useState<'create' | 'edit' | null>(null);
 
+  const [matchSearch, setMatchSearch] = useState('');
+  const [matchStatusFilter, setMatchStatusFilter] = useState<'all' | TournamentStatus>('all');
+
+  const filteredMatches = useMemo(() => {
+    const q = matchSearch.trim().toLowerCase();
+    return tournaments.filter((t) => {
+      if (matchStatusFilter !== 'all' && t.status !== matchStatusFilter) return false;
+      if (!q) return true;
+      return [t.title, t.mapName, t.matchNumber, t.id]
+        .some((f) => String(f || '').toLowerCase().includes(q));
+    });
+  }, [tournaments, matchSearch, matchStatusFilter]);
+
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(
     tournaments[0]?.id || null
   );
   const selectedMatch = useMemo(
-    () => tournaments.find((t) => t.id === selectedMatchId) || tournaments[0] || null,
-    [tournaments, selectedMatchId]
+    () =>
+      filteredMatches.find((t) => t.id === selectedMatchId) ||
+      tournaments.find((t) => t.id === selectedMatchId) ||
+      filteredMatches[0] ||
+      tournaments[0] ||
+      null,
+    [filteredMatches, tournaments, selectedMatchId]
   );
 
   // Edit existing/default match state
@@ -911,6 +947,7 @@ function AdminMatchesSection({
   const [editMatchNumber, setEditMatchNumber] = useState('');
   const [editMapName, setEditMapName] = useState('');
   const [editImageUrl, setEditImageUrl] = useState('');
+  const [editMaxSlots, setEditMaxSlots] = useState('48');
   const [editEntryFee, setEditEntryFee] = useState('0');
   const [editPrizePool, setEditPrizePool] = useState('0');
   const [editPerKillPrize, setEditPerKillPrize] = useState('0');
@@ -923,13 +960,18 @@ function AdminMatchesSection({
   const [editStartsAtIso, setEditStartsAtIso] = useState('');
   const [editRulesText, setEditRulesText] = useState('');
   const [savingMatchDetails, setSavingMatchDetails] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingMatch, setDeletingMatch] = useState(false);
 
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [roomIdInput, setRoomIdInput] = useState('');
   const [roomPassInput, setRoomPassInput] = useState('');
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   useEffect(() => {
+    setConfirmDeleteOpen(false);
+    setStatusError(null);
     if (!selectedMatch) return;
     setEditTitle(selectedMatch.title || '');
     setEditSubMode(resolveTournamentSubMode(selectedMatch));
@@ -937,6 +979,7 @@ function AdminMatchesSection({
     setEditMatchNumber(selectedMatch.matchNumber || '');
     setEditMapName(selectedMatch.mapName || '');
     setEditImageUrl(selectedMatch.imageUrl || SUB_MODE_META[resolveTournamentSubMode(selectedMatch)].imageUrl);
+    setEditMaxSlots(String(selectedMatch.maxSlots ?? 48));
     setEditEntryFee(String(selectedMatch.entryFee ?? 0));
     setEditPrizePool(String(selectedMatch.prizePool ?? 0));
     setEditPerKillPrize(String(selectedMatch.perKillPrize ?? 0));
@@ -956,6 +999,7 @@ function AdminMatchesSection({
     selectedMatch?.matchNumber,
     selectedMatch?.mapName,
     selectedMatch?.imageUrl,
+    selectedMatch?.maxSlots,
     selectedMatch?.entryFee,
     selectedMatch?.prizePool,
     selectedMatch?.perKillPrize,
@@ -1112,8 +1156,8 @@ function AdminMatchesSection({
       batch.set(doc(db, 'notifications', notifId), {
         id: notifId,
         targetUid: 'all',
-        title: `New ${subMeta.label} Match Scheduled`,
-        body: `${title.trim()} (${scheduledAt.trim()}) · Prize Pool ৳${Number(prizePool) || 0}`,
+        title: `New ${subMeta.label} Match Scheduled`.slice(0, 80),
+        body: `${title.trim()} (${safeScheduleLabel}) · Prize Pool ৳${Number(prizePool) || 0}`.slice(0, 300),
         category: 'match',
         isRead: false,
         createdAt: serverTimestamp(),
@@ -1122,8 +1166,12 @@ function AdminMatchesSection({
       setTitle('');
       setMatchNumber('');
       setSelectedMatchId(id);
+      setStatusError(null);
       setStatusFeedback('New tournament created and announced to all players.');
     } catch (err) {
+      setStatusError(
+        err instanceof Error ? err.message : 'Unable to create match. Check fields and try again.'
+      );
       handleFirestoreError(err, OperationType.CREATE, `tournaments/${id}`);
     } finally {
       setCreating(false);
@@ -1132,9 +1180,27 @@ function AdminMatchesSection({
 
   const handleSaveMatchDetails = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedMatch || !editTitle.trim()) return;
-    setSavingMatchDetails(true);
+    if (!selectedMatch) return;
     setStatusFeedback(null);
+    setStatusError(null);
+
+    const safeTitle = editTitle.trim().slice(0, 80);
+    const safeMap = editMapName.trim().slice(0, 40);
+    if (safeTitle.length < 3) {
+      setStatusError('Match title must be at least 3 characters.');
+      return;
+    }
+    if (safeMap.length < 2) {
+      setStatusError('Map name must be at least 2 characters.');
+      return;
+    }
+    const minAllowedSlots = Math.max(2, Number(selectedMatch.joinedCount || 0));
+    const safeMaxSlots = Math.max(
+      minAllowedSlots,
+      Math.min(100, Math.round(Number(editMaxSlots) || selectedMatch.maxSlots || 48))
+    );
+
+    setSavingMatchDetails(true);
     try {
       const subMeta = SUB_MODE_META[editSubMode];
       const safeEditSchedule =
@@ -1142,16 +1208,17 @@ function AdminMatchesSection({
           ? editScheduledAt.trim().slice(0, 40)
           : 'Countdown Match';
       await updateDoc(doc(db, 'tournaments', selectedMatch.id), {
-        title: editTitle.trim().slice(0, 80),
+        title: safeTitle,
         mode: subMeta.mode,
         subMode: editSubMode,
         pov: editPov,
         matchNumber: editMatchNumber.trim() ? editMatchNumber.trim().slice(0, 20) : deleteField(),
-        mapName: editMapName.trim().slice(0, 40),
+        mapName: safeMap,
         imageUrl: editImageUrl.trim() ? editImageUrl.trim().slice(0, 500) : deleteField(),
-        entryFee: Math.max(0, Number(editEntryFee) || 0),
-        prizePool: Math.max(0, Number(editPrizePool) || 0),
-        perKillPrize: Math.max(0, Number(editPerKillPrize) || 0),
+        maxSlots: safeMaxSlots,
+        entryFee: Math.max(0, Math.min(100000, Number(editEntryFee) || 0)),
+        prizePool: Math.max(0, Math.min(10000000, Number(editPrizePool) || 0)),
+        perKillPrize: Math.max(0, Math.min(10000, Number(editPerKillPrize) || 0)),
         prize1st: editPrize1st.trim() ? editPrize1st.trim().slice(0, 40) : deleteField(),
         prize2nd: editPrize2nd.trim() ? editPrize2nd.trim().slice(0, 40) : deleteField(),
         prize3rd: editPrize3rd.trim() ? editPrize3rd.trim().slice(0, 40) : deleteField(),
@@ -1162,16 +1229,48 @@ function AdminMatchesSection({
         rulesText: editRulesText.trim().slice(0, 1000),
         updatedAt: serverTimestamp(),
       });
-      setStatusFeedback(`Updated details, category, prizes, countdown, and rules for "${editTitle.trim()}".`);
+      setStatusFeedback(`Updated details, slots, prizes, countdown, and rules for "${safeTitle}".`);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save match changes.';
+      setStatusError(
+        `Edit failed (${msg}). If this is an old/legacy match document with missing fields, you can Delete it and recreate it.`
+      );
       handleFirestoreError(err, OperationType.UPDATE, `tournaments/${selectedMatch.id}`);
     } finally {
       setSavingMatchDetails(false);
     }
   };
 
+  const handleDeleteMatch = async () => {
+    if (!selectedMatch) return;
+    setDeletingMatch(true);
+    setStatusFeedback(null);
+    setStatusError(null);
+    const targetId = selectedMatch.id;
+    const targetTitle = selectedMatch.title;
+    try {
+      try {
+        await deleteDoc(doc(db, 'tournaments', targetId, 'secrets', 'room'));
+      } catch {
+        // Room secret may not exist on legacy docs
+      }
+      await deleteDoc(doc(db, 'tournaments', targetId));
+      setConfirmDeleteOpen(false);
+      setSelectedMatchId(null);
+      setStatusFeedback(`Deleted match "${targetTitle}" from App & Admin Panel.`);
+    } catch (err) {
+      setStatusError(
+        err instanceof Error ? err.message : 'Failed to delete match.'
+      );
+      handleFirestoreError(err, OperationType.DELETE, `tournaments/${targetId}`);
+    } finally {
+      setDeletingMatch(false);
+    }
+  };
+
   const handleUpdateMatchStatus = async (status: TournamentStatus) => {
     if (!selectedMatch) return;
+    setStatusError(null);
     try {
       await updateDoc(doc(db, 'tournaments', selectedMatch.id), {
         status,
@@ -1179,6 +1278,9 @@ function AdminMatchesSection({
       });
       setStatusFeedback(`Match status updated to ${status.toUpperCase()}.`);
     } catch (err) {
+      setStatusError(
+        err instanceof Error ? err.message : 'Unable to update match status.'
+      );
       handleFirestoreError(err, OperationType.UPDATE, `tournaments/${selectedMatch.id}`);
     }
   };
@@ -1186,11 +1288,12 @@ function AdminMatchesSection({
   const handlePublishRoomCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedMatch) return;
+    setStatusError(null);
     try {
       const batch = writeBatch(db);
       batch.set(doc(db, 'tournaments', selectedMatch.id, 'secrets', 'room'), {
-        roomId: roomIdInput.trim(),
-        roomPassword: roomPassInput.trim(),
+        roomId: roomIdInput.trim().slice(0, 40),
+        roomPassword: roomPassInput.trim().slice(0, 40),
         updatedAt: serverTimestamp(),
       });
       batch.update(doc(db, 'tournaments', selectedMatch.id), {
@@ -1202,8 +1305,8 @@ function AdminMatchesSection({
         batch.set(doc(db, 'notifications', notifId), {
           id: notifId,
           targetUid: reg.uid,
-          title: `Room Ready: ${selectedMatch.title}`,
-          body: 'Open the match lobby to view your Room ID and Password. Match is now LIVE.',
+          title: `Room Ready: ${selectedMatch.title}`.slice(0, 80),
+          body: 'Open the match lobby to view your Room ID and Password. Match is now LIVE.'.slice(0, 300),
           category: 'match',
           isRead: false,
           createdAt: serverTimestamp(),
@@ -1212,6 +1315,9 @@ function AdminMatchesSection({
       await batch.commit();
       setStatusFeedback('Room credentials published & joined players notified.');
     } catch (err) {
+      setStatusError(
+        err instanceof Error ? err.message : 'Unable to publish room credentials.'
+      );
       handleFirestoreError(
         err,
         OperationType.WRITE,
@@ -1236,6 +1342,11 @@ function AdminMatchesSection({
       {statusFeedback && (
         <div className="p-3 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-300">
           {statusFeedback}
+        </div>
+      )}
+      {statusError && (
+        <div className="p-3 rounded-lg bg-red-950/60 border border-red-500/45 text-xs text-red-200">
+          {statusError}
         </div>
       )}
 
@@ -1583,32 +1694,67 @@ function AdminMatchesSection({
       </form>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-4 rounded-2xl glass-panel p-4 space-y-2 max-h-[600px] overflow-y-auto">
-          <div className="text-xs font-semibold text-emerald-200/70 px-2 pb-2 border-b border-emerald-500/20">
-            Select Match to Manage
+        <div className="lg:col-span-4 rounded-2xl glass-panel p-4 space-y-2.5 max-h-[680px] overflow-y-auto">
+          <div className="text-xs font-semibold text-emerald-200/80 px-1 pb-2 border-b border-emerald-500/20 flex items-center justify-between">
+            <span>All Matches ({tournaments.length})</span>
+            <span className="text-[11px] text-emerald-400/80 tabular-nums">
+              Showing {filteredMatches.length}
+            </span>
           </div>
-          {tournaments.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSelectedMatchId(t.id)}
-              className={`w-full text-left p-3 rounded-xl border text-xs transition-colors cursor-pointer ${
-                selectedMatch?.id === t.id
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-white'
-                  : 'glass-subpanel text-emerald-100/80 hover:border-emerald-400/40'
-              }`}
-            >
-              <div className="font-semibold truncate">{t.title}</div>
-              <div className="text-[11px] text-emerald-200/60 mt-1 flex items-center justify-between">
-                <span>
-                  {MODE_LABELS[t.mode]} · {t.status}
-                </span>
-                <span className="tabular-nums">
-                  {t.joinedCount}/{t.maxSlots}
-                </span>
-              </div>
-            </button>
-          ))}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-emerald-200/50 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={matchSearch}
+              onChange={(e) => setMatchSearch(e.target.value)}
+              placeholder="Search title, map, #ID..."
+              className="w-full pl-8 pr-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {(['all', 'upcoming', 'live', 'completed', 'cancelled'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setMatchStatusFilter(st)}
+                className={`px-2 py-1 rounded-md text-[10px] font-semibold capitalize cursor-pointer border ${
+                  matchStatusFilter === st
+                    ? 'bg-emerald-500 border-emerald-400 text-[#040807]'
+                    : 'bg-[#040807]/70 border-emerald-500/20 text-emerald-100/70 hover:text-white'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+          {filteredMatches.length === 0 ? (
+            <div className="p-4 text-center text-xs text-emerald-200/60">
+              No matches match this filter.
+            </div>
+          ) : (
+            filteredMatches.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSelectedMatchId(t.id)}
+                className={`w-full text-left p-3 rounded-xl border text-xs transition-colors cursor-pointer ${
+                  selectedMatch?.id === t.id
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-white'
+                    : 'glass-subpanel text-emerald-100/80 hover:border-emerald-400/40'
+                }`}
+              >
+                <div className="font-semibold truncate">{t.title}</div>
+                <div className="text-[11px] text-emerald-200/60 mt-1 flex items-center justify-between">
+                  <span>
+                    {MODE_LABELS[t.mode] || t.mode} · {t.status}
+                  </span>
+                  <span className="tabular-nums">
+                    {t.joinedCount || 0}/{t.maxSlots}
+                  </span>
+                </div>
+              </button>
+            ))
+          )}
         </div>
 
         <div className="lg:col-span-8 rounded-2xl glass-panel p-5 space-y-6">
@@ -1617,27 +1763,69 @@ function AdminMatchesSection({
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-emerald-500/20">
                 <div>
                   <div className="text-xs text-emerald-400 font-semibold">
-                    {MODE_LABELS[selectedMatch.mode]} · {selectedMatch.mapName}
+                    {MODE_LABELS[selectedMatch.mode] || selectedMatch.mode} · {selectedMatch.mapName}
                   </div>
                   <h3 className="text-base font-bold text-white">{selectedMatch.title}</h3>
                 </div>
-                <div className="flex items-center gap-1 p-1 glass-subpanel rounded-xl">
-                  {(['upcoming', 'live', 'completed', 'cancelled'] as const).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => handleUpdateMatchStatus(st)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold capitalize cursor-pointer ${
-                        selectedMatch.status === st
-                          ? 'bg-emerald-500 text-[#040807]'
-                          : 'text-emerald-100/70 hover:text-white'
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1 p-1 glass-subpanel rounded-xl">
+                    {(['upcoming', 'live', 'completed', 'cancelled'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => handleUpdateMatchStatus(st)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold capitalize cursor-pointer ${
+                          selectedMatch.status === st
+                            ? 'bg-emerald-500 text-[#040807]'
+                            : 'text-emerald-100/70 hover:text-white'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteOpen((v) => !v)}
+                    className="min-h-[34px] px-3 py-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-300 text-[11px] font-semibold hover:bg-red-500/25 cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Match</span>
+                  </button>
                 </div>
               </div>
+
+              {confirmDeleteOpen && (
+                <div className="p-4 rounded-xl bg-red-950/55 border border-red-500/45 space-y-2.5 text-xs">
+                  <div className="font-bold text-red-200">
+                    Permanently delete &ldquo;{selectedMatch.title}&rdquo;?
+                  </div>
+                  <p className="text-red-100/80">
+                    This immediately removes the match from both the App and Admin Panel.
+                    {selectedMatch.joinedCount > 0
+                      ? ` (${selectedMatch.joinedCount} player(s) have joined — use Refund All in Match Payment first if you want to return their entry fees.)`
+                      : ''}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={deletingMatch}
+                      onClick={handleDeleteMatch}
+                      className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-500 cursor-pointer disabled:opacity-50"
+                    >
+                      {deletingMatch ? 'Deleting...' : 'Confirm Delete'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingMatch}
+                      onClick={() => setConfirmDeleteOpen(false)}
+                      className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-[#040807]/80 border border-emerald-500/25 text-emerald-100 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Edit Existing / Default Match Cover, 1st/2nd/3rd Prizes, Countdown & Rules */}
               <form
@@ -1860,6 +2048,17 @@ function AdminMatchesSection({
                       min={0}
                       value={editPerKillPrize}
                       onChange={(e) => setEditPerKillPrize(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-emerald-100/75">Max Slots</span>
+                    <input
+                      type="number"
+                      min={Math.max(2, selectedMatch.joinedCount || 0)}
+                      max={100}
+                      value={editMaxSlots}
+                      onChange={(e) => setEditMaxSlots(e.target.value)}
                       className="w-full px-2.5 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
                     />
                   </label>
@@ -2198,13 +2397,15 @@ function AdminMatchPaymentSection({
       const currentWallet = freshUser?.walletBalance ?? 0;
       const currentEarned = freshUser?.totalEarned ?? 0;
 
-      batch.update(userRef, {
-        walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
-        totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
-        kills: increment(deltaKills),
-        wins: increment(deltaWins),
-        updatedAt: serverTimestamp(),
-      });
+      if (freshSnap.exists()) {
+        batch.update(userRef, {
+          walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
+          totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
+          kills: increment(deltaKills),
+          wins: increment(deltaWins),
+          updatedAt: serverTimestamp(),
+        });
+      }
 
       if (deltaPrize > 0) {
         const txId = generateSafeId('tx');
@@ -2218,7 +2419,7 @@ function AdminMatchPaymentSection({
           method: 'admin_payout',
           tournamentId: selectedMatch.id,
           status: 'approved',
-          adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`,
+          adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`.slice(0, 200),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -2228,8 +2429,8 @@ function AdminMatchPaymentSection({
       batch.set(doc(db, 'notifications', notifId), {
         id: notifId,
         targetUid: reg.uid,
-        title: `Match Prize Credited: ${selectedMatch.title}`,
-        body: `Rank #${placement || '-'} · ${kills} Kills · Prize Won: ৳${prizeWon}`,
+        title: `Match Prize Credited: ${selectedMatch.title}`.slice(0, 80),
+        body: `Rank #${placement || '-'} · ${kills} Kills · Prize Won: ৳${prizeWon}`.slice(0, 300),
         category: 'finance',
         isRead: false,
         createdAt: serverTimestamp(),
@@ -2319,7 +2520,7 @@ function AdminMatchPaymentSection({
             method: 'admin_payout',
             tournamentId: selectedMatch.id,
             status: 'approved',
-            adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`,
+            adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`.slice(0, 200),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -2330,11 +2531,12 @@ function AdminMatchPaymentSection({
           batch.set(doc(db, 'notifications', notifId), {
             id: notifId,
             targetUid: reg.uid,
-            title: `Match Completed: ${selectedMatch.title}`,
-            body:
+            title: `Match Completed: ${selectedMatch.title}`.slice(0, 80),
+            body: (
               prizeWon > 0
                 ? `Congratulations! Rank #${placement || '-'} · ${kills} Kills · ৳${prizeWon} credited to your wallet.`
-                : `Match finalized. Rank #${placement || '-'} · ${kills} Kills.`,
+                : `Match finalized. Rank #${placement || '-'} · ${kills} Kills.`
+            ).slice(0, 300),
             category: 'finance',
             isRead: false,
             createdAt: serverTimestamp(),
@@ -2777,10 +2979,10 @@ function AdminFinanceSection({
 
       batch.update(txRef, {
         status: decision,
-        adminNote:
-          decision === 'approved'
-            ? `Approved by Admin (${tx.type})`
-            : `Rejected by Admin (${tx.type})`,
+        adminNote: (decision === 'approved'
+          ? `Approved by Admin (${tx.type})`
+          : `Rejected by Admin (${tx.type})`
+        ).slice(0, 200),
         updatedAt: serverTimestamp(),
       });
 
@@ -2813,7 +3015,7 @@ function AdminFinanceSection({
               sourceUid: tx.uid,
               sourceTxId: tx.id,
               status: 'approved',
-              adminNote: `5% Referral Commission from ${userDoc.playerCode}`,
+              adminNote: `5% Referral Commission from ${userDoc.playerCode}`.slice(0, 200),
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
@@ -2838,8 +3040,8 @@ function AdminFinanceSection({
             batch.set(doc(db, 'notifications', refNotifId), {
               id: refNotifId,
               targetUid: referrerUid,
-              title: '5% Referral Commission Credited!',
-              body: `You earned ৳${commission.toLocaleString()} commission from ${userDoc.playerCode}'s ৳${tx.amount.toLocaleString()} deposit.`,
+              title: '5% Referral Commission Credited!'.slice(0, 80),
+              body: `You earned ৳${commission.toLocaleString()} commission from ${userDoc.playerCode}'s ৳${tx.amount.toLocaleString()} deposit.`.slice(0, 300),
               category: 'finance',
               isRead: false,
               createdAt: serverTimestamp(),
@@ -2861,13 +3063,13 @@ function AdminFinanceSection({
         targetUid: tx.uid,
         title: `${tx.type === 'deposit' ? 'Deposit' : 'Withdrawal'} ${
           decision === 'approved' ? 'Approved' : 'Rejected'
-        }`,
-        body:
-          decision === 'approved'
-            ? `Your ৳${tx.amount} ${tx.type} via ${tx.method.toUpperCase()} has been processed.`
-            : `Your ৳${tx.amount} ${tx.type} was rejected.${
-                tx.type === 'withdrawal' ? ' Funds refunded to wallet.' : ''
-              }`,
+        }`.slice(0, 80),
+        body: (decision === 'approved'
+          ? `Your ৳${tx.amount} ${tx.type} via ${tx.method.toUpperCase()} has been processed.`
+          : `Your ৳${tx.amount} ${tx.type} was rejected.${
+              tx.type === 'withdrawal' ? ' Funds refunded to wallet.' : ''
+            }`
+        ).slice(0, 300),
         category: 'finance',
         isRead: false,
         createdAt: serverTimestamp(),
@@ -3017,8 +3219,8 @@ function AdminAlertsSection({ players }: { players: UserProfile[] }) {
       await setDoc(doc(db, 'notifications', id), {
         id,
         targetUid: target,
-        title: title.trim(),
-        body: body.trim(),
+        title: title.trim().slice(0, 80),
+        body: body.trim().slice(0, 300),
         category,
         isRead: false,
         createdAt: serverTimestamp(),
@@ -3181,11 +3383,13 @@ function AdminGatewaySection({
   const [savingReceipt, setSavingReceipt] = useState(false);
 
   useEffect(() => {
-    const q = query(collection(db, 'gatewayReceipts'), orderBy('createdAt', 'desc'));
     const unsub = onSnapshot(
-      q,
+      collection(db, 'gatewayReceipts'),
       (snap) => {
-        setReceipts(snap.docs.map((d) => d.data() as GatewayReceipt));
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as GatewayReceipt), trxKey: d.id }))
+          .sort((a, b) => toTsMillis(b.createdAt) - toTsMillis(a.createdAt));
+        setReceipts(list);
       },
       (err) => {
         handleFirestoreError(err, OperationType.LIST, 'gatewayReceipts');

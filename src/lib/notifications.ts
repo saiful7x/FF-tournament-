@@ -20,7 +20,7 @@ async function ensureNativeChannel(): Promise<void> {
   try {
     await LocalNotifications.createChannel({
       id: ANDROID_CHANNEL_ID,
-      name: 'FF-OPS Arena Alerts',
+      name: 'FF TOUR Alerts',
       description: 'Match Room ID, Tournament Start, Refund & Wallet Notifications',
       importance: 5,
       visibility: 1,

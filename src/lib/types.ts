@@ -121,7 +121,30 @@ export interface PaymentMethodConfig {
   receivingNumber: string;
   accountType: string;
   instructions?: string;
+  logoUrl?: string;
   updatedAt?: unknown;
+}
+
+export const DEFAULT_APP_LOGO_URL =
+  './assets/aistudio/file_00000000334c92118e339244513cf7a8_c215c4f9.png';
+
+export const DEFAULT_DEPOSIT_PRESETS: number[] = [100, 200, 500, 1000, 2000];
+
+export function sanitizeDepositPresets(raw?: number[] | string): number[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(/[,\s]+/).map((x) => Number(x.trim()))
+      : [];
+  const cleaned: number[] = [];
+  for (const item of list) {
+    const n = Math.round(Number(item));
+    if (Number.isFinite(n) && n >= 10 && n <= 100000 && !cleaned.includes(n)) {
+      cleaned.push(n);
+    }
+    if (cleaned.length >= 8) break;
+  }
+  return cleaned.length > 0 ? cleaned : [...DEFAULT_DEPOSIT_PRESETS];
 }
 
 export type ArenaCategoryId = 'cat_br' | 'cat_cs' | 'cat_lw' | 'cat_tournament';
@@ -167,6 +190,7 @@ export interface AppConfig {
   tutorialEnabled?: boolean;
   tutorialUrl?: string;
   disabledSubModes?: string[];
+  depositPresets?: number[];
   minWithdrawal?: number;
   appUpdateEnabled?: boolean;
   appUpdateVersion?: string;
@@ -182,7 +206,7 @@ export interface AppConfig {
 
 export const DEFAULT_APP_CONFIG: AppConfig = {
   supportTelegram: '',
-  welcomeTitle: 'Welcome to FF-OPS Arena',
+  welcomeTitle: 'Welcome to FF TOUR',
   welcomeBody:
     'Compete in daily BR Solo, BR Duo, Lone Wolf & Clash Squad custom tournaments. Add funds via our Auto Payment Gateway, lock your match slot, and win instant cash prizes.',
   officialChannelLabel: 'Join Official Channel',
@@ -192,8 +216,8 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   popupEnabled: true,
   appTheme: 'emerald_ops',
   appDarkMode: true,
-  appLogoUrl: './app-logo.png',
-  splashTitle: 'FF-OPS ARENA',
+  appLogoUrl: DEFAULT_APP_LOGO_URL,
+  splashTitle: 'FF TOUR',
   splashSubtitle: 'বাংলাদেশের সেরা Free Fire টুর্নামেন্ট প্ল্যাটফর্ম',
   splashLoadingText:
     'সার্ভারের সাথে সংযোগ স্থাপন করা হচ্ছে...\nলাইভ টুর্নামেন্ট ও রুম ডাটা লোড হচ্ছে...\nআপনার প্রোফাইল ও ওয়ালেট প্রস্তুত করা হচ্ছে...\nসবকিছু প্রস্তুত! অ্যারেনায় প্রবেশ করছেন...',
@@ -212,6 +236,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   tutorialEnabled: true,
   tutorialUrl: '',
   disabledSubModes: [],
+  depositPresets: [100, 200, 500, 1000, 2000],
   minWithdrawal: 50,
   appUpdateEnabled: false,
   appUpdateVersion: 'v2.0.0',
@@ -492,6 +517,7 @@ export interface ChatMeta {
   pinnedText?: string;
   pinnedSenderName?: string;
   pinnedSenderUid?: string;
+  isLocked?: boolean;
   pinnedUpdatedAt?: unknown;
 }
 

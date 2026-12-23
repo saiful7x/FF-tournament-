@@ -43,7 +43,7 @@ export function PWAInstallButton() {
           >
             <div className="w-full max-w-sm rounded-2xl glass-panel border border-emerald-400/35 p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-white">Install FF-OPS on iPhone</h3>
+                <h3 className="text-base font-bold text-white">Install FF TOUR on iPhone</h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}

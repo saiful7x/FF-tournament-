@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
@@ -13,6 +13,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { useBackHandler } from '../lib/backNavigation';
 import {
   db,
   generateSafeId,
@@ -20,10 +21,13 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
+  AppConfig,
   GATEWAY_METHODS_META,
   GatewayMethodId,
   GatewayReceipt,
   PaymentMethodConfig,
+  sanitizeDepositPresets,
+  sanitizeDisplayImageUrl,
   TransactionRecord,
   UserProfile,
 } from '../lib/types';
@@ -33,9 +37,8 @@ interface DepositViewProps {
   profile: UserProfile;
   transactions: TransactionRecord[];
   paymentMethods: PaymentMethodConfig[];
+  appConfig?: AppConfig;
 }
-
-const PRESET_AMOUNTS = ['100', '200', '500', '1000', '2000'];
 
 function normalizeTrxKey(raw: string): string {
   return raw
@@ -93,11 +96,20 @@ const METHOD_VISUALS: Record<
 
 function PaymentLogo({
   method,
+  logoUrl,
   size = 'md',
 }: {
   method: GatewayMethodId;
+  logoUrl?: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const safeCustomUrl = useMemo(() => sanitizeDisplayImageUrl(logoUrl, ''), [logoUrl]);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [safeCustomUrl]);
+
   const boxCls =
     size === 'sm'
       ? 'w-5 h-5 rounded-md'
@@ -106,6 +118,23 @@ function PaymentLogo({
         : 'w-9 h-9 rounded-xl shadow-sm';
   const svgCls =
     size === 'sm' ? 'w-3.5 h-3.5' : size === 'lg' ? 'w-8 h-8' : 'w-6 h-6';
+
+  if (safeCustomUrl && !imgFailed) {
+    return (
+      <span
+        className={`${boxCls} bg-white border border-slate-200/80 inline-flex items-center justify-center shrink-0 overflow-hidden`}
+        aria-hidden="true"
+      >
+        <img
+          src={safeCustomUrl}
+          alt={`${method} logo`}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-contain p-0.5"
+        />
+      </span>
+    );
+  }
 
   if (method === 'bkash') {
     return (
@@ -203,8 +232,13 @@ export function DepositView({
   profile,
   transactions,
   paymentMethods,
+  appConfig,
 }: DepositViewProps) {
-  const [amountInput, setAmountInput] = useState('100');
+  const presetAmounts = useMemo(
+    () => sanitizeDepositPresets(appConfig?.depositPresets).map(String),
+    [appConfig?.depositPresets]
+  );
+  const [amountInput, setAmountInput] = useState(() => presetAmounts[0] || '100');
   const [selectedMethod, setSelectedMethod] = useState<GatewayMethodId | null>(null);
   const [gatewayModalOpen, setGatewayModalOpen] = useState(false);
 
@@ -213,6 +247,7 @@ export function DepositView({
   const [copiedNum, setCopiedNum] = useState(false);
 
   const [verifying, setVerifying] = useState(false);
+  useBackHandler(gatewayModalOpen && !verifying, () => setGatewayModalOpen(false), 45);
   const [modalError, setModalError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'ok' | 'pending' | 'err';
@@ -596,8 +631,16 @@ export function DepositView({
                     </div>
                   </label>
 
-                  <div className="grid grid-cols-5 gap-2">
-                    {PRESET_AMOUNTS.map((amt) => (
+                  <div
+                    className={`grid gap-2 ${
+                      presetAmounts.length <= 4
+                        ? 'grid-cols-4'
+                        : presetAmounts.length === 5
+                          ? 'grid-cols-5'
+                          : 'grid-cols-3 sm:grid-cols-4'
+                    }`}
+                  >
+                    {presetAmounts.map((amt) => (
                       <button
                         key={amt}
                         type="button"
@@ -650,7 +693,7 @@ export function DepositView({
                                 : 'bg-[#040807]/75 border-emerald-500/25 hover:border-emerald-400/55'
                             }`}
                           >
-                            <PaymentLogo method={meta.id} size="lg" />
+                            <PaymentLogo method={meta.id} logoUrl={cfg.logoUrl} size="lg" />
 
                             <div className="min-w-0 flex-1">
                               <div className="text-sm font-extrabold text-white truncate">
@@ -725,7 +768,11 @@ export function DepositView({
                       <td className="py-3 px-4 text-white font-semibold uppercase">
                         <div className="inline-flex items-center gap-2">
                           {isKnownGateway && (
-                            <PaymentLogo method={tx.method as GatewayMethodId} size="sm" />
+                            <PaymentLogo
+                              method={tx.method as GatewayMethodId}
+                              logoUrl={methodMap.get(tx.method as GatewayMethodId)?.logoUrl}
+                              size="sm"
+                            />
                           )}
                           <span>{tx.method}</span>
                         </div>
@@ -789,7 +836,13 @@ export function DepositView({
               {/* Vibrant Gateway Header Banner */}
               <div className={`rounded-2xl py-4 px-4 text-center shadow-sm ${activeVisual.bannerBg}`}>
                 <div className="flex items-center justify-center gap-2">
-                  {effectiveSelectedId && <PaymentLogo method={effectiveSelectedId} size="sm" />}
+                  {effectiveSelectedId && (
+                    <PaymentLogo
+                      method={effectiveSelectedId}
+                      logoUrl={effectiveSelectedConfig.logoUrl}
+                      size="sm"
+                    />
+                  )}
                   <span className="text-[11px] font-bold uppercase tracking-[0.14em] opacity-95">
                     AUTO PAYMENT GATEWAY
                   </span>
@@ -829,7 +882,11 @@ export function DepositView({
                             : 'border border-slate-200 bg-white text-slate-800 hover:border-slate-300'
                         }`}
                       >
-                        <PaymentLogo method={m.id} size="sm" />
+                        <PaymentLogo
+                          method={m.id}
+                          logoUrl={methodMap.get(m.id)?.logoUrl}
+                          size="sm"
+                        />
                         <span className="truncate">{m.shortTag}</span>
                       </button>
                     );

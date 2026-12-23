@@ -82,6 +82,8 @@ import {
   AppThemeId,
   ARENA_CATEGORIES,
   DEFAULT_APP_CONFIG,
+  DEFAULT_APP_LOGO_URL,
+  DEFAULT_DEPOSIT_PRESETS,
   GATEWAY_METHODS_META,
   GatewayMethodId,
   GatewayReceipt,
@@ -94,6 +96,7 @@ import {
   PRESET_MATCH_COVERS,
   Registration,
   resolveTournamentSubMode,
+  sanitizeDepositPresets,
   sanitizeDisplayImageUrl,
   SUB_MODE_META,
   Tournament,
@@ -598,7 +601,7 @@ export function AdminPanel({
       )}
 
       {section === 'gateway' && (
-        <AdminGatewaySection paymentMethods={paymentMethods} />
+        <AdminGatewaySection paymentMethods={paymentMethods} adminToken={adminToken} />
       )}
 
       {section === 'finance' && (
@@ -3327,8 +3330,10 @@ function AdminAlertsSection({ players }: { players: UserProfile[] }) {
 
 function AdminGatewaySection({
   paymentMethods,
+  adminToken,
 }: {
   paymentMethods: PaymentMethodConfig[];
+  adminToken: string;
 }) {
   const [drafts, setDrafts] = useState<
     Record<
@@ -3338,12 +3343,19 @@ function AdminGatewaySection({
         receivingNumber: string;
         accountType: string;
         instructions: string;
+        logoUrl: string;
       }
     >
   >(() => {
     const initial = {} as Record<
       GatewayMethodId,
-      { enabled: boolean; receivingNumber: string; accountType: string; instructions: string }
+      {
+        enabled: boolean;
+        receivingNumber: string;
+        accountType: string;
+        instructions: string;
+        logoUrl: string;
+      }
     >;
     for (const meta of GATEWAY_METHODS_META) {
       const existing = paymentMethods.find((m) => m.id === meta.id);
@@ -3352,6 +3364,7 @@ function AdminGatewaySection({
         receivingNumber: existing?.receivingNumber ?? '',
         accountType: existing?.accountType ?? meta.defaultType,
         instructions: existing?.instructions ?? '',
+        logoUrl: existing?.logoUrl ?? '',
       };
     }
     return initial;
@@ -3368,6 +3381,7 @@ function AdminGatewaySection({
             receivingNumber: existing.receivingNumber,
             accountType: existing.accountType,
             instructions: existing.instructions || '',
+            logoUrl: existing.logoUrl || '',
           };
         }
       }
@@ -3376,7 +3390,57 @@ function AdminGatewaySection({
   }, [paymentMethods]);
 
   const [savingMethod, setSavingMethod] = useState<GatewayMethodId | null>(null);
+  const [uploadingLogoMethod, setUploadingLogoMethod] = useState<GatewayMethodId | null>(null);
   const [gatewayMsg, setGatewayMsg] = useState<string | null>(null);
+
+  const handleUploadGatewayLogo = async (id: GatewayMethodId, file: File | undefined) => {
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setGatewayMsg('Only PNG, JPG, or WEBP logo images are supported.');
+      return;
+    }
+    if (file.size > 1_500_000) {
+      setGatewayMsg('Gateway logo image must be under 1.5 MB.');
+      return;
+    }
+    setUploadingLogoMethod(id);
+    setGatewayMsg(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image file.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch('/api/admin/upload-cover', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ dataUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setGatewayMsg(
+          data.error ||
+            'Upload server unavailable here. Paste a direct HTTPS logo URL in the field below.'
+        );
+      } else {
+        setDrafts((prev) => ({
+          ...prev,
+          [id]: { ...prev[id], logoUrl: String(data.url).slice(0, 500) },
+        }));
+        setGatewayMsg(`${id.toUpperCase()} logo uploaded! Click "Save" to publish live.`);
+      }
+    } catch {
+      setGatewayMsg(
+        'Upload server unreachable (static mode). Paste a direct HTTPS image URL for this gateway logo.'
+      );
+    } finally {
+      setUploadingLogoMethod(null);
+    }
+  };
 
   // Auto-Verify Receipt Pool
   const [receipts, setReceipts] = useState<GatewayReceipt[]>([]);
@@ -3411,6 +3475,10 @@ function AdminGatewaySection({
       return;
     }
 
+    const cleanLogoUrl = d.logoUrl.trim()
+      ? sanitizeDisplayImageUrl(d.logoUrl.trim(), '').slice(0, 500)
+      : '';
+
     setSavingMethod(id);
     setGatewayMsg(null);
     try {
@@ -3421,6 +3489,7 @@ function AdminGatewaySection({
         receivingNumber: d.receivingNumber.trim().slice(0, 60),
         accountType: (d.accountType.trim() || meta.defaultType).slice(0, 30),
         instructions: d.instructions.trim().slice(0, 200),
+        logoUrl: cleanLogoUrl,
         updatedAt: serverTimestamp(),
       });
       setGatewayMsg(
@@ -3596,6 +3665,76 @@ function AdminGatewaySection({
                       className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
                     />
                   </label>
+                </div>
+
+                {/* Custom Payment Gateway Logo (Upload or URL) */}
+                <div className="p-2.5 rounded-lg bg-[#040807]/55 border border-emerald-500/20 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-white border border-white/25 flex items-center justify-center overflow-hidden shrink-0">
+                        {draft.logoUrl.trim() ? (
+                          <img
+                            src={sanitizeDisplayImageUrl(draft.logoUrl, '')}
+                            alt={`${meta.shortTag} logo preview`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain p-0.5"
+                          />
+                        ) : (
+                          <ImageIcon className="w-4 h-4 text-slate-500" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold text-white truncate">
+                          {meta.shortTag} Logo
+                        </div>
+                        <div className="text-[10px] text-emerald-200/55 truncate">
+                          {draft.logoUrl.trim() ? 'Custom logo active' : 'Using default built-in logo'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <label className="min-h-[32px] px-2.5 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer">
+                        <Upload className="w-3 h-3" />
+                        <span>{uploadingLogoMethod === meta.id ? '...' : 'Upload'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleUploadGatewayLogo(meta.id, e.target.files?.[0]);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
+                      {draft.logoUrl.trim() && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [meta.id]: { ...prev[meta.id], logoUrl: '' },
+                            }))
+                          }
+                          className="min-h-[32px] px-2 py-1 rounded-md bg-black/40 border border-white/15 text-emerald-100/70 hover:text-white text-[10px] font-semibold cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={draft.logoUrl}
+                    onChange={(e) =>
+                      setDrafts((prev) => ({
+                        ...prev,
+                        [meta.id]: { ...prev[meta.id], logoUrl: e.target.value },
+                      }))
+                    }
+                    placeholder={`Paste ${meta.shortTag} logo URL (https://...)`}
+                    className="w-full px-2.5 py-1.5 rounded-md bg-[#040807]/85 border border-emerald-500/20 text-[11px] text-white focus:outline-none focus:border-emerald-400"
+                  />
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -3822,7 +3961,7 @@ function AdminSettingsSection({
   onPreviewMaintenanceScreen: () => void;
   onPreviewSplashScreen: () => void;
 }) {
-  const defaultAppLogo = DEFAULT_APP_CONFIG.appLogoUrl || './app-logo.png';
+  const defaultAppLogo = DEFAULT_APP_CONFIG.appLogoUrl || DEFAULT_APP_LOGO_URL;
   const defaultBannerImg =
     DEFAULT_APP_CONFIG.arenaBannerImage || './src/assets/images/arena_promo_banner_1795958957588.jpg';
   const [arenaBannerEnabled, setArenaBannerEnabled] = useState(
@@ -3871,7 +4010,7 @@ function AdminSettingsSection({
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoPreviewFailed, setLogoPreviewFailed] = useState(false);
   const [splashTitle, setSplashTitle] = useState(
-    appConfig.splashTitle || DEFAULT_APP_CONFIG.splashTitle || 'FF-OPS ARENA'
+    appConfig.splashTitle || DEFAULT_APP_CONFIG.splashTitle || 'FF TOUR'
   );
   const [splashSubtitle, setSplashSubtitle] = useState(
     appConfig.splashSubtitle || DEFAULT_APP_CONFIG.splashSubtitle || ''
@@ -3895,6 +4034,9 @@ function AdminSettingsSection({
   );
   const [supportGroupUrl, setSupportGroupUrl] = useState(appConfig.supportGroupUrl);
 
+  const [depositPresetsInput, setDepositPresetsInput] = useState(() =>
+    sanitizeDepositPresets(appConfig.depositPresets).join(', ')
+  );
   const [minWithdrawalInput, setMinWithdrawalInput] = useState(
     String(appConfig.minWithdrawal ?? DEFAULT_APP_CONFIG.minWithdrawal ?? 50)
   );
@@ -3932,7 +4074,8 @@ function AdminSettingsSection({
     setAppDarkMode(appConfig.appDarkMode ?? DEFAULT_APP_CONFIG.appDarkMode ?? true);
     setAppLogoUrl(appConfig.appLogoUrl || defaultAppLogo);
     setLogoPreviewFailed(false);
-    setSplashTitle(appConfig.splashTitle || DEFAULT_APP_CONFIG.splashTitle || 'FF-OPS ARENA');
+    setSplashTitle(appConfig.splashTitle || DEFAULT_APP_CONFIG.splashTitle || 'FF TOUR');
+    setDepositPresetsInput(sanitizeDepositPresets(appConfig.depositPresets).join(', '));
     setSplashSubtitle(appConfig.splashSubtitle || DEFAULT_APP_CONFIG.splashSubtitle || '');
     setSplashLoadingText(appConfig.splashLoadingText || DEFAULT_APP_CONFIG.splashLoadingText || '');
     setSplashFooterText(appConfig.splashFooterText || DEFAULT_APP_CONFIG.splashFooterText || '');
@@ -4110,6 +4253,7 @@ function AdminSettingsSection({
       supportCardEnabled?: boolean;
       tutorialEnabled?: boolean;
       disabledSubModes?: string[];
+      depositPresets?: number[];
       arenaBannerImages?: string[];
       appUpdateEnabled?: boolean;
       appMaintenanceEnabled?: boolean;
@@ -4125,7 +4269,7 @@ function AdminSettingsSection({
       supportGroupLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.supportGroupLabel;
     const cleanLogoUrl = sanitizeDisplayImageUrl(appLogoUrl, defaultAppLogo).slice(0, 500);
     const cleanSplashTitle =
-      splashTitle.trim().slice(0, 80) || DEFAULT_APP_CONFIG.splashTitle || 'FF-OPS ARENA';
+      splashTitle.trim().slice(0, 80) || DEFAULT_APP_CONFIG.splashTitle || 'FF TOUR';
     const cleanSplashSubtitle = splashSubtitle.trim().slice(0, 140);
     const cleanSplashLoadingText = splashLoadingText.trim().slice(0, 400);
     const cleanSplashFooterText = splashFooterText.trim().slice(0, 120);
@@ -4152,6 +4296,9 @@ function AdminSettingsSection({
       .map((s) => s.trim().slice(0, 40))
       .filter(Boolean)
       .slice(0, 20);
+    const cleanDepositPresets = sanitizeDepositPresets(
+      overrides?.depositPresets ?? depositPresetsInput
+    );
     const parsedMinW = Math.min(
       100000,
       Math.max(10, Math.round(Number(overrides?.minWithdrawal ?? minWithdrawalInput) || 50))
@@ -4201,6 +4348,7 @@ function AdminSettingsSection({
       tutorialEnabled: overrides?.tutorialEnabled ?? Boolean(tutorialEnabled),
       tutorialUrl: tutorialUrl.trim().slice(0, 300),
       disabledSubModes: cleanDisabled,
+      depositPresets: cleanDepositPresets,
       minWithdrawal: parsedMinW,
       appUpdateEnabled: overrides?.appUpdateEnabled ?? Boolean(appUpdateEnabled),
       appUpdateVersion: cleanUpdateVersion,
@@ -4222,6 +4370,7 @@ function AdminSettingsSection({
       supportCardEnabled?: boolean;
       tutorialEnabled?: boolean;
       disabledSubModes?: string[];
+      depositPresets?: number[];
       appUpdateEnabled?: boolean;
       appMaintenanceEnabled?: boolean;
       minWithdrawal?: number;
@@ -4460,7 +4609,7 @@ function AdminSettingsSection({
                 value={splashTitle}
                 onChange={(e) => setSplashTitle(e.target.value)}
                 maxLength={80}
-                placeholder="FF-OPS ARENA"
+                placeholder="FF TOUR"
                 className="w-full px-3 py-2 rounded-lg input-cyber text-xs"
               />
             </div>
@@ -4929,7 +5078,7 @@ function AdminSettingsSection({
             maxLength={100}
             value={welcomeTitle}
             onChange={(e) => setWelcomeTitle(e.target.value)}
-            placeholder="Welcome to FF-OPS Arena"
+            placeholder="Welcome to FF TOUR"
             className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
           />
         </label>
@@ -5013,6 +5162,76 @@ function AdminSettingsSection({
               Link: {resolvedGroupLink || 'Not set yet'}
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Deposit Quick Preset Amounts */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <CreditCard className="w-4 h-4 text-emerald-400" />
+              <span>Deposit Quick Preset Amounts</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              Deposit পেজে যে ৳100, ৳200, ৳500, ৳1000, ৳2000 বাটনগুলো দেখায় সেগুলো এখান থেকে কমা দিয়ে পরিবর্তন করুন (সর্বোচ্চ ৮টি)।
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-lg glass-subpanel text-[11px] font-bold text-emerald-300 tabular-nums">
+            {sanitizeDepositPresets(depositPresetsInput).length} Presets
+          </span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <label className="flex-1 space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">
+              Amounts (৳, comma separated — e.g. 100, 200, 500, 1000, 2000)
+            </span>
+            <input
+              type="text"
+              value={depositPresetsInput}
+              onChange={(e) => setDepositPresetsInput(e.target.value)}
+              placeholder="100, 200, 500, 1000, 2000"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white font-bold tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDepositPresetsInput(DEFAULT_DEPOSIT_PRESETS.join(', '))}
+              className="min-h-[40px] px-3 py-2 rounded-xl glass-subpanel border border-emerald-500/25 text-emerald-200 font-bold hover:border-emerald-400/60 cursor-pointer inline-flex items-center gap-1"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Default</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const cleaned = sanitizeDepositPresets(depositPresetsInput);
+                setDepositPresetsInput(cleaned.join(', '));
+                void handleToggleArenaControlLive(
+                  { depositPresets: cleaned },
+                  `Deposit preset amounts updated live: ${cleaned.map((n) => `৳${n}`).join(', ')}.`
+                );
+              }}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] font-bold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Presets</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-emerald-200/60 mr-1">Live Preview:</span>
+          {sanitizeDepositPresets(depositPresetsInput).map((amt) => (
+            <span
+              key={amt}
+              className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[11px] font-bold tabular-nums"
+            >
+              ৳{amt}
+            </span>
+          ))}
         </div>
       </section>
 

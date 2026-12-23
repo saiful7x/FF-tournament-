@@ -208,6 +208,7 @@
         "receivingNumber": { "type": "string", "maxLength": 60 },
         "accountType": { "type": "string", "maxLength": 30 },
         "instructions": { "type": "string", "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "label", "enabled", "receivingNumber", "accountType", "updatedAt"]
@@ -310,6 +311,7 @@
         "pinnedText": { "type": "string", "maxLength": 400 },
         "pinnedSenderName": { "type": "string", "maxLength": 50 },
         "pinnedSenderUid": { "type": "string", "maxLength": 128 },
+        "isLocked": { "type": "boolean" },
         "pinnedUpdatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["channelId", "pinnedUpdatedAt"]
@@ -373,6 +375,7 @@
         "tutorialEnabled": { "type": "boolean" },
         "tutorialUrl": { "type": "string", "maxLength": 300 },
         "disabledSubModes": { "type": "array", "description": "Category and sub-mode keys toggled OFF by Admin." },
+        "depositPresets": { "type": "array", "description": "Admin-configured quick deposit preset amounts in BDT (up to 8)." },
         "minWithdrawal": { "type": "number", "description": "Admin-configured minimum withdrawal amount in BDT." },
         "appUpdateEnabled": { "type": "boolean" },
         "appUpdateVersion": { "type": "string", "maxLength": 30 },
@@ -441,7 +444,7 @@
     },
     "/tournaments/{tournamentId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
-      "description": "Isolated per-match chat room messages readable by signed-in users and writable only by joined participants or admins."
+      "description": "Isolated per-match chat room messages readable and writable only by joined participants or admins."
     },
     "/tournaments/{tournamentId}/chatMeta/{metaId}": {
       "schema": { "$ref": "#/entities/ChatMeta" },

@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppConfig, DEFAULT_APP_CONFIG, sanitizeDisplayImageUrl } from '../lib/types';
+import {
+  AppConfig,
+  DEFAULT_APP_CONFIG,
+  DEFAULT_APP_LOGO_URL,
+  sanitizeDisplayImageUrl,
+} from '../lib/types';
 
 interface SplashScreenProps {
   config: AppConfig;
@@ -28,15 +33,15 @@ export function SplashScreen({
   const completedRef = useRef(false);
 
   const logoSrc = useMemo(() => {
-    if (logoFailed) return './app-logo.png';
-    return sanitizeDisplayImageUrl(config.appLogoUrl, './app-logo.png');
+    if (logoFailed) return DEFAULT_APP_LOGO_URL;
+    return sanitizeDisplayImageUrl(config.appLogoUrl, DEFAULT_APP_LOGO_URL);
   }, [config.appLogoUrl, logoFailed]);
 
   useEffect(() => {
     setLogoFailed(false);
   }, [config.appLogoUrl]);
 
-  const title = (config.splashTitle || DEFAULT_APP_CONFIG.splashTitle || 'FF-OPS ARENA').trim();
+  const title = (config.splashTitle || DEFAULT_APP_CONFIG.splashTitle || 'FF TOUR').trim();
   const subtitle = (
     config.splashSubtitle ||
     DEFAULT_APP_CONFIG.splashSubtitle ||

@@ -16,6 +16,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { auth, GOOGLE_WEB_CLIENT_ID, googleProvider } from '../lib/firebase';
+import { DEFAULT_APP_LOGO_URL } from '../lib/types';
 import { BinaryRain } from './BinaryRain';
 import { AmbientLighting, CyberCore3D } from './CyberScene3D';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
@@ -37,7 +38,7 @@ export function AuthGate() {
     () =>
       mode === 'login'
         ? [
-            'Establishing encrypted connection to FF-OPS Arena...',
+            'Establishing encrypted connection to FF TOUR...',
             'Select your squad protocol: BR Solo, BR Duo, Lone Wolf, or Clash Squad.',
             'Authenticate with your operator credentials or Google account to deploy.',
           ]
@@ -150,7 +151,7 @@ export function AuthGate() {
         await updateProfile(cred.user, {
           displayName: ffIgn.trim() ? `${trimmedName} | ${ffIgn.trim()}` : trimmedName,
         });
-        setInfoMsg('Account created! Entering FF-OPS Arena...');
+        setInfoMsg('Account created! Entering FF TOUR...');
       } else {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }
@@ -184,11 +185,11 @@ export function AuthGate() {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 text-xs text-emerald-400 font-semibold">
                   <img
-                    src="./app-logo.png"
-                    alt="FF-OPS Logo"
+                    src={DEFAULT_APP_LOGO_URL}
+                    alt="FF TOUR Logo"
                     className="w-8 h-8 rounded-lg object-cover border border-emerald-400/40 shadow-[0_0_16px_rgba(16,185,129,0.3)]"
                   />
-                  <span>FF-OPS Arena</span>
+                  <span>FF TOUR</span>
                 </div>
                 <PWAInstallButton />
               </div>

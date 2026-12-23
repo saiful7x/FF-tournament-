@@ -4,11 +4,14 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   CornerUpLeft,
@@ -20,11 +23,14 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
   Trash2,
+  Unlock,
   Users,
   VolumeX,
   X,
 } from 'lucide-react';
+import { useBackHandler } from '../lib/backNavigation';
 import {
   db,
   generateSafeId,
@@ -42,6 +48,7 @@ import {
 interface MatchChatModalProps {
   tournament: Tournament;
   profile: UserProfile;
+  players: UserProfile[];
   isJoined: boolean;
   isAdmin: boolean;
   canJoinNow: boolean;
@@ -56,9 +63,40 @@ const MATCH_QUICK_PHRASES = [
   'I am ready!',
 ];
 
+const ADMIN_COMMANDS = [
+  { cmd: '/help', desc: 'সকল অ্যাডমিন কমান্ড দেখুন' },
+  { cmd: '/announce ', desc: 'ঘোষণা পাঠিয়ে পিন করুন' },
+  { cmd: '/pin ', desc: 'মেসেজ পাঠিয়ে পিন করুন' },
+  { cmd: '/unpin', desc: 'পিন করা মেসেজ সরান' },
+  { cmd: '/lock', desc: 'ম্যাচ চ্যাট লক করুন (শুধু অ্যাডমিন)' },
+  { cmd: '/unlock', desc: 'ম্যাচ চ্যাট আনলক করুন' },
+  { cmd: '/clear', desc: 'এই ম্যাচের সব মেসেজ ডিলিট করুন' },
+  { cmd: '/mute ', desc: 'প্লেয়ার মিউট (/mute FF-ID)' },
+  { cmd: '/unmute ', desc: 'প্লেয়ার আনমিউট (/unmute FF-ID)' },
+  { cmd: '/ban ', desc: 'প্লেয়ার ব্লক (/ban FF-ID কারণ)' },
+  { cmd: '/unban ', desc: 'প্লেয়ার আনব্লক (/unban FF-ID)' },
+];
+
+function findPlayerByToken(players: UserProfile[], token: string): UserProfile | undefined {
+  const clean = token.trim().replace(/^@/, '').toUpperCase();
+  if (!clean) return undefined;
+  return (
+    players.find((p) => p.playerCode.toUpperCase() === clean) ||
+    players.find((p) => (p.ffIgn || '').toUpperCase() === clean) ||
+    players.find((p) => p.displayName.toUpperCase() === clean) ||
+    players.find(
+      (p) =>
+        p.playerCode.toUpperCase().includes(clean) ||
+        (p.ffIgn || '').toUpperCase().includes(clean) ||
+        p.displayName.toUpperCase().includes(clean)
+    )
+  );
+}
+
 export function MatchChatModal({
   tournament,
   profile,
+  players,
   isJoined,
   isAdmin,
   canJoinNow,
@@ -70,6 +108,8 @@ export function MatchChatModal({
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [adminNotice, setAdminNotice] = useState<string | null>(null);
+  const [showCommands, setShowCommands] = useState(false);
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const [swipeOffsets, setSwipeOffsets] = useState<Record<string, number>>({});
@@ -80,11 +120,21 @@ export function MatchChatModal({
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const initialScrollDoneRef = useRef(false);
 
-  const canSendMessages = isJoined || isAdmin;
+  useBackHandler(true, onClose);
+
+  const canAccessChat = isJoined || isAdmin;
   const isMuted = Boolean(profile.isChatMuted) && !isAdmin;
+  const isChatLocked = Boolean(chatMeta?.isLocked);
   const matchNumber = getTournamentMatchNumber(tournament);
 
+  // Strict privacy: ONLY subscribe to messages if user has joined the match or is an Admin.
   useEffect(() => {
+    if (!canAccessChat) {
+      setMessages([]);
+      setChatMeta(null);
+      return;
+    }
+
     initialScrollDoneRef.current = false;
     const q = query(
       collection(db, 'tournaments', tournament.id, 'messages'),
@@ -130,13 +180,21 @@ export function MatchChatModal({
       unsubMessages();
       unsubMeta();
     };
-  }, [tournament.id]);
+  }, [tournament.id, canAccessChat]);
 
   const uniqueSpeakersCount = useMemo(() => {
     const set = new Set(messages.map((m) => m.uid));
-    if (canSendMessages) set.add(profile.uid);
+    if (canAccessChat) set.add(profile.uid);
     return set.size;
-  }, [messages, canSendMessages, profile.uid]);
+  }, [messages, canAccessChat, profile.uid]);
+
+  const matchingAdminCommands = useMemo(() => {
+    if (!isAdmin) return [];
+    const trimmed = text.trimStart();
+    if (!trimmed.startsWith('/')) return [];
+    const firstWord = trimmed.split(/\s+/)[0].toLowerCase();
+    return ADMIN_COMMANDS.filter((c) => c.cmd.trim().startsWith(firstWord));
+  }, [isAdmin, text]);
 
   const scrollToMessage = (msgId?: string) => {
     if (!msgId) return;
@@ -150,44 +208,214 @@ export function MatchChatModal({
   };
 
   const selectReply = (msg: ChatMessage) => {
-    if (!canSendMessages) return;
+    if (!canAccessChat) return;
     setReplyTarget(msg);
     setSendError(null);
     window.setTimeout(() => inputRef.current?.focus(), 40);
   };
 
+  const saveMeta = async (patch: Partial<ChatMeta>) => {
+    const nextMeta: Record<string, unknown> = {
+      channelId: tournament.id,
+      pinnedMessageId: patch.pinnedMessageId ?? chatMeta?.pinnedMessageId ?? '',
+      pinnedText: patch.pinnedText ?? chatMeta?.pinnedText ?? '',
+      pinnedSenderName: patch.pinnedSenderName ?? chatMeta?.pinnedSenderName ?? '',
+      pinnedSenderUid: patch.pinnedSenderUid ?? chatMeta?.pinnedSenderUid ?? '',
+      isLocked: patch.isLocked ?? Boolean(chatMeta?.isLocked),
+      pinnedUpdatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'tournaments', tournament.id, 'chatMeta', 'info'), nextMeta);
+  };
+
+  const postMessage = async (body: string, alsoPin = false) => {
+    const id = generateSafeId('mmsg');
+    const payload: Record<string, unknown> = {
+      id,
+      channelId: tournament.id,
+      uid: profile.uid,
+      playerCode: profile.playerCode,
+      senderName: (profile.ffIgn || profile.displayName || 'Player').slice(0, 50),
+      isAdminSender: isAdmin,
+      text: body.slice(0, 400),
+      createdAt: serverTimestamp(),
+    };
+    if (replyTarget) {
+      payload.replyToId = replyTarget.id;
+      payload.replyToUid = replyTarget.uid;
+      payload.replyToPlayerCode = replyTarget.playerCode;
+      payload.replyToSender = replyTarget.senderName.slice(0, 50);
+      payload.replyToText = replyTarget.text.slice(0, 180);
+    }
+    await setDoc(doc(db, 'tournaments', tournament.id, 'messages', id), payload);
+    if (alsoPin && isAdmin) {
+      await saveMeta({
+        pinnedMessageId: id,
+        pinnedText: body.slice(0, 400),
+        pinnedSenderName: (profile.ffIgn || profile.displayName || 'Admin').slice(0, 50),
+        pinnedSenderUid: profile.uid,
+      });
+    }
+  };
+
+  const runAdminCommand = async (raw: string): Promise<boolean> => {
+    const parts = raw.trim().split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const argString = raw.trim().slice(cmd.length).trim();
+
+    if (cmd === '/help') {
+      setShowCommands(true);
+      setAdminNotice(
+        'অ্যাডমিন কমান্ড: /announce [লেখা], /pin [লেখা], /unpin, /lock, /unlock, /clear, /mute [FF-ID], /unmute [FF-ID], /ban [FF-ID কারণ], /unban [FF-ID]'
+      );
+      setText('');
+      return true;
+    }
+
+    if (cmd === '/unpin') {
+      await saveMeta({
+        pinnedMessageId: '',
+        pinnedText: '',
+        pinnedSenderName: '',
+        pinnedSenderUid: '',
+      });
+      setAdminNotice('পিন করা মেসেজ সরানো হয়েছে।');
+      setText('');
+      return true;
+    }
+
+    if (cmd === '/lock') {
+      await saveMeta({ isLocked: true });
+      await postMessage('🔒 অ্যাডমিন এই ম্যাচ চ্যাটটি লক করেছেন। এখন শুধু অ্যাডমিন মেসেজ পাঠাতে পারবেন।');
+      setAdminNotice('ম্যাচ চ্যাট লক করা হয়েছে।');
+      setText('');
+      return true;
+    }
+
+    if (cmd === '/unlock') {
+      await saveMeta({ isLocked: false });
+      await postMessage('🔓 অ্যাডমিন ম্যাচ চ্যাটটি আনলক করেছেন। জয়েন করা সবাই এখন কথা বলতে পারবেন।');
+      setAdminNotice('ম্যাচ চ্যাট আনলক করা হয়েছে।');
+      setText('');
+      return true;
+    }
+
+    if (cmd === '/clear') {
+      const snap = await getDocs(
+        query(collection(db, 'tournaments', tournament.id, 'messages'), limit(200))
+      );
+      if (snap.empty) {
+        setAdminNotice('মুছে ফেলার মতো কোনো মেসেজ নেই।');
+        setText('');
+        return true;
+      }
+      const batch = writeBatch(db);
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      await saveMeta({
+        pinnedMessageId: '',
+        pinnedText: '',
+        pinnedSenderName: '',
+        pinnedSenderUid: '',
+      });
+      setAdminNotice(`${snap.size}টি মেসেজ ডিলিট করা হয়েছে।`);
+      setText('');
+      return true;
+    }
+
+    if (cmd === '/pin' || cmd === '/announce') {
+      if (!argString && replyTarget) {
+        await saveMeta({
+          pinnedMessageId: replyTarget.id,
+          pinnedText: replyTarget.text.slice(0, 400),
+          pinnedSenderName: replyTarget.senderName.slice(0, 50),
+          pinnedSenderUid: replyTarget.uid,
+        });
+        setReplyTarget(null);
+        setAdminNotice('রিপ্লাই করা মেসেজটি পিন করা হয়েছে।');
+        setText('');
+        return true;
+      }
+      if (!argString) {
+        setSendError(`ব্যবহার: ${cmd} আপনার ঘোষণা/মেসেজ`);
+        return true;
+      }
+      const prefix = cmd === '/announce' ? '📢 ঘোষণা: ' : '';
+      await postMessage(`${prefix}${argString}`, true);
+      setReplyTarget(null);
+      setAdminNotice('মেসেজ পাঠানো এবং পিন করা হয়েছে।');
+      setText('');
+      return true;
+    }
+
+    if (cmd === '/mute' || cmd === '/unmute') {
+      const target = parts[1] ? findPlayerByToken(players, parts[1]) : undefined;
+      if (!target) {
+        setSendError(`ব্যবহার: ${cmd} FF-XXXXXX (প্লেয়ার পাওয়া যায়নি)`);
+        return true;
+      }
+      const muteState = cmd === '/mute';
+      await updateDoc(doc(db, 'users', target.uid), {
+        isChatMuted: muteState,
+        updatedAt: serverTimestamp(),
+      });
+      setAdminNotice(
+        `${target.ffIgn || target.displayName} (${target.playerCode}) ${
+          muteState ? 'মিউট করা হয়েছে।' : 'আনমিউট করা হয়েছে।'
+        }`
+      );
+      setText('');
+      return true;
+    }
+
+    if (cmd === '/ban' || cmd === '/unban') {
+      const target = parts[1] ? findPlayerByToken(players, parts[1]) : undefined;
+      if (!target) {
+        setSendError(`ব্যবহার: ${cmd} FF-XXXXXX [কারণ] (প্লেয়ার পাওয়া যায়নি)`);
+        return true;
+      }
+      const banState = cmd === '/ban';
+      const reason = parts.slice(2).join(' ').slice(0, 200) || 'Blocked by admin via match chat';
+      await updateDoc(doc(db, 'users', target.uid), {
+        isBlocked: banState,
+        blockReason: banState ? reason : '',
+        updatedAt: serverTimestamp(),
+      });
+      setAdminNotice(
+        `${target.ffIgn || target.displayName} (${target.playerCode}) ${
+          banState ? 'ব্লক করা হয়েছে।' : 'আনব্লক করা হয়েছে।'
+        }`
+      );
+      setText('');
+      return true;
+    }
+
+    setSendError(`অজানা কমান্ড "${cmd}"। সব কমান্ড দেখতে /help লিখুন।`);
+    return true;
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = text.trim();
-    if (!trimmed || !canSendMessages || profile.isBlocked || isMuted || sending) return;
+    if (!trimmed || !canAccessChat || profile.isBlocked || isMuted || sending) return;
+    if (isChatLocked && !isAdmin) {
+      setSendError('অ্যাডমিন চ্যাট লক করে রেখেছেন।');
+      return;
+    }
 
     setSending(true);
     setSendError(null);
-    const id = generateSafeId('mmsg');
+    setAdminNotice(null);
     try {
-      const payload: Record<string, unknown> = {
-        id,
-        channelId: tournament.id,
-        uid: profile.uid,
-        playerCode: profile.playerCode,
-        senderName: (profile.ffIgn || profile.displayName || 'Player').slice(0, 50),
-        isAdminSender: isAdmin,
-        text: trimmed.slice(0, 400),
-        createdAt: serverTimestamp(),
-      };
-      if (replyTarget) {
-        payload.replyToId = replyTarget.id;
-        payload.replyToUid = replyTarget.uid;
-        payload.replyToPlayerCode = replyTarget.playerCode;
-        payload.replyToSender = replyTarget.senderName.slice(0, 50);
-        payload.replyToText = replyTarget.text.slice(0, 180);
+      if (isAdmin && trimmed.startsWith('/')) {
+        await runAdminCommand(trimmed);
+        return;
       }
-      await setDoc(doc(db, 'tournaments', tournament.id, 'messages', id), payload);
+      await postMessage(trimmed);
       setText('');
       setReplyTarget(null);
     } catch (err) {
-      setSendError('মেসেজ পাঠানো যায়নি। আপনি এই ম্যাচে জয়েন আছেন কিনা যাচাই করে আবার চেষ্টা করুন।');
-      handleFirestoreError(err, OperationType.CREATE, `tournaments/${tournament.id}/messages/${id}`);
+      setSendError('মেসেজ বা কমান্ড পাঠানো যায়নি। আবার চেষ্টা করুন।');
+      handleFirestoreError(err, OperationType.CREATE, `tournaments/${tournament.id}/messages`);
     } finally {
       setSending(false);
     }
@@ -197,13 +425,11 @@ export function MatchChatModal({
     if (!isAdmin) return;
     try {
       const isCurrentlyPinned = chatMeta?.pinnedMessageId === msg.id;
-      await setDoc(doc(db, 'tournaments', tournament.id, 'chatMeta', 'info'), {
-        channelId: tournament.id,
+      await saveMeta({
         pinnedMessageId: isCurrentlyPinned ? '' : msg.id,
         pinnedText: isCurrentlyPinned ? '' : msg.text.slice(0, 400),
         pinnedSenderName: isCurrentlyPinned ? '' : msg.senderName.slice(0, 50),
         pinnedSenderUid: isCurrentlyPinned ? '' : msg.uid,
-        pinnedUpdatedAt: serverTimestamp(),
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `tournaments/${tournament.id}/chatMeta/info`);
@@ -213,13 +439,11 @@ export function MatchChatModal({
   const handleUnpin = async () => {
     if (!isAdmin) return;
     try {
-      await setDoc(doc(db, 'tournaments', tournament.id, 'chatMeta', 'info'), {
-        channelId: tournament.id,
+      await saveMeta({
         pinnedMessageId: '',
         pinnedText: '',
         pinnedSenderName: '',
         pinnedSenderUid: '',
-        pinnedUpdatedAt: serverTimestamp(),
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `tournaments/${tournament.id}/chatMeta/info`);
@@ -251,7 +475,11 @@ export function MatchChatModal({
         <div className="px-4 py-3.5 border-b border-emerald-500/20 bg-black/60 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center shrink-0">
-              <MessageSquare className="w-5 h-5 text-emerald-400" />
+              {canAccessChat ? (
+                <MessageSquare className="w-5 h-5 text-emerald-400" />
+              ) : (
+                <Lock className="w-5 h-5 text-amber-400" />
+              )}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -263,38 +491,94 @@ export function MatchChatModal({
                 </span>
               </div>
               <div className="text-[11px] text-emerald-200/70 flex items-center gap-2 mt-0.5">
-                <span className="inline-flex items-center gap-1 tabular-nums">
-                  <Users className="w-3 h-3 text-emerald-400" />
-                  {uniqueSpeakersCount} জন সক্রিয়
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{messages.length} মেসেজ</span>
-                <span aria-hidden="true">·</span>
-                <span
-                  className={
-                    canSendMessages
-                      ? 'text-emerald-400 font-semibold'
-                      : 'text-amber-400 font-semibold'
-                  }
-                >
-                  {isAdmin ? 'Admin' : isJoined ? 'Joined' : 'Read Only'}
-                </span>
+                {canAccessChat ? (
+                  <>
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Users className="w-3 h-3 text-emerald-400" />
+                      {uniqueSpeakersCount} জন সক্রিয়
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{messages.length} মেসেজ</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-emerald-400 font-semibold">
+                      {isAdmin ? 'Admin' : isChatLocked ? 'Locked' : 'Joined'}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-amber-300 font-semibold inline-flex items-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    Private Match Chat · Join Required
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close match chat"
-            className="min-h-[38px] min-w-[38px] rounded-xl glass-subpanel border border-emerald-500/25 flex items-center justify-center text-emerald-200/80 hover:text-white cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowCommands((v) => !v)}
+                aria-label="Admin Commands"
+                title="Admin Slash Commands"
+                className={`min-h-[38px] min-w-[38px] rounded-xl glass-subpanel border flex items-center justify-center cursor-pointer ${
+                  showCommands
+                    ? 'border-amber-400 text-amber-300'
+                    : 'border-emerald-500/25 text-emerald-200/80 hover:text-white'
+                }`}
+              >
+                <Terminal className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close match chat"
+              className="min-h-[38px] min-w-[38px] rounded-xl glass-subpanel border border-emerald-500/25 flex items-center justify-center text-emerald-200/80 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Pinned Announcement Banner */}
-        {hasPinnedPost && (
+        {/* Admin Slash Command Help Drawer */}
+        {isAdmin && showCommands && (
+          <div className="px-3.5 py-2.5 border-b border-amber-400/25 bg-amber-950/35 shrink-0 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-amber-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Terminal className="w-3.5 h-3.5" />
+                Admin Chat Commands (ট্যাপ করে ব্যবহার করুন)
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCommands(false)}
+                className="text-amber-200/70 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+              {ADMIN_COMMANDS.map((c) => (
+                <button
+                  key={c.cmd}
+                  type="button"
+                  onClick={() => {
+                    setText(c.cmd);
+                    setShowCommands(false);
+                    window.setTimeout(() => inputRef.current?.focus(), 30);
+                  }}
+                  title={c.desc}
+                  className="px-2 py-1 rounded-lg bg-black/45 border border-amber-400/35 text-[10px] font-bold text-amber-200 hover:border-amber-300 cursor-pointer"
+                >
+                  {c.cmd.trim()} <span className="font-normal text-amber-100/65">· {c.desc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Pinned Announcement Banner (Joined / Admin only) */}
+        {canAccessChat && hasPinnedPost && (
           <div className="px-4 py-2 border-b border-emerald-400/25 bg-emerald-950/60 flex items-center justify-between gap-2 shrink-0">
             <button
               type="button"
@@ -322,16 +606,41 @@ export function MatchChatModal({
           </div>
         )}
 
-        {/* Messages List (Visible to EVERYONE so non-joined players can read the chat list) */}
+        {/* Messages Area: Strictly HIDDEN from non-joined users */}
         <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-2.5 bg-black/30">
-          {messages.length === 0 ? (
+          {!canAccessChat ? (
+            <div className="h-full flex flex-col items-center justify-center text-center gap-4 px-5">
+              <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-center shadow-[0_0_28px_rgba(245,158,11,0.2)]">
+                <Lock className="w-8 h-8 text-amber-400" />
+              </div>
+              <div className="space-y-2 max-w-sm">
+                <div className="text-base font-extrabold text-white">
+                  চ্যাট বক্সটি লক করা আছে
+                </div>
+                <p className="text-xs text-amber-100 leading-relaxed">
+                  আপনি এখনো ম্যাচে জয়েন করেননি, এখনই জয়েন করুন তাহলে চ্যাট বক্সটি আপনার জন্য ওপেন হয়ে যাবে।
+                </p>
+                <p className="text-[11px] text-emerald-200/65 leading-relaxed">
+                  নিরাপত্তার জন্য ম্যাচে জয়েন না করলে অন্য প্লেয়ারদের মেসেজ দেখা যাবে না।
+                </p>
+              </div>
+              {canJoinNow && (
+                <button
+                  type="button"
+                  onClick={onRequestJoin}
+                  className="w-full max-w-xs min-h-[46px] px-5 py-2.5 rounded-xl bg-emerald-500 text-[#040807] font-extrabold text-xs hover:bg-emerald-400 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer shadow-[0_8px_24px_rgba(16,185,129,0.35)]"
+                >
+                  <Rocket className="w-4 h-4" />
+                  <span>এখনই জয়েন করুন</span>
+                </button>
+              )}
+            </div>
+          ) : messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center gap-2.5 px-4 text-xs text-emerald-200/65">
               <MessageSquare className="w-8 h-8 text-emerald-400/45" />
               <div className="font-bold text-white text-sm">এখনো কোনো মেসেজ নেই</div>
               <p className="max-w-xs leading-relaxed">
-                {canSendMessages
-                  ? 'এই ম্যাচের চ্যাট বক্সে প্রথম মেসেজটি পাঠিয়ে সবার সাথে কথা বলা শুরু করুন!'
-                  : 'এই ম্যাচে জয়েন করা প্লেয়াররা এখানে কথা বলেন। চ্যাটে অংশ নিতে ম্যাচে জয়েন করুন।'}
+                এই ম্যাচের চ্যাট বক্সে প্রথম মেসেজটি পাঠিয়ে সবার সাথে কথা বলা শুরু করুন!
               </p>
             </div>
           ) : (
@@ -349,12 +658,11 @@ export function MatchChatModal({
                     messageRefs.current[msg.id] = el;
                   }}
                   onTouchStart={(e) => {
-                    if (!canSendMessages) return;
                     const touch = e.touches[0];
                     touchStartRef.current = { id: msg.id, x: touch.clientX, y: touch.clientY };
                   }}
                   onTouchMove={(e) => {
-                    if (!canSendMessages || !touchStartRef.current || touchStartRef.current.id !== msg.id) return;
+                    if (!touchStartRef.current || touchStartRef.current.id !== msg.id) return;
                     const dx = e.touches[0].clientX - touchStartRef.current.x;
                     const dy = Math.abs(e.touches[0].clientY - touchStartRef.current.y);
                     if (dx > 8 && dx > dy) {
@@ -421,16 +729,14 @@ export function MatchChatModal({
                       </span>
                       <div className="flex items-center gap-1 text-emerald-200/60 tabular-nums text-[10px]">
                         <span>{msg.playerCode}</span>
-                        {canSendMessages && (
-                          <button
-                            type="button"
-                            onClick={() => selectReply(msg)}
-                            aria-label="Reply"
-                            className="p-1 rounded hover:text-emerald-300 cursor-pointer"
-                          >
-                            <CornerUpLeft className="w-3 h-3" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => selectReply(msg)}
+                          aria-label="Reply"
+                          className="p-1 rounded hover:text-emerald-300 cursor-pointer"
+                        >
+                          <CornerUpLeft className="w-3 h-3" />
+                        </button>
                         {isAdmin && (
                           <>
                             <button
@@ -465,102 +771,142 @@ export function MatchChatModal({
           <div ref={bottomRef} />
         </div>
 
-        {/* Bottom Area: LOCKED Notice for non-joined OR Full Composer for Joined/Admin */}
-        <div className="p-3.5 border-t border-emerald-500/20 bg-black/75 space-y-2.5 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
-          {!canSendMessages ? (
-            <div className="rounded-xl p-4 bg-amber-950/50 border border-amber-400/40 space-y-3 text-center">
-              <div className="flex items-center justify-center gap-2 text-amber-300 font-bold text-xs">
-                <Lock className="w-4 h-4 shrink-0" />
-                <span>চ্যাট বক্সটি লক করা আছে</span>
+        {/* Bottom Area: Composer ONLY for Joined Players or Admins */}
+        {canAccessChat && (
+          <div className="p-3.5 border-t border-emerald-500/20 bg-black/75 space-y-2.5 shrink-0 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+            {profile.isBlocked ? (
+              <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-300 flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>আপনার অ্যাকাউন্টটি সাসপেন্ড করা হয়েছে, তাই মেসেজ পাঠানো বন্ধ।</span>
               </div>
-              <p className="text-xs text-amber-100 leading-relaxed">
-                আপনি এখনো ম্যাচে জয়েন করেননি, এখনই জয়েন করুন তাহলে চ্যাট বক্সটি আপনার জন্য ওপেন হয়ে যাবে।
-              </p>
-              {canJoinNow && (
-                <button
-                  type="button"
-                  onClick={onRequestJoin}
-                  className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] font-extrabold text-xs hover:bg-emerald-400 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Rocket className="w-4 h-4" />
-                  <span>এখনই জয়েন করুন</span>
-                </button>
-              )}
-            </div>
-          ) : profile.isBlocked ? (
-            <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-xs text-red-300 flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 shrink-0" />
-              <span>আপনার অ্যাকাউন্টটি সাসপেন্ড করা হয়েছে, তাই মেসেজ পাঠানো বন্ধ।</span>
-            </div>
-          ) : isMuted ? (
-            <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
-              <VolumeX className="w-4 h-4 shrink-0 text-amber-400" />
-              <span>অ্যাডমিন আপনার চ্যাট মিউট করে রেখেছেন।</span>
-            </div>
-          ) : (
-            <>
-              {sendError && (
-                <div className="p-2.5 rounded-lg bg-red-950/60 border border-red-400/40 text-[11px] text-red-200">
-                  {sendError}
-                </div>
-              )}
-
-              {replyTarget && (
-                <div className="px-3 py-2 rounded-xl glass-subpanel border-l-2 border-emerald-400 flex items-center justify-between gap-2 text-xs">
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-emerald-300 truncate">
-                      Replying to {replyTarget.senderName}
-                    </div>
-                    <div className="text-[11px] text-emerald-100/70 truncate">
-                      {replyTarget.text}
-                    </div>
+            ) : isMuted ? (
+              <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+                <VolumeX className="w-4 h-4 shrink-0 text-amber-400" />
+                <span>অ্যাডমিন আপনার চ্যাট মিউট করে রেখেছেন।</span>
+              </div>
+            ) : isChatLocked && !isAdmin ? (
+              <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0 text-amber-400" />
+                <span>অ্যাডমিন এই ম্যাচের চ্যাট সাময়িকভাবে লক করে রেখেছেন।</span>
+              </div>
+            ) : (
+              <>
+                {adminNotice && (
+                  <div className="p-2.5 rounded-lg bg-emerald-950/60 border border-emerald-400/40 text-[11px] text-emerald-200 flex items-center justify-between gap-2">
+                    <span>{adminNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAdminNotice(null)}
+                      className="text-emerald-200/70 hover:text-white cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setReplyTarget(null)}
-                    aria-label="Cancel reply"
-                    className="p-1 text-emerald-200/70 hover:text-white cursor-pointer shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                )}
+
+                {sendError && (
+                  <div className="p-2.5 rounded-lg bg-red-950/60 border border-red-400/40 text-[11px] text-red-200">
+                    {sendError}
+                  </div>
+                )}
+
+                {replyTarget && (
+                  <div className="px-3 py-2 rounded-xl glass-subpanel border-l-2 border-emerald-400 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-emerald-300 truncate">
+                        Replying to {replyTarget.senderName}
+                      </div>
+                      <div className="text-[11px] text-emerald-100/70 truncate">
+                        {replyTarget.text}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReplyTarget(null)}
+                      aria-label="Cancel reply"
+                      className="p-1 text-emerald-200/70 hover:text-white cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Command Suggestions when Admin types '/' */}
+                {isAdmin && matchingAdminCommands.length > 0 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                    {matchingAdminCommands.map((c) => (
+                      <button
+                        key={c.cmd}
+                        type="button"
+                        onClick={() => {
+                          setText(c.cmd);
+                          window.setTimeout(() => inputRef.current?.focus(), 20);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/45 text-[11px] font-bold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {c.cmd.trim()}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Quick Phrases + Admin Lock/Unlock toggle */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void runAdminCommand(isChatLocked ? '/unlock' : '/lock');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1 ${
+                        isChatLocked
+                          ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                          : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                      }`}
+                    >
+                      {isChatLocked ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                      <span>{isChatLocked ? 'Unlock' : 'Lock'}</span>
+                    </button>
+                  )}
+                  {MATCH_QUICK_PHRASES.map((phrase) => (
+                    <button
+                      key={phrase}
+                      type="button"
+                      onClick={() => setText(phrase)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/25 text-[11px] text-emerald-200 hover:border-emerald-400 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {phrase}
+                    </button>
+                  ))}
                 </div>
-              )}
 
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                {MATCH_QUICK_PHRASES.map((phrase) => (
+                <form onSubmit={handleSend} className="flex items-center gap-2">
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    maxLength={400}
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder={
+                      isAdmin
+                        ? 'মেসেজ লিখুন অথবা /help লিখুন কমান্ডের জন্য...'
+                        : 'এই ম্যাচের সবাইকে মেসেজ লিখুন...'
+                    }
+                    className="flex-1 px-4 py-2.5 rounded-xl bg-black/60 border border-emerald-500/30 text-xs text-white placeholder:text-emerald-200/40 focus:outline-none focus:border-emerald-400"
+                  />
                   <button
-                    key={phrase}
-                    type="button"
-                    onClick={() => setText(phrase)}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/25 text-[11px] text-emerald-200 hover:border-emerald-400 whitespace-nowrap shrink-0 cursor-pointer"
+                    type="submit"
+                    disabled={sending || !text.trim()}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-extrabold hover:brightness-110 transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
                   >
-                    {phrase}
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{isAdmin && text.trim().startsWith('/') ? 'Run' : 'Send'}</span>
                   </button>
-                ))}
-              </div>
-
-              <form onSubmit={handleSend} className="flex items-center gap-2">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  maxLength={400}
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder="এই ম্যাচের সবাইকে মেসেজ লিখুন..."
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-black/60 border border-emerald-500/30 text-xs text-white placeholder:text-emerald-200/40 focus:outline-none focus:border-emerald-400"
-                />
-                <button
-                  type="submit"
-                  disabled={sending || !text.trim()}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-extrabold hover:brightness-110 transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Send</span>
-                </button>
-              </form>
-            </>
-          )}
-        </div>
+                </form>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>,
     document.body

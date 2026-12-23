@@ -19,7 +19,6 @@ import {
   Coins,
   Copy,
   DoorOpen,
-  Eye,
   Gamepad2,
   Headphones,
   Lock,
@@ -28,6 +27,7 @@ import {
   Play,
   Plus,
   Rocket,
+  ScrollText,
   ShieldAlert,
   Skull,
   Trophy,
@@ -36,6 +36,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { useBackHandler } from '../lib/backNavigation';
 import { MatchChatModal } from './MatchChatModal';
 import {
   db,
@@ -64,6 +65,7 @@ import {
 
 interface TournamentsViewProps {
   profile: UserProfile;
+  players: UserProfile[];
   tournaments: Tournament[];
   appConfig: AppConfig;
   isAdmin: boolean;
@@ -75,7 +77,7 @@ type ArenaViewLevel = 'home' | 'subcategory' | 'matches';
 
 type ActiveModalState =
   | null
-  | { type: 'slots' | 'room' | 'prizes' | 'join' | 'results' | 'chat'; tournamentId: string };
+  | { type: 'slots' | 'room' | 'prizes' | 'join' | 'results' | 'rules' | 'chat'; tournamentId: string };
 
 function useNowTick(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -111,6 +113,7 @@ function hasMatchStarted(t: Tournament, nowMs: number): boolean {
 
 export function TournamentsView({
   profile,
+  players,
   tournaments,
   appConfig,
   isAdmin,
@@ -458,6 +461,9 @@ export function TournamentsView({
     }
   };
 
+  useBackHandler(viewLevel === 'matches' || viewLevel === 'subcategory', handleBack, 20);
+  useBackHandler(tutorialModalOpen, () => setTutorialModalOpen(false), 45);
+
   const currentSlideSrc = failedBannerIndexes[bannerIndex]
     ? defaultBanner
     : bannerSlides[bannerIndex] || defaultBanner;
@@ -543,7 +549,7 @@ export function TournamentsView({
                 <div className="relative h-44 sm:h-56 lg:h-64 w-full overflow-hidden">
                   <img
                     src={currentSlideSrc}
-                    alt="FF-OPS Arena Banner"
+                    alt="FF TOUR Banner"
                     referrerPolicy="no-referrer"
                     onError={() =>
                       setFailedBannerIndexes((prev) => ({ ...prev, [bannerIndex]: true }))
@@ -956,19 +962,24 @@ export function TournamentsView({
                           </div>
                         </div>
 
-                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-full bg-violet-500/15 flex items-center justify-center shrink-0">
-                            <Eye className="w-3.5 h-3.5 text-violet-400" />
+                        <button
+                          type="button"
+                          onClick={() => setActiveModal({ type: 'rules', tournamentId: t.id })}
+                          aria-label={`View rules for ${t.title}`}
+                          className="p-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/35 hover:border-amber-300/70 flex items-center gap-2 min-w-0 text-left transition-colors cursor-pointer"
+                        >
+                          <div className="w-7 h-7 rounded-full bg-amber-500/20 flex items-center justify-center shrink-0">
+                            <ScrollText className="w-3.5 h-3.5 text-amber-300" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[9px] uppercase text-white/55 font-semibold">
-                              POV
+                            <div className="text-[9px] uppercase text-amber-200/80 font-semibold">
+                              VIEW
                             </div>
-                            <div className="text-xs font-extrabold text-white truncate">
-                              {t.pov || 'TPP'}
+                            <div className="text-xs font-extrabold text-amber-300 truncate">
+                              RULES
                             </div>
                           </div>
-                        </div>
+                        </button>
                       </div>
 
                       {/* Registration Progress Bar */}
@@ -1134,6 +1145,7 @@ export function TournamentsView({
           <MatchChatModal
             tournament={activeModalTournament}
             profile={profile}
+            players={players}
             isJoined={Boolean(myJoinedMap[activeModalTournament.id])}
             isAdmin={isAdmin}
             canJoinNow={
@@ -1185,12 +1197,12 @@ function MatchInteractionOverlay({
   onSwitchMode,
   onNavigateDeposit,
 }: {
-  modeType: 'slots' | 'room' | 'prizes' | 'join' | 'results';
+  modeType: 'slots' | 'room' | 'prizes' | 'join' | 'results' | 'rules';
   tournament: Tournament;
   profile: UserProfile;
   nowMs: number;
   onClose: () => void;
-  onSwitchMode: (next: 'slots' | 'room' | 'prizes' | 'join' | 'results') => void;
+  onSwitchMode: (next: 'slots' | 'room' | 'prizes' | 'join' | 'results' | 'rules') => void;
   onNavigateDeposit: () => void;
 }) {
   const [registrations, setRegistrations] = useState<Registration[]>([]);
@@ -1206,6 +1218,19 @@ function MatchInteractionOverlay({
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useBackHandler(
+    true,
+    () => {
+      if (modeType === 'join' && joinStep > 1) {
+        setJoinError(null);
+        setJoinStep((s) => (s - 1) as 1 | 2 | 3 | 4);
+      } else {
+        onClose();
+      }
+    },
+    45
+  );
 
   const subMeta = SUB_MODE_META[resolveTournamentSubMode(tournament)];
   const matchNumber = getTournamentMatchNumber(tournament);
@@ -1464,6 +1489,81 @@ function MatchInteractionOverlay({
       setJoining(false);
     }
   };
+
+  /* -------------------- 0. MATCH RULES BOTTOM SHEET -------------------- */
+  if (modeType === 'rules') {
+    const canJoinNow =
+      !hasMatchStarted(tournament, nowMs) &&
+      !myRegistration &&
+      tournament.joinedCount < tournament.maxSlots;
+
+    return (
+      <div
+        className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+        onClick={onClose}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl glass-panel border border-amber-400/40 p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[88dvh] flex flex-col"
+        >
+          <div className="w-10 h-1.5 bg-white/25 rounded-full mx-auto shrink-0" />
+
+          <div className="flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-amber-500 text-[#040807] flex items-center justify-center shadow-[0_6px_20px_rgba(245,158,11,0.35)] shrink-0">
+                <ScrollText className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-extrabold text-white truncate">Match Rules</h3>
+                <div className="text-[11px] text-amber-200/80 tabular-nums truncate">
+                  {matchNumber} · {subMeta.label} · {tournament.mapName}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-white/70 hover:text-white cursor-pointer shrink-0"
+              aria-label="Close match rules"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl bg-[#040807]/85 border border-amber-400/25 p-4 space-y-3">
+            <div className="flex items-start gap-2 text-amber-300 text-sm font-extrabold">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="leading-snug">{tournament.title}</span>
+            </div>
+            <div className="text-xs sm:text-sm text-white/90 leading-relaxed whitespace-pre-line">
+              {tournament.rulesText?.trim() ||
+                '⚠️ Standard Free Fire Custom Match Rules:\n✔️ Join the custom room 10 minutes before match start.\n🚫 No teaming, hacks, scripts, or emulators.\n🚫 Violating match rules results in disqualification without refund.'}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className={`${canJoinNow ? 'flex-1' : 'w-full'} min-h-[46px] px-4 rounded-xl bg-white/10 border border-white/20 text-white text-xs sm:text-sm font-bold hover:bg-white/15 transition-colors cursor-pointer`}
+            >
+              Close
+            </button>
+            {canJoinNow && (
+              <button
+                type="button"
+                onClick={() => onSwitchMode('join')}
+                className="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-500 text-[#040807] text-xs sm:text-sm font-extrabold hover:bg-emerald-400 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-[0_8px_24px_rgba(16,185,129,0.35)]"
+              >
+                <Rocket className="w-4 h-4 shrink-0" />
+                <span>Join Now</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   /* -------------------- 1. PRIZES BOTTOM SHEET (Screenshot 19-21-32-197) -------------------- */
   if (modeType === 'prizes') {

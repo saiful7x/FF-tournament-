@@ -63,9 +63,11 @@ import {
   PhoneNotifPermission,
   requestPhoneNotificationPermission,
 } from './lib/notifications';
+import { initBackNavigation, rearmBackGuard, useBackHandler } from './lib/backNavigation';
 import {
   AppConfig,
   DEFAULT_APP_CONFIG,
+  DEFAULT_APP_LOGO_URL,
   normalizeExternalTelegramUrl,
   NotificationItem,
   PaymentMethodConfig,
@@ -209,6 +211,10 @@ export default function App() {
   const shownWelcomeForUidRef = useRef<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('tournaments');
+  const [tabHistory, setTabHistory] = useState<ActiveTab[]>([]);
+  const [exitToastVisible, setExitToastVisible] = useState(false);
+  const lastRootBackRef = useRef<number>(0);
+  const exitToastTimerRef = useRef<number>(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [readBroadcastIds, setReadBroadcastIds] = useState<string[]>([]);
   const [liveToast, setLiveToast] = useState<NotificationItem | null>(null);
@@ -220,6 +226,65 @@ export default function App() {
   const [previewUpdateScreen, setPreviewUpdateScreen] = useState(false);
   const [previewMaintenanceScreen, setPreviewMaintenanceScreen] = useState(false);
   const [maintenanceNowMs, setMaintenanceNowMs] = useState(() => Date.now());
+
+  const navigateTab = (next: ActiveTab) => {
+    setActiveTab((prev) => {
+      if (prev === next) return prev;
+      setTabHistory((hist) => [...hist.slice(-15), prev]);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const cleanup = initBackNavigation(() => {
+      const now = Date.now();
+      if (now - lastRootBackRef.current < 2000) {
+        // User pressed back twice within 2 seconds: allow default exit
+        lastRootBackRef.current = 0;
+        setExitToastVisible(false);
+        return;
+      }
+      lastRootBackRef.current = now;
+      rearmBackGuard();
+      setExitToastVisible(true);
+      if (exitToastTimerRef.current) window.clearTimeout(exitToastTimerRef.current);
+      exitToastTimerRef.current = window.setTimeout(() => {
+        setExitToastVisible(false);
+      }, 2000);
+    });
+    return () => {
+      cleanup();
+      if (exitToastTimerRef.current) window.clearTimeout(exitToastTimerRef.current);
+    };
+  }, []);
+
+  useBackHandler(
+    tabHistory.length > 0 || activeTab !== 'tournaments',
+    () => {
+      if (tabHistory.length > 0) {
+        const nextTab = tabHistory[tabHistory.length - 1];
+        setTabHistory((hist) => hist.slice(0, -1));
+        setActiveTab(nextTab);
+      } else {
+        setActiveTab('tournaments');
+      }
+    },
+    10
+  );
+  useBackHandler(supportTipOpen, () => setSupportTipOpen(false), 30);
+  useBackHandler(drawerOpen, () => setDrawerOpen(false), 35);
+  useBackHandler(
+    notifPromptOpen,
+    () => {
+      localStorage.setItem('ffops_notif_prompt_done', '1');
+      setNotifPromptOpen(false);
+    },
+    50
+  );
+  useBackHandler(welcomePopupOpen, () => setWelcomePopupOpen(false), 50);
+  useBackHandler(previewUpdateScreen, () => setPreviewUpdateScreen(false), 60);
+  useBackHandler(previewMaintenanceScreen, () => setPreviewMaintenanceScreen(false), 60);
+  useBackHandler(previewSplashScreen, () => setPreviewSplashScreen(false), 60);
 
   useEffect(() => {
     const activeTheme = appConfig.appTheme || 'emerald_ops';
@@ -318,6 +383,7 @@ export default function App() {
         setSupportTipOpen(false);
         shownWelcomeForUidRef.current = null;
         setActiveTab('tournaments');
+        setTabHistory([]);
         initialNotifLoadRef.current = true;
         seenNotifIdsRef.current.clear();
       }
@@ -592,7 +658,7 @@ export default function App() {
   };
 
   const activeTheme = appConfig.appTheme || 'emerald_ops';
-  const resolvedAppLogo = sanitizeDisplayImageUrl(appConfig.appLogoUrl, './app-logo.png');
+  const resolvedAppLogo = sanitizeDisplayImageUrl(appConfig.appLogoUrl, DEFAULT_APP_LOGO_URL);
   const showMaintenanceOverlay =
     previewMaintenanceScreen || (Boolean(appConfig.appMaintenanceEnabled) && !isFirebaseAdmin);
   const showUpdateOverlay =
@@ -655,16 +721,16 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 h-14 flex items-center justify-between gap-2 sm:gap-6">
           <button
             type="button"
-            onClick={() => setActiveTab('tournaments')}
+            onClick={() => navigateTab('tournaments')}
             className="flex items-center gap-2 text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <img
               src={resolvedAppLogo}
-              alt="FF-OPS Logo"
+              alt="FF TOUR Logo"
               referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-lg object-cover border border-emerald-400/45 shadow-[0_0_14px_rgba(16,185,129,0.3)]"
             />
-            <span>FF-OPS</span>
+            <span>FF TOUR</span>
           </button>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-medium text-emerald-100/70">
@@ -672,7 +738,7 @@ export default function App() {
               <button
                 key={key}
                 type="button"
-                onClick={() => setActiveTab(key)}
+                onClick={() => navigateTab(key)}
                 className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
                   activeTab === key
                     ? 'text-emerald-400 border-emerald-400 font-semibold'
@@ -687,7 +753,7 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab('deposit')}
+              onClick={() => navigateTab('deposit')}
               aria-label="Open Wallet & Deposit"
               className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
@@ -757,7 +823,7 @@ export default function App() {
             </span>
             <button
               type="button"
-              onClick={() => setActiveTab('admin')}
+              onClick={() => navigateTab('admin')}
               className="px-2.5 py-1 rounded-md bg-amber-400 text-[#040807] font-bold hover:bg-amber-300 cursor-pointer"
             >
               Manage in Admin
@@ -784,11 +850,12 @@ export default function App() {
         {activeTab === 'tournaments' && (
           <TournamentsView
             profile={profile}
+            players={players}
             tournaments={tournaments}
             appConfig={appConfig}
             isAdmin={isFirebaseAdmin}
-            onNavigateDeposit={() => setActiveTab('deposit')}
-            onNavigateProfile={() => setActiveTab('profile')}
+            onNavigateDeposit={() => navigateTab('deposit')}
+            onNavigateProfile={() => navigateTab('profile')}
           />
         )}
 
@@ -797,6 +864,7 @@ export default function App() {
             profile={profile}
             transactions={transactions}
             paymentMethods={paymentMethods}
+            appConfig={appConfig}
           />
         )}
 
@@ -810,7 +878,7 @@ export default function App() {
             email={firebaseUser.email || ''}
             transactions={transactions}
             appConfig={appConfig}
-            onNavigateDeposit={() => setActiveTab('deposit')}
+            onNavigateDeposit={() => navigateTab('deposit')}
           />
         )}
 
@@ -858,7 +926,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setSupportTipOpen(false);
-                  setActiveTab('admin');
+                  navigateTab('admin');
                 }}
                 className="w-full py-1.5 px-3 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 cursor-pointer"
               >
@@ -908,7 +976,7 @@ export default function App() {
               <button
                 key={key}
                 type="button"
-                onClick={() => setActiveTab(key)}
+                onClick={() => navigateTab(key)}
                 className={`min-h-[44px] h-full flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer relative ${
                   isActive
                     ? 'text-emerald-400'
@@ -949,7 +1017,7 @@ export default function App() {
                   </div>
                   <div>
                     <div className="text-[11px] font-semibold text-emerald-400">
-                      FF-OPS Arena Notice
+                      FF TOUR Notice
                     </div>
                     <h2 id="welcome-popup-title" className="text-lg font-bold text-white leading-snug">
                       {appConfig.welcomeTitle || DEFAULT_APP_CONFIG.welcomeTitle}
@@ -1039,7 +1107,7 @@ export default function App() {
                 onClick={() => setWelcomePopupOpen(false)}
                 className="w-full min-h-[40px] py-2 px-4 rounded-xl border border-emerald-500/20 text-xs font-medium text-emerald-200/80 hover:text-white hover:border-emerald-400/40 transition-colors cursor-pointer"
               >
-                Continue to FF-OPS Arena
+                Continue to FF TOUR
               </button>
             </div>
           </div>
@@ -1124,7 +1192,7 @@ export default function App() {
               <div className="flex items-center gap-3.5">
                 <img
                   src={resolvedAppLogo}
-                  alt="FF-OPS Logo"
+                  alt="FF TOUR Logo"
                   referrerPolicy="no-referrer"
                   className="w-14 h-14 rounded-2xl object-cover border border-cyan-400/40 shadow-[0_0_24px_rgba(34,211,238,0.3)] shrink-0"
                 />
@@ -1202,7 +1270,7 @@ export default function App() {
               <div className="flex flex-col items-center gap-3">
                 <img
                   src={resolvedAppLogo}
-                  alt="FF-OPS Logo"
+                  alt="FF TOUR Logo"
                   referrerPolicy="no-referrer"
                   className="w-16 h-16 rounded-2xl object-cover border border-amber-400/45 shadow-[0_0_24px_rgba(245,158,11,0.3)]"
                 />
@@ -1272,6 +1340,17 @@ export default function App() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Double-Back Exit Guard Toast */}
+      {exitToastVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[80] px-4 py-2 rounded-full bg-black/90 border border-emerald-400/45 text-white text-xs font-semibold shadow-2xl whitespace-nowrap"
+        >
+          অ্যাপ থেকে বের হতে আবার Back চাপুন
         </div>
       )}
 

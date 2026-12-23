@@ -131,13 +131,14 @@ service cloud.firestore {
 
     function isValidPaymentMethodConfig(data) {
       return data.keys().hasAll(['id', 'label', 'enabled', 'receivingNumber', 'accountType', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'label', 'enabled', 'receivingNumber', 'accountType', 'instructions', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'label', 'enabled', 'receivingNumber', 'accountType', 'instructions', 'logoUrl', 'updatedAt']) &&
         data.id in ['bkash', 'nagad', 'rocket', 'binance', 'upi'] &&
         data.label is string && data.label.size() >= 2 && data.label.size() <= 40 &&
         data.enabled is bool &&
         data.receivingNumber is string && data.receivingNumber.size() <= 60 &&
         data.accountType is string && data.accountType.size() <= 30 &&
         (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 200)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500)) &&
         data.updatedAt is timestamp;
     }
 
@@ -314,13 +315,14 @@ service cloud.firestore {
       return data.keys().hasAll(['channelId', 'pinnedUpdatedAt']) &&
         data.keys().hasOnly([
           'channelId', 'pinnedMessageId', 'pinnedText', 'pinnedSenderName',
-          'pinnedSenderUid', 'pinnedUpdatedAt'
+          'pinnedSenderUid', 'isLocked', 'pinnedUpdatedAt'
         ]) &&
         data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 128 && data.channelId.matches('^[a-zA-Z0-9_\\-]+$') &&
         (!('pinnedMessageId' in data) || (data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128)) &&
         (!('pinnedText' in data) || (data.pinnedText is string && data.pinnedText.size() <= 400)) &&
         (!('pinnedSenderName' in data) || (data.pinnedSenderName is string && data.pinnedSenderName.size() <= 50)) &&
         (!('pinnedSenderUid' in data) || (data.pinnedSenderUid is string && data.pinnedSenderUid.size() <= 128)) &&
+        (!('isLocked' in data) || data.isLocked is bool) &&
         data.pinnedUpdatedAt is timestamp;
     }
 
@@ -352,7 +354,7 @@ service cloud.firestore {
           'arenaBannerEnabled', 'arenaBannerImage',
           'arenaBannerImages', 'arenaBannerTag', 'arenaBannerTitle',
           'arenaBannerSubtitle', 'supportCardEnabled', 'tutorialEnabled',
-          'tutorialUrl', 'disabledSubModes',
+          'tutorialUrl', 'disabledSubModes', 'depositPresets',
           'minWithdrawal', 'appUpdateEnabled', 'appUpdateVersion',
           'appUpdateTitle', 'appUpdateBody', 'appUpdateUrl',
           'appMaintenanceEnabled', 'appMaintenanceTitle',
@@ -394,6 +396,14 @@ service cloud.firestore {
           data.disabledSubModes is list &&
           data.disabledSubModes.size() <= 20 &&
           (data.disabledSubModes.size() == 0 || (data.disabledSubModes[0] is string && data.disabledSubModes[0].size() <= 40))
+        )) &&
+        (!('depositPresets' in data) || (
+          data.depositPresets is list &&
+          data.depositPresets.size() >= 1 &&
+          data.depositPresets.size() <= 8 &&
+          data.depositPresets[0] is number &&
+          data.depositPresets[0] >= 10 &&
+          data.depositPresets[0] <= 100000
         )) &&
         (!('minWithdrawal' in data) || (data.minWithdrawal is number && data.minWithdrawal >= 10 && data.minWithdrawal <= 100000)) &&
         (!('appUpdateEnabled' in data) || data.appUpdateEnabled is bool) &&
@@ -832,10 +842,16 @@ service cloud.firestore {
         allow delete: if isValidId(tournamentId) && isValidId(registrationId) && isAdmin();
       }
 
-      // Per-match isolated chat messages: visible to signed-in users, writable only by joined participants or admins
+      // Per-match isolated chat messages: strictly readable and writable only by joined participants or admins
       match /messages/{messageId} {
-        allow get: if isValidId(tournamentId) && isValidId(messageId) && isVerified();
-        allow list: if isValidId(tournamentId) && isVerified();
+        allow get: if isValidId(tournamentId) && isValidId(messageId) && isVerified() && (
+          isAdmin() ||
+          exists(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid))
+        );
+        allow list: if isValidId(tournamentId) && isVerified() && (
+          isAdmin() ||
+          exists(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid))
+        );
 
         allow create: if isValidId(tournamentId) &&
           isValidId(messageId) &&
@@ -849,7 +865,12 @@ service cloud.firestore {
             isAdmin() ||
             (
               isNotChatMuted() &&
-              exists(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid))
+              exists(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid)) &&
+              (
+                !exists(/databases/$(database)/documents/tournaments/$(tournamentId)/chatMeta/info) ||
+                !('isLocked' in get(/databases/$(database)/documents/tournaments/$(tournamentId)/chatMeta/info).data) ||
+                get(/databases/$(database)/documents/tournaments/$(tournamentId)/chatMeta/info).data.isLocked == false
+              )
             )
           );
 

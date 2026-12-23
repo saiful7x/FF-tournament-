@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "FF-OPS // Free Fire Tournament Arena",
-  "short_name": "FF-OPS",
+  "name": "FF TOUR // Free Fire Tournament Arena",
+  "short_name": "FF TOUR",
   "description": "Competitive Free Fire esports tournament platform featuring BR Solo, BR Duo, Lone Wolf, and Clash Squad modes, live leaderboards, auto payment gateway, real-time chat, and prize payouts.",
   "start_url": "./",
   "scope": "./",

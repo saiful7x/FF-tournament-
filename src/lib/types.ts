@@ -17,7 +17,12 @@ export type AppThemeId =
   | 'crimson_fury'
   | 'cyber_blue'
   | 'royal_gold'
-  | 'violet_storm';
+  | 'violet_storm'
+  | 'sunset_blaze'
+  | 'arctic_ice'
+  | 'neon_lime'
+  | 'obsidian_rose'
+  | 'cobalt_stealth';
 
 export const APP_THEMES: Array<{
   id: AppThemeId;
@@ -67,6 +72,46 @@ export const APP_THEMES: Array<{
     secondaryHex: '#EC4899',
     bgHex: '#07040C',
   },
+  {
+    id: 'sunset_blaze',
+    label: 'Sunset Blaze',
+    description: 'Blazing tangerine fire & warm copper glow',
+    accentHex: '#F97316',
+    secondaryHex: '#FBBF24',
+    bgHex: '#0C0603',
+  },
+  {
+    id: 'arctic_ice',
+    label: 'Arctic Ice',
+    description: 'Crisp glacier teal & frosted cyan steel',
+    accentHex: '#14B8A6',
+    secondaryHex: '#67E8F9',
+    bgHex: '#030A0B',
+  },
+  {
+    id: 'neon_lime',
+    label: 'Neon Lime',
+    description: 'Hyper electric lime & toxic arena spark',
+    accentHex: '#84CC16',
+    secondaryHex: '#2DD4BF',
+    bgHex: '#050903',
+  },
+  {
+    id: 'obsidian_rose',
+    label: 'Obsidian Rose',
+    description: 'Velvet magenta pink & midnight carbon',
+    accentHex: '#EC4899',
+    secondaryHex: '#FB7185',
+    bgHex: '#0A0408',
+  },
+  {
+    id: 'cobalt_stealth',
+    label: 'Cobalt Stealth',
+    description: 'Deep tactical indigo & sapphire blue edge',
+    accentHex: '#6366F1',
+    secondaryHex: '#38BDF8',
+    bgHex: '#04050D',
+  },
 ];
 
 export interface PaymentMethodConfig {
@@ -106,6 +151,12 @@ export interface AppConfig {
   supportGroupUrl: string;
   popupEnabled: boolean;
   appTheme?: AppThemeId;
+  appDarkMode?: boolean;
+  appLogoUrl?: string;
+  splashTitle?: string;
+  splashSubtitle?: string;
+  splashLoadingText?: string;
+  splashFooterText?: string;
   arenaBannerEnabled?: boolean;
   arenaBannerImage?: string;
   arenaBannerImages?: string[];
@@ -140,6 +191,13 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   supportGroupUrl: '',
   popupEnabled: true,
   appTheme: 'emerald_ops',
+  appDarkMode: true,
+  appLogoUrl: './app-logo.png',
+  splashTitle: 'FF-OPS ARENA',
+  splashSubtitle: 'বাংলাদেশের সেরা Free Fire টুর্নামেন্ট প্ল্যাটফর্ম',
+  splashLoadingText:
+    'সার্ভারের সাথে সংযোগ স্থাপন করা হচ্ছে...\nলাইভ টুর্নামেন্ট ও রুম ডাটা লোড হচ্ছে...\nআপনার প্রোফাইল ও ওয়ালেট প্রস্তুত করা হচ্ছে...\nসবকিছু প্রস্তুত! অ্যারেনায় প্রবেশ করছেন...',
+  splashFooterText: 'নিরাপদ • দ্রুত • বিশ্বস্ত টুর্নামেন্ট সিস্টেম',
   arenaBannerEnabled: true,
   arenaBannerImage: './src/assets/images/arena_promo_banner_1795958957588.jpg',
   arenaBannerImages: [

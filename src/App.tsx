@@ -24,12 +24,13 @@ import {
   ExternalLink,
   Headphones,
   LogOut,
-  MessageSquare,
+  Moon,
   Rocket,
   Send,
   Shield,
   ShieldAlert,
   Sparkles,
+  Sun,
   Trophy,
   User as UserIcon,
   Users,
@@ -40,13 +41,13 @@ import {
 import { AdminPanel } from './components/AdminPanel';
 import { AuthGate } from './components/AuthGate';
 import { BinaryRain } from './components/BinaryRain';
-import { ChatView } from './components/ChatView';
 import { AmbientLighting } from './components/CyberScene3D';
 import { DepositView } from './components/DepositView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { ProfileView } from './components/ProfileView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { SplashScreen } from './components/SplashScreen';
 import { TournamentsView } from './components/TournamentsView';
 import {
   auth,
@@ -68,12 +69,58 @@ import {
   normalizeExternalTelegramUrl,
   NotificationItem,
   PaymentMethodConfig,
+  sanitizeDisplayImageUrl,
   Tournament,
   TransactionRecord,
   UserProfile,
 } from './lib/types';
 
-type ActiveTab = 'tournaments' | 'deposit' | 'leaderboard' | 'chat' | 'profile' | 'admin';
+type ActiveTab = 'tournaments' | 'deposit' | 'leaderboard' | 'profile' | 'admin';
+
+const SPLASH_CACHE_KEY = 'ffops_splash_config_cache_v1';
+const DARK_MODE_OVERRIDE_KEY = 'ffops_dark_mode_override_v1';
+const ADMIN_DARK_SEEN_KEY = 'ffops_admin_dark_seen_v1';
+
+function loadCachedAppConfig(): AppConfig {
+  try {
+    const raw = localStorage.getItem(SPLASH_CACHE_KEY);
+    if (!raw) return DEFAULT_APP_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<AppConfig>;
+    return { ...DEFAULT_APP_CONFIG, ...parsed };
+  } catch {
+    return DEFAULT_APP_CONFIG;
+  }
+}
+
+function saveCachedAppConfig(cfg: AppConfig): void {
+  try {
+    localStorage.setItem(
+      SPLASH_CACHE_KEY,
+      JSON.stringify({
+        appTheme: cfg.appTheme,
+        appDarkMode: cfg.appDarkMode,
+        appLogoUrl: cfg.appLogoUrl,
+        splashTitle: cfg.splashTitle,
+        splashSubtitle: cfg.splashSubtitle,
+        splashLoadingText: cfg.splashLoadingText,
+        splashFooterText: cfg.splashFooterText,
+      })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadInitialDarkMode(initialCfg: AppConfig): boolean {
+  try {
+    const override = localStorage.getItem(DARK_MODE_OVERRIDE_KEY);
+    if (override === 'dark') return true;
+    if (override === 'light') return false;
+  } catch {
+    // Ignore
+  }
+  return initialCfg.appDarkMode !== false;
+}
 
 function toMillis(ts: unknown): number {
   const maybe = ts as { toMillis?: () => number } | undefined;
@@ -147,7 +194,12 @@ export default function App() {
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>([]);
-  const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP_CONFIG);
+  const [appConfig, setAppConfig] = useState<AppConfig>(() => loadCachedAppConfig());
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() =>
+    loadInitialDarkMode(loadCachedAppConfig())
+  );
+  const [splashDone, setSplashDone] = useState(false);
+  const [previewSplashScreen, setPreviewSplashScreen] = useState(false);
 
   const [isListedAdmin, setIsListedAdmin] = useState(false);
 
@@ -173,6 +225,54 @@ export default function App() {
     const activeTheme = appConfig.appTheme || 'emerald_ops';
     document.documentElement.dataset.theme = activeTheme;
   }, [appConfig.appTheme]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+  }, [isDarkMode]);
+
+  // Public pre-login listener for custom logo, splash text, theme & dark/white mode
+  useEffect(() => {
+    const unsubPublicCfg = onSnapshot(
+      doc(db, 'appSettings', 'public'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const merged: AppConfig = {
+          ...DEFAULT_APP_CONFIG,
+          ...(snap.data() as Partial<AppConfig>),
+        };
+        setAppConfig(merged);
+        saveCachedAppConfig(merged);
+        const adminDarkVal = merged.appDarkMode !== false;
+        const adminDarkStr = adminDarkVal ? 'dark' : 'light';
+        try {
+          const prevAdminSeen = localStorage.getItem(ADMIN_DARK_SEEN_KEY);
+          if (prevAdminSeen !== adminDarkStr) {
+            localStorage.setItem(ADMIN_DARK_SEEN_KEY, adminDarkStr);
+            localStorage.removeItem(DARK_MODE_OVERRIDE_KEY);
+            setIsDarkMode(adminDarkVal);
+          }
+        } catch {
+          setIsDarkMode(adminDarkVal);
+        }
+      },
+      () => {
+        // Ignore if rules/offline block pre-auth read; cache fallback stays active
+      }
+    );
+    return () => unsubPublicCfg();
+  }, []);
+
+  const handleToggleDarkMode = () => {
+    setIsDarkMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(DARK_MODE_OVERRIDE_KEY, next ? 'dark' : 'light');
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     let active = true;
@@ -214,7 +314,6 @@ export default function App() {
         setTransactions([]);
         setNotifications([]);
         setPaymentMethods([]);
-        setAppConfig(DEFAULT_APP_CONFIG);
         setWelcomePopupOpen(false);
         setSupportTipOpen(false);
         shownWelcomeForUidRef.current = null;
@@ -421,6 +520,7 @@ export default function App() {
           ? { ...DEFAULT_APP_CONFIG, ...(snap.data() as Partial<AppConfig>) }
           : DEFAULT_APP_CONFIG;
         setAppConfig(merged);
+        saveCachedAppConfig(merged);
 
         if (shownWelcomeForUidRef.current !== uid) {
           shownWelcomeForUidRef.current = uid;
@@ -492,17 +592,27 @@ export default function App() {
   };
 
   const activeTheme = appConfig.appTheme || 'emerald_ops';
+  const resolvedAppLogo = sanitizeDisplayImageUrl(appConfig.appLogoUrl, './app-logo.png');
   const showMaintenanceOverlay =
     previewMaintenanceScreen || (Boolean(appConfig.appMaintenanceEnabled) && !isFirebaseAdmin);
   const showUpdateOverlay =
     !showMaintenanceOverlay &&
     (previewUpdateScreen || (Boolean(appConfig.appUpdateEnabled) && !isFirebaseAdmin));
 
-  if (!authReady) {
+  const appDataReady = authReady && (!firebaseUser || Boolean(profile));
+
+  if (!splashDone || previewSplashScreen) {
     return (
-      <div className="min-h-screen theme-surface flex items-center justify-center p-6">
-        <div className="text-xs text-emerald-400">Initializing FF-OPS Terminal...</div>
-      </div>
+      <SplashScreen
+        config={appConfig}
+        ready={appDataReady}
+        isDark={isDarkMode}
+        previewMode={previewSplashScreen}
+        onComplete={() => {
+          setSplashDone(true);
+          setPreviewSplashScreen(false);
+        }}
+      />
     );
   }
 
@@ -512,13 +622,12 @@ export default function App() {
 
   if (!profile) {
     return (
-      <div className="min-h-screen theme-surface flex items-center justify-center p-6">
-        <AmbientLighting theme={activeTheme} />
-        <BinaryRain opacity={0.18} theme={activeTheme} />
-        <div className="relative z-10 text-xs text-emerald-400">
-          Syncing operator profile and unique Player ID...
-        </div>
-      </div>
+      <SplashScreen
+        config={appConfig}
+        ready={false}
+        isDark={isDarkMode}
+        onComplete={() => {}}
+      />
     );
   }
 
@@ -530,7 +639,6 @@ export default function App() {
     { key: 'tournaments', label: 'Arena', icon: Crosshair },
     { key: 'deposit', label: 'Deposit', icon: ArrowDownToLine },
     { key: 'leaderboard', label: 'Ranks', icon: Trophy },
-    { key: 'chat', label: 'Chat', icon: MessageSquare },
     { key: 'profile', label: 'Profile', icon: UserIcon },
     ...(isFirebaseAdmin
       ? [{ key: 'admin' as const, label: 'Admin', icon: Shield }]
@@ -539,8 +647,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen relative theme-surface flex flex-col cyber-grid-bg">
-      <AmbientLighting theme={activeTheme} />
-      <BinaryRain opacity={0.14} theme={activeTheme} />
+      <AmbientLighting theme={activeTheme} isDark={isDarkMode} />
+      <BinaryRain opacity={isDarkMode ? 0.14 : 0.08} theme={activeTheme} isDark={isDarkMode} />
 
       {/* Clean Single Top Header */}
       <header className="relative z-20 pt-[env(safe-area-inset-top)] bg-black/75 backdrop-blur-xl border-b border-emerald-500/20">
@@ -551,8 +659,9 @@ export default function App() {
             className="flex items-center gap-2 text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <img
-              src="./app-logo.png"
+              src={resolvedAppLogo}
               alt="FF-OPS Logo"
+              referrerPolicy="no-referrer"
               className="w-8 h-8 rounded-lg object-cover border border-emerald-400/45 shadow-[0_0_14px_rgba(16,185,129,0.3)]"
             />
             <span>FF-OPS</span>
@@ -603,6 +712,20 @@ export default function App() {
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleDarkMode}
+              aria-label={isDarkMode ? 'Switch to White Theme' : 'Switch to Dark Theme'}
+              title={isDarkMode ? 'White Theme' : 'Dark Theme'}
+              className="min-h-[38px] w-[38px] rounded-xl glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center justify-center cursor-pointer shrink-0"
+            >
+              {isDarkMode ? (
+                <Sun className="w-4 h-4 text-amber-300" />
+              ) : (
+                <Moon className="w-4 h-4 text-slate-700" />
+              )}
             </button>
 
             <button
@@ -665,7 +788,6 @@ export default function App() {
             appConfig={appConfig}
             isAdmin={isFirebaseAdmin}
             onNavigateDeposit={() => setActiveTab('deposit')}
-            onNavigateChat={() => setActiveTab('chat')}
             onNavigateProfile={() => setActiveTab('profile')}
           />
         )}
@@ -680,15 +802,6 @@ export default function App() {
 
         {activeTab === 'leaderboard' && (
           <LeaderboardView profile={profile} players={players} />
-        )}
-
-        {activeTab === 'chat' && (
-          <ChatView
-            profile={profile}
-            tournaments={tournaments}
-            players={players}
-            isAdmin={isFirebaseAdmin}
-          />
         )}
 
         {activeTab === 'profile' && (
@@ -717,6 +830,7 @@ export default function App() {
             }}
             onPreviewUpdateScreen={() => setPreviewUpdateScreen(true)}
             onPreviewMaintenanceScreen={() => setPreviewMaintenanceScreen(true)}
+            onPreviewSplashScreen={() => setPreviewSplashScreen(true)}
           />
         )}
       </main>
@@ -785,7 +899,7 @@ export default function App() {
       >
         <div
           className={`max-w-3xl mx-auto grid items-center h-16 px-1 ${
-            isFirebaseAdmin ? 'grid-cols-6' : 'grid-cols-5'
+            isFirebaseAdmin ? 'grid-cols-5' : 'grid-cols-4'
           }`}
         >
           {navItems.map(({ key, label, icon: Icon }) => {
@@ -1009,8 +1123,9 @@ export default function App() {
             <div className="p-6 space-y-5">
               <div className="flex items-center gap-3.5">
                 <img
-                  src="./app-logo.png"
+                  src={resolvedAppLogo}
                   alt="FF-OPS Logo"
+                  referrerPolicy="no-referrer"
                   className="w-14 h-14 rounded-2xl object-cover border border-cyan-400/40 shadow-[0_0_24px_rgba(34,211,238,0.3)] shrink-0"
                 />
                 <div className="min-w-0">
@@ -1086,8 +1201,9 @@ export default function App() {
             <div className="p-6 space-y-5 text-center">
               <div className="flex flex-col items-center gap-3">
                 <img
-                  src="./app-logo.png"
+                  src={resolvedAppLogo}
                   alt="FF-OPS Logo"
+                  referrerPolicy="no-referrer"
                   className="w-16 h-16 rounded-2xl object-cover border border-amber-400/45 shadow-[0_0_24px_rgba(245,158,11,0.3)]"
                 />
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-[11px] font-extrabold text-amber-300 uppercase">

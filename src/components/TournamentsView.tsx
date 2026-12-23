@@ -24,6 +24,7 @@ import {
   Headphones,
   Lock,
   Map as MapIcon,
+  MessageSquare,
   Play,
   Plus,
   Rocket,
@@ -35,6 +36,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { MatchChatModal } from './MatchChatModal';
 import {
   db,
   generateSafeId,
@@ -66,7 +68,6 @@ interface TournamentsViewProps {
   appConfig: AppConfig;
   isAdmin: boolean;
   onNavigateDeposit: () => void;
-  onNavigateChat?: () => void;
   onNavigateProfile?: () => void;
 }
 
@@ -74,7 +75,7 @@ type ArenaViewLevel = 'home' | 'subcategory' | 'matches';
 
 type ActiveModalState =
   | null
-  | { type: 'slots' | 'room' | 'prizes' | 'join' | 'results'; tournamentId: string };
+  | { type: 'slots' | 'room' | 'prizes' | 'join' | 'results' | 'chat'; tournamentId: string };
 
 function useNowTick(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -114,7 +115,6 @@ export function TournamentsView({
   appConfig,
   isAdmin,
   onNavigateDeposit,
-  onNavigateChat,
   onNavigateProfile,
 }: TournamentsViewProps) {
   const [viewLevel, setViewLevel] = useState<ArenaViewLevel>('home');
@@ -611,7 +611,7 @@ export function TournamentsView({
               ) : (
                 <button
                   type="button"
-                  onClick={() => onNavigateChat?.()}
+                  onClick={() => onNavigateProfile?.()}
                   className="min-h-[44px] px-4 py-2 rounded-full bg-emerald-500 text-[#040807] font-bold text-xs sm:text-sm hover:bg-emerald-400 transition-colors inline-flex items-center gap-1 shrink-0 shadow-[0_6px_20px_rgba(16,185,129,0.35)] cursor-pointer"
                 >
                   <span>Contact</span>
@@ -729,7 +729,7 @@ export function TournamentsView({
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
-                    <span className="absolute bottom-1 left-1 right-1 text-center py-0.5 rounded bg-black/80 text-[10px] font-extrabold text-amber-300 tracking-wide">
+                    <span className="absolute bottom-1 left-1 right-1 text-center py-0.5 rounded keep-dark-overlay text-[10px] font-extrabold text-amber-300 tracking-wide">
                       {sub.badgeText}
                     </span>
                   </div>
@@ -990,43 +990,58 @@ export function TournamentsView({
                         </div>
                       </div>
 
-                      {/* Highlighted Primary Action Button */}
-                      {isJoined ? (
+                      {/* Highlighted Primary Action Button + Side Match Chat Button */}
+                      <div className="flex items-stretch gap-2">
+                        <div className="flex-1 min-w-0">
+                          {isJoined ? (
+                            <button
+                              type="button"
+                              onClick={() => setActiveModal({ type: 'room', tournamentId: t.id })}
+                              className="w-full min-h-[46px] px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-extrabold text-xs sm:text-sm hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_8px_24px_rgba(16,185,129,0.35)]"
+                            >
+                              <Check className="w-4 h-4 stroke-[3] shrink-0" />
+                              <span className="truncate">Joined · Room</span>
+                            </button>
+                          ) : isMatchStarted ? (
+                            <button
+                              type="button"
+                              disabled
+                              className="w-full min-h-[46px] px-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-not-allowed"
+                            >
+                              <Clock className="w-4 h-4 shrink-0" />
+                              <span className="truncate">Match Started</span>
+                            </button>
+                          ) : isFull ? (
+                            <button
+                              type="button"
+                              onClick={() => setActiveModal({ type: 'slots', tournamentId: t.id })}
+                              className="w-full min-h-[46px] px-3 rounded-xl bg-white/10 border border-white/20 text-white/80 font-bold text-xs sm:text-sm hover:bg-white/15 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <span className="truncate">Match Full</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setActiveModal({ type: 'join', tournamentId: t.id })}
+                              className="w-full min-h-[46px] px-3 rounded-xl bg-emerald-500 text-[#040807] font-extrabold text-xs sm:text-sm hover:bg-emerald-400 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_8px_28px_rgba(16,185,129,0.45)] active:scale-[0.99]"
+                            >
+                              <Rocket className="w-4 h-4 shrink-0" />
+                              <span className="truncate">Join Now</span>
+                            </button>
+                          )}
+                        </div>
+
                         <button
                           type="button"
-                          onClick={() => setActiveModal({ type: 'room', tournamentId: t.id })}
-                          className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-extrabold text-sm hover:brightness-110 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_8px_24px_rgba(16,185,129,0.35)]"
+                          onClick={() => setActiveModal({ type: 'chat', tournamentId: t.id })}
+                          aria-label={`Open chat for ${t.title}`}
+                          title="Match Chat"
+                          className="min-h-[46px] px-3.5 rounded-xl bg-emerald-500/15 border border-emerald-400/45 hover:bg-emerald-500/25 text-emerald-300 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
                         >
-                          <Check className="w-4 h-4 stroke-[3]" />
-                          <span>Joined ✓ · View Room Details</span>
+                          <MessageSquare className="w-4 h-4 shrink-0" />
+                          <span>Chat</span>
                         </button>
-                      ) : isMatchStarted ? (
-                        <button
-                          type="button"
-                          disabled
-                          className="w-full min-h-[46px] rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 font-extrabold text-sm flex items-center justify-center gap-2 cursor-not-allowed"
-                        >
-                          <Clock className="w-4 h-4 shrink-0" />
-                          <span>Match Started</span>
-                        </button>
-                      ) : isFull ? (
-                        <button
-                          type="button"
-                          onClick={() => setActiveModal({ type: 'slots', tournamentId: t.id })}
-                          className="w-full min-h-[46px] rounded-xl bg-white/10 border border-white/20 text-white/80 font-bold text-sm hover:bg-white/15 transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <span>Match Full · View Slots</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setActiveModal({ type: 'join', tournamentId: t.id })}
-                          className="w-full min-h-[46px] rounded-xl bg-emerald-500 text-[#040807] font-extrabold text-sm hover:bg-emerald-400 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_8px_28px_rgba(16,185,129,0.45)] active:scale-[0.99]"
-                        >
-                          <Rocket className="w-4 h-4" />
-                          <span>Join Now</span>
-                        </button>
-                      )}
+                      </div>
 
                       {/* 3-Button Row: Slots | Room | Prizes */}
                       <div className="grid grid-cols-3 gap-2">
@@ -1114,6 +1129,26 @@ export function TournamentsView({
 
       {/* ==================== ACTIVE TOURNAMENT MODALS / SHEETS ==================== */}
       {activeModal &&
+        activeModal.type === 'chat' &&
+        activeModalTournament && (
+          <MatchChatModal
+            tournament={activeModalTournament}
+            profile={profile}
+            isJoined={Boolean(myJoinedMap[activeModalTournament.id])}
+            isAdmin={isAdmin}
+            canJoinNow={
+              !hasMatchStarted(activeModalTournament, nowMs) &&
+              activeModalTournament.joinedCount < activeModalTournament.maxSlots
+            }
+            onClose={() => setActiveModal(null)}
+            onRequestJoin={() =>
+              setActiveModal({ type: 'join', tournamentId: activeModalTournament.id })
+            }
+          />
+        )}
+
+      {activeModal &&
+        activeModal.type !== 'chat' &&
         activeModalTournament &&
         typeof document !== 'undefined' &&
         createPortal(

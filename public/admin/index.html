@@ -1695,6 +1695,11 @@ const APP_THEMES = [
   { id: 'cyber_blue', label: 'Cyber Blue', description: 'Electric cobalt & arctic blue', accentHex: '#38BDF8', secondaryHex: '#818CF8', bgHex: '#040810' },
   { id: 'royal_gold', label: 'Royal Gold', description: 'Championship amber gold', accentHex: '#F59E0B', secondaryHex: '#FDE047', bgHex: '#090704' },
   { id: 'violet_storm', label: 'Violet Storm', description: 'Esports purple & magenta', accentHex: '#A855F7', secondaryHex: '#EC4899', bgHex: '#07040C' },
+  { id: 'sunset_blaze', label: 'Sunset Blaze', description: 'Tangerine fire & copper glow', accentHex: '#F97316', secondaryHex: '#FBBF24', bgHex: '#0C0603' },
+  { id: 'arctic_ice', label: 'Arctic Ice', description: 'Glacier teal & frosted cyan', accentHex: '#14B8A6', secondaryHex: '#67E8F9', bgHex: '#030A0B' },
+  { id: 'neon_lime', label: 'Neon Lime', description: 'Electric lime & arena spark', accentHex: '#84CC16', secondaryHex: '#2DD4BF', bgHex: '#050903' },
+  { id: 'obsidian_rose', label: 'Obsidian Rose', description: 'Velvet pink & midnight carbon', accentHex: '#EC4899', secondaryHex: '#FB7185', bgHex: '#0A0408' },
+  { id: 'cobalt_stealth', label: 'Cobalt Stealth', description: 'Deep indigo & sapphire edge', accentHex: '#6366F1', secondaryHex: '#38BDF8', bgHex: '#04050D' },
 ];
 
 const GATEWAY_METHODS = [
@@ -1745,6 +1750,13 @@ const DEFAULT_APP_CONFIG = {
   supportGroupUrl: '',
   popupEnabled: true,
   appTheme: 'emerald_ops',
+  appDarkMode: true,
+  appLogoUrl: './app-logo.png',
+  splashTitle: 'FF-OPS ARENA',
+  splashSubtitle: 'বাংলাদেশের সেরা Free Fire টুর্নামেন্ট প্ল্যাটফর্ম',
+  splashLoadingText:
+    'সার্ভারের সাথে সংযোগ স্থাপন করা হচ্ছে...\nলাইভ টুর্নামেন্ট ও রুম ডাটা লোড হচ্ছে...\nআপনার প্রোফাইল ও ওয়ালেট প্রস্তুত করা হচ্ছে...\nসবকিছু প্রস্তুত! অ্যারেনায় প্রবেশ করছেন...',
+  splashFooterText: 'নিরাপদ • দ্রুত • বিশ্বস্ত টুর্নামেন্ট সিস্টেম',
   arenaBannerEnabled: true,
   arenaBannerImage: './src/assets/images/arena_promo_banner_1795958957588.jpg',
   arenaBannerImages: [
@@ -4871,9 +4883,18 @@ function renderSettingsSection() {
 
       el('div', { className: 'card' }, [
         el('div', { className: 'card-header' }, [
-          el('h2', { className: 'card-title', textContent: 'App Color Theme' }),
+          el('h2', { className: 'card-title', textContent: `App Color Theme (${APP_THEMES.length} Themes)` }),
+          el('span', {
+            className: `status-text ${s.appDarkMode !== false ? 'status-text--green' : 'status-text--amber'}`,
+            textContent: s.appDarkMode !== false ? 'DARK MODE' : 'WHITE MODE',
+          }),
         ]),
-        el('div', { className: 'card-body' }, [
+        el('div', { className: 'card-body stack-sm' }, [
+          toggleRow('Dark Theme Mode (OFF = White Theme)', 'Controls default Dark / White theme for all players', s.appDarkMode !== false, (checked) => {
+            s.appDarkMode = checked;
+            markDirty();
+            renderActiveSection();
+          }),
           el('div', { className: 'theme-grid' }, APP_THEMES.map((th) =>
             el('button', {
               type: 'button',
@@ -4893,6 +4914,37 @@ function renderSettingsSection() {
               el('div', { className: 'cell-sub', textContent: th.description }),
             ])
           )),
+        ]),
+      ]),
+    ])
+  );
+
+  // 1b. App Logo & Loading (Splash) Screen Settings
+  root.appendChild(
+    el('div', { className: 'card' }, [
+      el('div', { className: 'card-header' }, [
+        el('div', null, [
+          el('h2', { className: 'card-title', textContent: 'App Logo & Loading Screen (Splash)' }),
+          el('p', { className: 'card-subtitle', textContent: 'Customize app logo and 0%-100% splash screen text shown when opening the app' }),
+        ]),
+      ]),
+      el('div', { className: 'card-body stack-sm' }, [
+        el('div', { className: 'grid-2' }, [
+          formField('App Logo Image URL (HTTPS or ./app-logo.png)', 'st-logo-url', 'text', s.appLogoUrl || './app-logo.png', (v) => { s.appLogoUrl = v; markDirty(); }, { placeholder: 'https://example.com/logo.png' }),
+          formField('Loading Screen Title', 'st-splash-title', 'text', s.splashTitle || '', (v) => { s.splashTitle = v; markDirty(); }, { placeholder: 'FF-OPS ARENA' }),
+        ]),
+        el('div', { className: 'grid-2' }, [
+          formField('Loading Screen Subtitle', 'st-splash-sub', 'text', s.splashSubtitle || '', (v) => { s.splashSubtitle = v; markDirty(); }),
+          formField('Loading Footer Text', 'st-splash-footer', 'text', s.splashFooterText || '', (v) => { s.splashFooterText = v; markDirty(); }),
+        ]),
+        el('div', { className: 'field' }, [
+          el('label', { for: 'st-splash-lines', textContent: 'Loading Status Lines (one per line, max 400 chars)' }),
+          el('textarea', {
+            id: 'st-splash-lines',
+            maxlength: '400',
+            value: s.splashLoadingText || '',
+            onInput: (e) => { s.splashLoadingText = e.target.value; markDirty(); },
+          }),
         ]),
       ]),
     ])
@@ -5102,6 +5154,12 @@ async function handleSaveSettings() {
       supportGroupUrl: String(s.supportGroupUrl || '').trim().slice(0, 200),
       popupEnabled: Boolean(s.popupEnabled),
       appTheme: APP_THEMES.some((t) => t.id === s.appTheme) ? s.appTheme : 'emerald_ops',
+      appDarkMode: s.appDarkMode !== false,
+      appLogoUrl: (String(s.appLogoUrl || './app-logo.png').trim() || './app-logo.png').slice(0, 500),
+      splashTitle: (String(s.splashTitle || '').trim() || DEFAULT_APP_CONFIG.splashTitle).slice(0, 80),
+      splashSubtitle: String(s.splashSubtitle || '').trim().slice(0, 140),
+      splashLoadingText: String(s.splashLoadingText || '').trim().slice(0, 400),
+      splashFooterText: String(s.splashFooterText || '').trim().slice(0, 120),
       arenaBannerEnabled: Boolean(s.arenaBannerEnabled),
       arenaBannerImage: (slideUrls[0] || DEFAULT_APP_CONFIG.arenaBannerImage).slice(0, 500),
       arenaBannerImages: slideUrls,

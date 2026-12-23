@@ -40,6 +40,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   Lock,
+  Moon,
   Palette,
   Play,
   Plus,
@@ -52,6 +53,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Trash2,
   Trophy,
   Unlock,
@@ -115,6 +117,7 @@ interface AdminPanelProps {
   onPreviewWelcomePopup: () => void;
   onPreviewUpdateScreen: () => void;
   onPreviewMaintenanceScreen: () => void;
+  onPreviewSplashScreen: () => void;
 }
 
 function toTsMillis(ts: unknown): number {
@@ -144,6 +147,7 @@ export function AdminPanel({
   onPreviewWelcomePopup,
   onPreviewUpdateScreen,
   onPreviewMaintenanceScreen,
+  onPreviewSplashScreen,
 }: AdminPanelProps) {
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<{
@@ -610,6 +614,7 @@ export function AdminPanel({
           onPreviewWelcomePopup={onPreviewWelcomePopup}
           onPreviewUpdateScreen={onPreviewUpdateScreen}
           onPreviewMaintenanceScreen={onPreviewMaintenanceScreen}
+          onPreviewSplashScreen={onPreviewSplashScreen}
         />
       )}
     </div>
@@ -3808,13 +3813,16 @@ function AdminSettingsSection({
   onPreviewWelcomePopup,
   onPreviewUpdateScreen,
   onPreviewMaintenanceScreen,
+  onPreviewSplashScreen,
 }: {
   appConfig: AppConfig;
   adminToken: string;
   onPreviewWelcomePopup: () => void;
   onPreviewUpdateScreen: () => void;
   onPreviewMaintenanceScreen: () => void;
+  onPreviewSplashScreen: () => void;
 }) {
+  const defaultAppLogo = DEFAULT_APP_CONFIG.appLogoUrl || './app-logo.png';
   const defaultBannerImg =
     DEFAULT_APP_CONFIG.arenaBannerImage || './src/assets/images/arena_promo_banner_1795958957588.jpg';
   const [arenaBannerEnabled, setArenaBannerEnabled] = useState(
@@ -3853,6 +3861,26 @@ function AdminSettingsSection({
 
   const [appTheme, setAppTheme] = useState<AppThemeId>(
     appConfig.appTheme || DEFAULT_APP_CONFIG.appTheme || 'emerald_ops'
+  );
+  const [appDarkMode, setAppDarkMode] = useState<boolean>(
+    appConfig.appDarkMode ?? DEFAULT_APP_CONFIG.appDarkMode ?? true
+  );
+  const [appLogoUrl, setAppLogoUrl] = useState(
+    appConfig.appLogoUrl || defaultAppLogo
+  );
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoPreviewFailed, setLogoPreviewFailed] = useState(false);
+  const [splashTitle, setSplashTitle] = useState(
+    appConfig.splashTitle || DEFAULT_APP_CONFIG.splashTitle || 'FF-OPS ARENA'
+  );
+  const [splashSubtitle, setSplashSubtitle] = useState(
+    appConfig.splashSubtitle || DEFAULT_APP_CONFIG.splashSubtitle || ''
+  );
+  const [splashLoadingText, setSplashLoadingText] = useState(
+    appConfig.splashLoadingText || DEFAULT_APP_CONFIG.splashLoadingText || ''
+  );
+  const [splashFooterText, setSplashFooterText] = useState(
+    appConfig.splashFooterText || DEFAULT_APP_CONFIG.splashFooterText || ''
   );
   const [supportTelegram, setSupportTelegram] = useState(appConfig.supportTelegram);
   const [popupEnabled, setPopupEnabled] = useState(appConfig.popupEnabled);
@@ -3901,6 +3929,13 @@ function AdminSettingsSection({
 
   useEffect(() => {
     setAppTheme(appConfig.appTheme || DEFAULT_APP_CONFIG.appTheme || 'emerald_ops');
+    setAppDarkMode(appConfig.appDarkMode ?? DEFAULT_APP_CONFIG.appDarkMode ?? true);
+    setAppLogoUrl(appConfig.appLogoUrl || defaultAppLogo);
+    setLogoPreviewFailed(false);
+    setSplashTitle(appConfig.splashTitle || DEFAULT_APP_CONFIG.splashTitle || 'FF-OPS ARENA');
+    setSplashSubtitle(appConfig.splashSubtitle || DEFAULT_APP_CONFIG.splashSubtitle || '');
+    setSplashLoadingText(appConfig.splashLoadingText || DEFAULT_APP_CONFIG.splashLoadingText || '');
+    setSplashFooterText(appConfig.splashFooterText || DEFAULT_APP_CONFIG.splashFooterText || '');
     setArenaBannerEnabled(appConfig.arenaBannerEnabled ?? true);
     setArenaBannerImage(appConfig.arenaBannerImage || defaultBannerImg);
     setArenaBannerImages(
@@ -3958,14 +3993,64 @@ function AdminSettingsSection({
       appConfig.appMaintenanceReason || DEFAULT_APP_CONFIG.appMaintenanceReason || ''
     );
     setAppMaintenanceReopenLocal(isoToLocalDatetimeInput(appConfig.appMaintenanceReopenIso));
-  }, [appConfig, defaultBannerImg]);
+  }, [appConfig, defaultBannerImg, defaultAppLogo]);
 
   const resolvedSupportLink = normalizeExternalTelegramUrl(supportTelegram);
   const resolvedChannelLink = normalizeExternalTelegramUrl(officialChannelUrl);
   const resolvedGroupLink = normalizeExternalTelegramUrl(supportGroupUrl);
+  const resolvedLogoPreview = logoPreviewFailed
+    ? defaultAppLogo
+    : sanitizeDisplayImageUrl(appLogoUrl, defaultAppLogo);
   const resolvedBannerPreview = bannerPreviewFailed
     ? defaultBannerImg
     : sanitizeDisplayImageUrl(arenaBannerImages[0] || arenaBannerImage, defaultBannerImg);
+
+  const handleUploadLogoFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setFeedback('Only PNG, JPG, or WEBP logo images are supported.');
+      return;
+    }
+    if (file.size > 1_500_000) {
+      setFeedback('Logo image must be under 1.5 MB.');
+      return;
+    }
+    setUploadingLogo(true);
+    setFeedback(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image file.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch('/api/admin/upload-cover', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ dataUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setFeedback(
+          data.error ||
+            'Logo upload endpoint unavailable here. Paste a direct HTTPS logo URL below.'
+        );
+      } else {
+        setAppLogoUrl(data.url);
+        setLogoPreviewFailed(false);
+        setFeedback('App logo uploaded. Click "Save Arena & App Settings" to publish live.');
+      }
+    } catch {
+      setFeedback(
+        'Upload server unreachable (static mode). Paste a direct HTTPS image URL for the app logo.'
+      );
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
 
   const handleUploadBannerFile = async (file: File | undefined) => {
     if (!file) return;
@@ -4020,6 +4105,7 @@ function AdminSettingsSection({
   const buildSettingsPayload = (
     themeToSave: AppThemeId,
     overrides?: {
+      appDarkMode?: boolean;
       arenaBannerEnabled?: boolean;
       supportCardEnabled?: boolean;
       tutorialEnabled?: boolean;
@@ -4037,6 +4123,12 @@ function AdminSettingsSection({
       officialChannelLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.officialChannelLabel;
     const cleanGroupLabel =
       supportGroupLabel.trim().slice(0, 40) || DEFAULT_APP_CONFIG.supportGroupLabel;
+    const cleanLogoUrl = sanitizeDisplayImageUrl(appLogoUrl, defaultAppLogo).slice(0, 500);
+    const cleanSplashTitle =
+      splashTitle.trim().slice(0, 80) || DEFAULT_APP_CONFIG.splashTitle || 'FF-OPS ARENA';
+    const cleanSplashSubtitle = splashSubtitle.trim().slice(0, 140);
+    const cleanSplashLoadingText = splashLoadingText.trim().slice(0, 400);
+    const cleanSplashFooterText = splashFooterText.trim().slice(0, 120);
     const slideSource = overrides?.arenaBannerImages ?? arenaBannerImages;
     const cleanSlides = slideSource
       .map((s) => sanitizeDisplayImageUrl(s, '').slice(0, 500))
@@ -4093,6 +4185,12 @@ function AdminSettingsSection({
       supportGroupLabel: cleanGroupLabel,
       supportGroupUrl: supportGroupUrl.trim().slice(0, 200),
       appTheme: themeToSave,
+      appDarkMode: overrides?.appDarkMode ?? Boolean(appDarkMode),
+      appLogoUrl: cleanLogoUrl,
+      splashTitle: cleanSplashTitle,
+      splashSubtitle: cleanSplashSubtitle,
+      splashLoadingText: cleanSplashLoadingText,
+      splashFooterText: cleanSplashFooterText,
       arenaBannerEnabled: overrides?.arenaBannerEnabled ?? Boolean(arenaBannerEnabled),
       arenaBannerImage: cleanBannerImage,
       arenaBannerImages: cleanSlides.length > 0 ? cleanSlides : [cleanBannerImage],
@@ -4119,6 +4217,7 @@ function AdminSettingsSection({
 
   const handleToggleArenaControlLive = async (
     overrides: {
+      appDarkMode?: boolean;
       arenaBannerEnabled?: boolean;
       supportCardEnabled?: boolean;
       tutorialEnabled?: boolean;
@@ -4189,21 +4288,42 @@ function AdminSettingsSection({
         </div>
       )}
 
-      {/* App Color Theme Selector */}
+      {/* App Color Theme Selector + Dark / White Mode Toggle */}
       <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
           <div>
             <div className="flex items-center gap-2 text-sm font-bold text-white">
               <Palette className="w-4 h-4 text-emerald-400" />
-              <span>App Color Theme Control</span>
+              <span>App Color Theme Control ({APP_THEMES.length} Themes)</span>
             </div>
             <p className="text-emerald-200/65 mt-0.5">
-              Tap any theme below to switch the entire app&apos;s look &amp; colors live for every player.
+              Tap any theme below or switch Dark / White mode live for every player.
             </p>
           </div>
-          <span className="px-3 py-1 rounded-lg glass-subpanel text-[11px] font-semibold text-emerald-300">
-            Active: {APP_THEMES.find((t) => t.id === appTheme)?.label || 'Emerald Ops'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !appDarkMode;
+                setAppDarkMode(next);
+                void handleToggleArenaControlLive(
+                  { appDarkMode: next },
+                  `Default app mode switched live to ${next ? 'Dark Theme ON' : 'White / Light Theme ON'}!`
+                );
+              }}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                appDarkMode
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-amber-500/20 border-amber-400/70 text-amber-200'
+              }`}
+            >
+              {appDarkMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+              <span>{appDarkMode ? 'Dark Mode: ON' : 'White Mode: ON'}</span>
+            </button>
+            <span className="px-3 py-1.5 rounded-lg glass-subpanel text-[11px] font-semibold text-emerald-300">
+              Active: {APP_THEMES.find((t) => t.id === appTheme)?.label || 'Emerald Ops'}
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -4251,6 +4371,153 @@ function AdminSettingsSection({
               </button>
             );
           })}
+        </div>
+      </section>
+
+      {/* App Logo & Loading (Splash) Screen Customization */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Sparkles className="w-4 h-4 text-emerald-400" />
+              <span>App Logo &amp; Loading Screen (Splash) Settings</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              অ্যাপ ওপেন করার সময় যে লোগো, ০%-১০০% লোডিং স্ক্রিন ও লেখা দেখায় সেগুলো এখান থেকে কাস্টমাইজ করুন।
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onPreviewSplashScreen}
+            className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>Preview Loading Screen (0% → 100%)</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="p-4 rounded-xl glass-subpanel border border-emerald-500/20 flex flex-col items-center justify-center gap-3 text-center">
+            <div className="w-24 h-24 rounded-2xl border border-emerald-400/40 bg-black/30 p-1.5 flex items-center justify-center overflow-hidden shadow-lg">
+              <img
+                src={resolvedLogoPreview}
+                alt="App Logo Preview"
+                onError={() => setLogoPreviewFailed(true)}
+                className="w-full h-full object-contain rounded-xl"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <label className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 font-semibold flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{uploadingLogo ? 'Uploading...' : 'Upload Logo'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleUploadLogoFile(e.target.files?.[0]);
+                    e.currentTarget.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setAppLogoUrl(defaultAppLogo);
+                  setLogoPreviewFailed(false);
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg glass-panel border border-emerald-500/25 text-emerald-100/80 hover:text-white font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+            </div>
+            <div className="w-full text-left">
+              <label className="block text-[10px] uppercase tracking-wider text-emerald-300/80 mb-1">
+                App Logo Image URL (HTTPS or ./app-logo.png)
+              </label>
+              <input
+                type="text"
+                value={appLogoUrl}
+                onChange={(e) => {
+                  setAppLogoUrl(e.target.value);
+                  setLogoPreviewFailed(false);
+                }}
+                maxLength={500}
+                placeholder="https://example.com/logo.png"
+                className="w-full px-3 py-2 rounded-lg input-cyber text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] uppercase tracking-wider text-emerald-300/80 mb-1">
+                Loading Screen Title
+              </label>
+              <input
+                type="text"
+                value={splashTitle}
+                onChange={(e) => setSplashTitle(e.target.value)}
+                maxLength={80}
+                placeholder="FF-OPS ARENA"
+                className="w-full px-3 py-2 rounded-lg input-cyber text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] uppercase tracking-wider text-emerald-300/80 mb-1">
+                Loading Screen Subtitle
+              </label>
+              <input
+                type="text"
+                value={splashSubtitle}
+                onChange={(e) => setSplashSubtitle(e.target.value)}
+                maxLength={140}
+                placeholder="বাংলাদেশের সেরা Free Fire টুর্নামেন্ট প্ল্যাটফর্ম"
+                className="w-full px-3 py-2 rounded-lg input-cyber text-xs"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[10px] uppercase tracking-wider text-emerald-300/80 mb-1">
+                Loading Status Lines (এক লাইনে একটি লেখা — ০% থেকে ১০০% হওয়ার সময় ঘুরবে)
+              </label>
+              <textarea
+                rows={4}
+                value={splashLoadingText}
+                onChange={(e) => setSplashLoadingText(e.target.value)}
+                maxLength={400}
+                placeholder={'সার্ভারের সাথে সংযোগ স্থাপন করা হচ্ছে...\nলাইভ টুর্নামেন্ট ও রুম ডাটা লোড হচ্ছে...'}
+                className="w-full px-3 py-2 rounded-lg input-cyber text-xs leading-relaxed"
+              />
+              <div className="text-[10px] text-emerald-200/50 mt-1 text-right">
+                {splashLoadingText.length}/400
+              </div>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[10px] uppercase tracking-wider text-emerald-300/80 mb-1">
+                Loading Footer Text
+              </label>
+              <input
+                type="text"
+                value={splashFooterText}
+                onChange={(e) => setSplashFooterText(e.target.value)}
+                maxLength={120}
+                placeholder="নিরাপদ • দ্রুত • বিশ্বস্ত টুর্নামেন্ট সিস্টেম"
+                className="w-full px-3 py-2 rounded-lg input-cyber text-xs"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <button
+            type="submit"
+            disabled={saving}
+            className="min-h-[40px] px-4 py-2 rounded-lg btn-emerald-solid text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{saving ? 'Saving...' : 'Save Logo & Splash Settings'}</span>
+          </button>
         </div>
       </section>
 

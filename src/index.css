@@ -12,7 +12,11 @@
   --theme-subpanel-border: rgba(16, 185, 129, 0.16);
   --theme-scroll-thumb: #134e4a;
   --theme-scroll-hover: #10b981;
+  --theme-accent: #10b981;
+  --theme-accent-2: #22d3ee;
 }
+
+/* ==================== 10 COLOR THEMES ==================== */
 
 :root[data-theme="crimson_fury"] {
   --color-emerald-50: #fff1f2;
@@ -39,6 +43,8 @@
   --theme-subpanel-border: rgba(244, 63, 94, 0.18);
   --theme-scroll-thumb: #881337;
   --theme-scroll-hover: #f43f5e;
+  --theme-accent: #f43f5e;
+  --theme-accent-2: #fb923c;
 }
 
 :root[data-theme="cyber_blue"] {
@@ -66,6 +72,8 @@
   --theme-subpanel-border: rgba(56, 189, 248, 0.18);
   --theme-scroll-thumb: #0c4a6e;
   --theme-scroll-hover: #38bdf8;
+  --theme-accent: #0ea5e9;
+  --theme-accent-2: #818cf8;
 }
 
 :root[data-theme="royal_gold"] {
@@ -93,6 +101,8 @@
   --theme-subpanel-border: rgba(245, 158, 11, 0.18);
   --theme-scroll-thumb: #78350f;
   --theme-scroll-hover: #f59e0b;
+  --theme-accent: #f59e0b;
+  --theme-accent-2: #fde047;
 }
 
 :root[data-theme="violet_storm"] {
@@ -120,7 +130,351 @@
   --theme-subpanel-border: rgba(168, 85, 247, 0.18);
   --theme-scroll-thumb: #581c87;
   --theme-scroll-hover: #a855f7;
+  --theme-accent: #a855f7;
+  --theme-accent-2: #ec4899;
 }
+
+:root[data-theme="sunset_blaze"] {
+  --color-emerald-50: #fff7ed;
+  --color-emerald-100: #ffedd5;
+  --color-emerald-200: #fed7aa;
+  --color-emerald-300: #fdba74;
+  --color-emerald-400: #fb923c;
+  --color-emerald-500: #f97316;
+  --color-emerald-600: #ea580c;
+  --color-emerald-700: #c2410c;
+  --color-emerald-900: #7c2d12;
+  --color-emerald-950: #431407;
+  --color-cyan-200: #fde68a;
+  --color-cyan-300: #fcd34d;
+  --color-cyan-400: #fbbf24;
+  --color-cyan-500: #f59e0b;
+  --theme-bg: #0c0603;
+  --theme-text: #fff7ed;
+  --theme-grid-rgba: rgba(249, 115, 22, 0.07);
+  --theme-panel-bg: rgba(24, 12, 6, 0.78);
+  --theme-panel-border: rgba(249, 115, 22, 0.26);
+  --theme-panel-inset: rgba(251, 146, 60, 0.12);
+  --theme-subpanel-bg: rgba(15, 7, 3, 0.84);
+  --theme-subpanel-border: rgba(249, 115, 22, 0.18);
+  --theme-scroll-thumb: #7c2d12;
+  --theme-scroll-hover: #f97316;
+  --theme-accent: #f97316;
+  --theme-accent-2: #fbbf24;
+}
+
+:root[data-theme="arctic_ice"] {
+  --color-emerald-50: #f0fdfa;
+  --color-emerald-100: #ccfbf1;
+  --color-emerald-200: #99f6e4;
+  --color-emerald-300: #5eead4;
+  --color-emerald-400: #2dd4bf;
+  --color-emerald-500: #14b8a6;
+  --color-emerald-600: #0d9488;
+  --color-emerald-700: #0f766e;
+  --color-emerald-900: #134e4a;
+  --color-emerald-950: #042f2e;
+  --color-cyan-200: #a5f3fc;
+  --color-cyan-300: #67e8f9;
+  --color-cyan-400: #22d3ee;
+  --color-cyan-500: #06b6d4;
+  --theme-bg: #030a0b;
+  --theme-text: #f0fdfa;
+  --theme-grid-rgba: rgba(20, 184, 166, 0.07);
+  --theme-panel-bg: rgba(6, 20, 22, 0.78);
+  --theme-panel-border: rgba(45, 212, 191, 0.25);
+  --theme-panel-inset: rgba(103, 232, 249, 0.12);
+  --theme-subpanel-bg: rgba(4, 13, 15, 0.84);
+  --theme-subpanel-border: rgba(20, 184, 166, 0.18);
+  --theme-scroll-thumb: #115e59;
+  --theme-scroll-hover: #14b8a6;
+  --theme-accent: #14b8a6;
+  --theme-accent-2: #67e8f9;
+}
+
+:root[data-theme="neon_lime"] {
+  --color-emerald-50: #f7fee7;
+  --color-emerald-100: #ecfccb;
+  --color-emerald-200: #d9f99d;
+  --color-emerald-300: #bef264;
+  --color-emerald-400: #a3e635;
+  --color-emerald-500: #84cc16;
+  --color-emerald-600: #65a30d;
+  --color-emerald-700: #4d7c0f;
+  --color-emerald-900: #365314;
+  --color-emerald-950: #1a2e05;
+  --color-cyan-200: #99f6e4;
+  --color-cyan-300: #5eead4;
+  --color-cyan-400: #2dd4bf;
+  --color-cyan-500: #14b8a6;
+  --theme-bg: #050903;
+  --theme-text: #f7fee7;
+  --theme-grid-rgba: rgba(132, 204, 22, 0.07);
+  --theme-panel-bg: rgba(12, 20, 6, 0.78);
+  --theme-panel-border: rgba(163, 230, 53, 0.25);
+  --theme-panel-inset: rgba(190, 242, 100, 0.12);
+  --theme-subpanel-bg: rgba(8, 13, 4, 0.84);
+  --theme-subpanel-border: rgba(132, 204, 22, 0.18);
+  --theme-scroll-thumb: #365314;
+  --theme-scroll-hover: #84cc16;
+  --theme-accent: #84cc16;
+  --theme-accent-2: #2dd4bf;
+}
+
+:root[data-theme="obsidian_rose"] {
+  --color-emerald-50: #fdf2f8;
+  --color-emerald-100: #fce7f3;
+  --color-emerald-200: #fbcfe8;
+  --color-emerald-300: #f9a8d4;
+  --color-emerald-400: #f472b6;
+  --color-emerald-500: #ec4899;
+  --color-emerald-600: #db2777;
+  --color-emerald-700: #be185d;
+  --color-emerald-900: #831843;
+  --color-emerald-950: #500724;
+  --color-cyan-200: #fecdd3;
+  --color-cyan-300: #fda4af;
+  --color-cyan-400: #fb7185;
+  --color-cyan-500: #f43f5e;
+  --theme-bg: #0a0408;
+  --theme-text: #fdf2f8;
+  --theme-grid-rgba: rgba(236, 72, 153, 0.07);
+  --theme-panel-bg: rgba(22, 8, 17, 0.78);
+  --theme-panel-border: rgba(236, 72, 153, 0.25);
+  --theme-panel-inset: rgba(244, 114, 182, 0.12);
+  --theme-subpanel-bg: rgba(14, 5, 11, 0.84);
+  --theme-subpanel-border: rgba(236, 72, 153, 0.18);
+  --theme-scroll-thumb: #831843;
+  --theme-scroll-hover: #ec4899;
+  --theme-accent: #ec4899;
+  --theme-accent-2: #fb7185;
+}
+
+:root[data-theme="cobalt_stealth"] {
+  --color-emerald-50: #eef2ff;
+  --color-emerald-100: #e0e7ff;
+  --color-emerald-200: #c7d2fe;
+  --color-emerald-300: #a5b4fc;
+  --color-emerald-400: #818cf8;
+  --color-emerald-500: #6366f1;
+  --color-emerald-600: #4f46e5;
+  --color-emerald-700: #4338ca;
+  --color-emerald-900: #312e81;
+  --color-emerald-950: #1e1b4b;
+  --color-cyan-200: #bae6fd;
+  --color-cyan-300: #7dd3fc;
+  --color-cyan-400: #38bdf8;
+  --color-cyan-500: #0ea5e9;
+  --theme-bg: #04050d;
+  --theme-text: #eef2ff;
+  --theme-grid-rgba: rgba(99, 102, 241, 0.08);
+  --theme-panel-bg: rgba(10, 12, 28, 0.8);
+  --theme-panel-border: rgba(129, 140, 248, 0.26);
+  --theme-panel-inset: rgba(165, 180, 252, 0.12);
+  --theme-subpanel-bg: rgba(6, 8, 20, 0.86);
+  --theme-subpanel-border: rgba(99, 102, 241, 0.2);
+  --theme-scroll-thumb: #312e81;
+  --theme-scroll-hover: #6366f1;
+  --theme-accent: #6366f1;
+  --theme-accent-2: #38bdf8;
+}
+
+/* ==================== WHITE / LIGHT MODE SYSTEM ==================== */
+/* Triggered whenever Dark Theme is turned OFF (html does not have .dark) */
+
+:root:not(.dark) {
+  --theme-bg: #f1f5f9;
+  --theme-text: #0f172a;
+  --theme-grid-rgba: rgba(15, 23, 42, 0.045);
+  --theme-panel-bg: rgba(255, 255, 255, 0.94);
+  --theme-panel-border: rgba(15, 23, 42, 0.11);
+  --theme-panel-inset: rgba(255, 255, 255, 0.85);
+  --theme-subpanel-bg: #f8fafc;
+  --theme-subpanel-border: rgba(15, 23, 42, 0.1);
+  --theme-scroll-thumb: #cbd5e1;
+  --theme-scroll-hover: var(--theme-accent);
+  color-scheme: light;
+}
+
+:root.dark {
+  color-scheme: dark;
+}
+
+:root:not(.dark) .glass-panel {
+  background: var(--theme-panel-bg);
+  border: 1px solid var(--theme-panel-border);
+  box-shadow:
+    0 12px 32px -16px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+}
+
+:root:not(.dark) .glass-subpanel {
+  background: var(--theme-subpanel-bg);
+  border: 1px solid var(--theme-subpanel-border);
+}
+
+/* Header & Bottom Nav crisp white surfaces in White Theme */
+:root:not(.dark) header,
+:root:not(.dark) nav[aria-label="Primary Bottom Navigation"] {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.07) !important;
+}
+
+/* Convert dark surface containers inside main app into crisp light cards */
+:root:not(.dark) .bg-\[\#040807\],
+:root:not(.dark) .bg-\[\#040807\]\/80,
+:root:not(.dark) .bg-\[\#040807\]\/85,
+:root:not(.dark) .bg-\[\#040807\]\/90,
+:root:not(.dark) .bg-\[\#050C0A\],
+:root:not(.dark) .bg-\[\#030706\]\/95,
+:root:not(.dark) .bg-black\/30,
+:root:not(.dark) .bg-black\/45,
+:root:not(.dark) .bg-black\/55,
+:root:not(.dark) .bg-black\/60,
+:root:not(.dark) .bg-black\/65,
+:root:not(.dark) .bg-black\/75,
+:root:not(.dark) .bg-black\/80 {
+  background-color: rgba(248, 250, 252, 0.96) !important;
+}
+
+/* Keep modal backdrop dim (not solid white) */
+:root:not(.dark) [role="dialog"].fixed.inset-0 {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+/* Soft tinted alert boxes remain readable in White Theme */
+:root:not(.dark) .bg-emerald-950\/60,
+:root:not(.dark) .bg-emerald-950\/50,
+:root:not(.dark) .bg-emerald-950\/40 {
+  background-color: #ecfdf5 !important;
+}
+:root:not(.dark) .bg-amber-950\/70,
+:root:not(.dark) .bg-amber-950\/60,
+:root:not(.dark) .bg-amber-950\/50,
+:root:not(.dark) .bg-amber-950\/45 {
+  background-color: #fffbeb !important;
+}
+:root:not(.dark) .bg-red-950\/60,
+:root:not(.dark) .bg-red-950\/50,
+:root:not(.dark) .bg-rose-950\/55,
+:root:not(.dark) .bg-rose-950\/50 {
+  background-color: #fff1f2 !important;
+}
+
+/* Adapt borders to crisp subtle slate in White Theme */
+:root:not(.dark) .border-white\/10,
+:root:not(.dark) .border-white\/15,
+:root:not(.dark) .border-white\/20,
+:root:not(.dark) .border-white\/25 {
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+/* Adapt light text utilities to dark high-contrast text in White Theme */
+:root:not(.dark) .text-white,
+:root:not(.dark) .text-white\/95,
+:root:not(.dark) .text-white\/90,
+:root:not(.dark) .text-white\/85,
+:root:not(.dark) .text-white\/80 {
+  color: #0f172a;
+}
+
+:root:not(.dark) .text-white\/75,
+:root:not(.dark) .text-white\/70,
+:root:not(.dark) .text-white\/65,
+:root:not(.dark) .text-white\/60,
+:root:not(.dark) .text-white\/55 {
+  color: #475569;
+}
+
+:root:not(.dark) .text-emerald-50,
+:root:not(.dark) .text-emerald-100,
+:root:not(.dark) .text-emerald-100\/85,
+:root:not(.dark) .text-emerald-100\/80,
+:root:not(.dark) .text-emerald-100\/75,
+:root:not(.dark) .text-emerald-100\/70,
+:root:not(.dark) .text-emerald-100\/60 {
+  color: #1e293b !important;
+}
+
+:root:not(.dark) .text-emerald-200,
+:root:not(.dark) .text-emerald-200\/85,
+:root:not(.dark) .text-emerald-200\/80,
+:root:not(.dark) .text-emerald-200\/75,
+:root:not(.dark) .text-emerald-200\/70,
+:root:not(.dark) .text-emerald-200\/65,
+:root:not(.dark) .text-emerald-200\/60,
+:root:not(.dark) .text-emerald-200\/55,
+:root:not(.dark) .text-emerald-200\/50 {
+  color: #475569 !important;
+}
+
+:root:not(.dark) .text-emerald-300,
+:root:not(.dark) .text-emerald-400 {
+  color: var(--color-emerald-700, #047857) !important;
+}
+
+:root:not(.dark) .text-cyan-200,
+:root:not(.dark) .text-cyan-200\/80,
+:root:not(.dark) .text-cyan-300,
+:root:not(.dark) .text-cyan-400 {
+  color: #0e7490 !important;
+}
+
+:root:not(.dark) .text-amber-100,
+:root:not(.dark) .text-amber-200,
+:root:not(.dark) .text-amber-200\/80,
+:root:not(.dark) .text-amber-300,
+:root:not(.dark) .text-amber-400 {
+  color: #b45309 !important;
+}
+
+:root:not(.dark) .text-red-200,
+:root:not(.dark) .text-red-300,
+:root:not(.dark) .text-rose-100\/80,
+:root:not(.dark) .text-rose-200,
+:root:not(.dark) .text-rose-300 {
+  color: #be123c !important;
+}
+
+/* Preserve crisp dark/white contrast on solid filled badges & buttons */
+:root:not(.dark) .bg-emerald-500,
+:root:not(.dark) .bg-rose-500,
+:root:not(.dark) .bg-red-500,
+:root:not(.dark) .bg-amber-500,
+:root:not(.dark) .bg-cyan-500,
+:root:not(.dark) .bg-gradient-to-r.from-emerald-500 {
+  color: #040807;
+}
+:root:not(.dark) .bg-rose-500.text-white,
+:root:not(.dark) .bg-red-500.text-white,
+:root:not(.dark) .bg-rose-500 .text-white,
+:root:not(.dark) .bg-black\/80 .text-amber-300 {
+  color: #ffffff !important;
+}
+:root:not(.dark) .bg-emerald-500 .text-white,
+:root:not(.dark) .bg-emerald-500.text-white {
+  color: #ffffff !important;
+}
+:root:not(.dark) input,
+:root:not(.dark) textarea,
+:root:not(.dark) select {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.18) !important;
+}
+:root:not(.dark) input::placeholder,
+:root:not(.dark) textarea::placeholder {
+  color: #64748b !important;
+}
+
+/* Explicit light-mode keep-dark image badge helper */
+.keep-dark-overlay {
+  background-color: rgba(4, 8, 7, 0.78) !important;
+  color: #fde68a !important;
+}
+
+/* ==================== BASE & ANIMATIONS ==================== */
 
 @layer base {
   html,
@@ -129,6 +483,7 @@
     background-color: var(--theme-bg);
     color: var(--theme-text);
     letter-spacing: 0.01em;
+    transition: background-color 0.25s ease, color 0.25s ease;
   }
 
   input,
@@ -213,6 +568,24 @@
   }
 }
 
+@keyframes splash-orbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes splash-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
 .ring-3d-a {
   animation: spin-3d-slow 18s linear infinite;
 }
@@ -225,16 +598,26 @@
   animation: float-3d 5s ease-in-out infinite;
 }
 
+.splash-orbit {
+  animation: splash-orbit 3.6s linear infinite;
+}
+
+.splash-shimmer {
+  animation: splash-shimmer 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cursor-blink,
   .ring-3d-a,
   .ring-3d-b,
-  .float-3d {
+  .float-3d,
+  .splash-orbit,
+  .splash-shimmer {
     animation: none;
   }
 }
 
-/* Theme-aware dark scrollbar */
+/* Theme-aware scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

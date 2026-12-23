@@ -296,7 +296,7 @@ service cloud.firestore {
           'createdAt'
         ]) &&
         isValidId(data.id) &&
-        data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 64 && data.channelId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 128 && data.channelId.matches('^[a-zA-Z0-9_\\-]+$') &&
         isValidId(data.uid) &&
         data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 &&
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
@@ -316,7 +316,7 @@ service cloud.firestore {
           'channelId', 'pinnedMessageId', 'pinnedText', 'pinnedSenderName',
           'pinnedSenderUid', 'pinnedUpdatedAt'
         ]) &&
-        data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 64 && data.channelId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 128 && data.channelId.matches('^[a-zA-Z0-9_\\-]+$') &&
         (!('pinnedMessageId' in data) || (data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128)) &&
         (!('pinnedText' in data) || (data.pinnedText is string && data.pinnedText.size() <= 400)) &&
         (!('pinnedSenderName' in data) || (data.pinnedSenderName is string && data.pinnedSenderName.size() <= 50)) &&
@@ -347,7 +347,9 @@ service cloud.firestore {
           'supportTelegram', 'welcomeTitle', 'welcomeBody',
           'officialChannelLabel', 'officialChannelUrl',
           'supportGroupLabel', 'supportGroupUrl',
-          'popupEnabled', 'appTheme', 'arenaBannerEnabled', 'arenaBannerImage',
+          'popupEnabled', 'appTheme', 'appDarkMode', 'appLogoUrl',
+          'splashTitle', 'splashSubtitle', 'splashLoadingText', 'splashFooterText',
+          'arenaBannerEnabled', 'arenaBannerImage',
           'arenaBannerImages', 'arenaBannerTag', 'arenaBannerTitle',
           'arenaBannerSubtitle', 'supportCardEnabled', 'tutorialEnabled',
           'tutorialUrl', 'disabledSubModes',
@@ -365,7 +367,16 @@ service cloud.firestore {
         data.supportGroupLabel is string && data.supportGroupLabel.size() >= 1 && data.supportGroupLabel.size() <= 40 &&
         data.supportGroupUrl is string && data.supportGroupUrl.size() <= 200 &&
         data.popupEnabled is bool &&
-        (!('appTheme' in data) || data.appTheme in ['emerald_ops', 'crimson_fury', 'cyber_blue', 'royal_gold', 'violet_storm']) &&
+        (!('appTheme' in data) || data.appTheme in [
+          'emerald_ops', 'crimson_fury', 'cyber_blue', 'royal_gold', 'violet_storm',
+          'sunset_blaze', 'arctic_ice', 'neon_lime', 'obsidian_rose', 'cobalt_stealth'
+        ]) &&
+        (!('appDarkMode' in data) || data.appDarkMode is bool) &&
+        (!('appLogoUrl' in data) || (data.appLogoUrl is string && data.appLogoUrl.size() <= 500)) &&
+        (!('splashTitle' in data) || (data.splashTitle is string && data.splashTitle.size() <= 80)) &&
+        (!('splashSubtitle' in data) || (data.splashSubtitle is string && data.splashSubtitle.size() <= 140)) &&
+        (!('splashLoadingText' in data) || (data.splashLoadingText is string && data.splashLoadingText.size() <= 400)) &&
+        (!('splashFooterText' in data) || (data.splashFooterText is string && data.splashFooterText.size() <= 120)) &&
         (!('arenaBannerEnabled' in data) || data.arenaBannerEnabled is bool) &&
         (!('arenaBannerImage' in data) || (data.arenaBannerImage is string && data.arenaBannerImage.size() <= 500)) &&
         (!('arenaBannerImages' in data) || (
@@ -415,7 +426,7 @@ service cloud.firestore {
 
     // Public admin-managed support Telegram, app theme, banner & welcome popup config (PII-free)
     match /appSettings/{settingId} {
-      allow get: if isValidId(settingId) && settingId == 'public' && isSignedIn();
+      allow get: if isValidId(settingId) && settingId == 'public';
       allow list: if isAdmin();
       allow create, update: if isValidId(settingId) &&
         settingId == 'public' &&
@@ -819,6 +830,45 @@ service cloud.firestore {
           incoming().updatedAt == request.time;
 
         allow delete: if isValidId(tournamentId) && isValidId(registrationId) && isAdmin();
+      }
+
+      // Per-match isolated chat messages: visible to signed-in users, writable only by joined participants or admins
+      match /messages/{messageId} {
+        allow get: if isValidId(tournamentId) && isValidId(messageId) && isVerified();
+        allow list: if isValidId(tournamentId) && isVerified();
+
+        allow create: if isValidId(tournamentId) &&
+          isValidId(messageId) &&
+          isVerified() &&
+          isValidChatMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().channelId == tournamentId &&
+          incoming().uid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (incoming().isAdminSender == false || isAdmin()) && (
+            isAdmin() ||
+            (
+              isNotChatMuted() &&
+              exists(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid))
+            )
+          );
+
+        allow update: if false;
+        allow delete: if isValidId(tournamentId) && isValidId(messageId) && isAdmin();
+      }
+
+      // Per-match pinned announcement metadata
+      match /chatMeta/{metaId} {
+        allow get: if isValidId(tournamentId) && isValidId(metaId) && metaId == 'info' && isVerified();
+        allow list: if isAdmin();
+        allow create, update: if isValidId(tournamentId) &&
+          isValidId(metaId) &&
+          metaId == 'info' &&
+          isAdmin() &&
+          isValidChatMeta(incoming()) &&
+          incoming().channelId == tournamentId &&
+          incoming().pinnedUpdatedAt == request.time;
+        allow delete: if isValidId(tournamentId) && isValidId(metaId) && isAdmin();
       }
     }
 

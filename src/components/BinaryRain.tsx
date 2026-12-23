@@ -3,28 +3,37 @@ import { AppThemeId } from '../lib/types';
 
 const RAIN_PALETTES: Record<
   AppThemeId,
-  { fade: string; bright: string; primary: string }
+  { fade: string; bright: string; primary: string; lightFade: string; lightPrimary: string }
 > = {
-  emerald_ops: { fade: 'rgba(4, 8, 7, 0.16)', bright: '#6EE7B7', primary: '#10B981' },
-  crimson_fury: { fade: 'rgba(11, 4, 6, 0.16)', bright: '#FDA4AF', primary: '#F43F5E' },
-  cyber_blue: { fade: 'rgba(4, 8, 16, 0.16)', bright: '#7DD3FC', primary: '#0EA5E9' },
-  royal_gold: { fade: 'rgba(9, 7, 4, 0.16)', bright: '#FDE047', primary: '#F59E0B' },
-  violet_storm: { fade: 'rgba(7, 4, 12, 0.16)', bright: '#D8B4FE', primary: '#A855F7' },
+  emerald_ops: { fade: 'rgba(4, 8, 7, 0.16)', bright: '#6EE7B7', primary: '#10B981', lightFade: 'rgba(244, 248, 246, 0.2)', lightPrimary: '#059669' },
+  crimson_fury: { fade: 'rgba(11, 4, 6, 0.16)', bright: '#FDA4AF', primary: '#F43F5E', lightFade: 'rgba(255, 245, 246, 0.2)', lightPrimary: '#E11D48' },
+  cyber_blue: { fade: 'rgba(4, 8, 16, 0.16)', bright: '#7DD3FC', primary: '#0EA5E9', lightFade: 'rgba(243, 248, 255, 0.2)', lightPrimary: '#0284C7' },
+  royal_gold: { fade: 'rgba(9, 7, 4, 0.16)', bright: '#FDE047', primary: '#F59E0B', lightFade: 'rgba(255, 251, 240, 0.2)', lightPrimary: '#D97706' },
+  violet_storm: { fade: 'rgba(7, 4, 12, 0.16)', bright: '#D8B4FE', primary: '#A855F7', lightFade: 'rgba(249, 245, 255, 0.2)', lightPrimary: '#9333EA' },
+  sunset_blaze: { fade: 'rgba(12, 6, 3, 0.16)', bright: '#FDBA74', primary: '#F97316', lightFade: 'rgba(255, 247, 240, 0.2)', lightPrimary: '#EA580C' },
+  arctic_ice: { fade: 'rgba(3, 10, 11, 0.16)', bright: '#5EEAD4', primary: '#14B8A6', lightFade: 'rgba(242, 250, 249, 0.2)', lightPrimary: '#0D9488' },
+  neon_lime: { fade: 'rgba(5, 9, 3, 0.16)', bright: '#BEF264', primary: '#84CC16', lightFade: 'rgba(246, 251, 240, 0.2)', lightPrimary: '#65A30D' },
+  obsidian_rose: { fade: 'rgba(10, 4, 8, 0.16)', bright: '#F9A8D4', primary: '#EC4899', lightFade: 'rgba(255, 244, 249, 0.2)', lightPrimary: '#DB2777' },
+  cobalt_stealth: { fade: 'rgba(4, 5, 13, 0.16)', bright: '#A5B4FC', primary: '#6366F1', lightFade: 'rgba(243, 244, 255, 0.2)', lightPrimary: '#4F46E5' },
 };
 
 export function BinaryRain({
   opacity = 0.22,
   theme = 'emerald_ops',
+  isDark = true,
 }: {
   opacity?: number;
   theme?: AppThemeId;
+  isDark?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const paletteRef = useRef(RAIN_PALETTES[theme] || RAIN_PALETTES.emerald_ops);
+  const isDarkRef = useRef(isDark);
 
   useEffect(() => {
     paletteRef.current = RAIN_PALETTES[theme] || RAIN_PALETTES.emerald_ops;
-  }, [theme]);
+    isDarkRef.current = isDark;
+  }, [theme, isDark]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -64,7 +73,8 @@ export function BinaryRain({
       lastTime = timestamp;
 
       const palette = paletteRef.current;
-      ctx.fillStyle = palette.fade;
+      const dark = isDarkRef.current;
+      ctx.fillStyle = dark ? palette.fade : palette.lightFade;
       ctx.fillRect(0, 0, width, height);
 
       ctx.font = `500 ${fontSize}px "JetBrains Mono", monospace`;
@@ -74,7 +84,11 @@ export function BinaryRain({
         const x = i * fontSize;
         const y = drops[i] * fontSize;
 
-        ctx.fillStyle = Math.random() > 0.85 ? palette.bright : palette.primary;
+        ctx.fillStyle = dark
+          ? Math.random() > 0.85
+            ? palette.bright
+            : palette.primary
+          : palette.lightPrimary;
         ctx.fillText(bit, x, y);
 
         if (y > height && Math.random() > 0.975) {

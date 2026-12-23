@@ -281,11 +281,11 @@
     },
     "ChatMessage": {
       "title": "ChatMessage",
-      "description": "Real-time global group chat message with optional reply metadata.",
+      "description": "Real-time per-match (or legacy global) chat message with optional reply metadata.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "channelId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "playerCode": { "type": "string", "minLength": 4, "maxLength": 20 },
         "senderName": { "type": "string", "minLength": 1, "maxLength": 50 },
@@ -305,7 +305,7 @@
       "description": "Telegram-style pinned post metadata per chat channel managed by admins.",
       "type": "object",
       "properties": {
-        "channelId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "pinnedMessageId": { "type": "string", "maxLength": 128 },
         "pinnedText": { "type": "string", "maxLength": 400 },
         "pinnedSenderName": { "type": "string", "maxLength": 50 },
@@ -342,7 +342,27 @@
         "supportGroupLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
         "supportGroupUrl": { "type": "string", "maxLength": 200 },
         "popupEnabled": { "type": "boolean" },
-        "appTheme": { "type": "string", "enum": ["emerald_ops", "crimson_fury", "cyber_blue", "royal_gold", "violet_storm"] },
+        "appTheme": {
+          "type": "string",
+          "enum": [
+            "emerald_ops",
+            "crimson_fury",
+            "cyber_blue",
+            "royal_gold",
+            "violet_storm",
+            "sunset_blaze",
+            "arctic_ice",
+            "neon_lime",
+            "obsidian_rose",
+            "cobalt_stealth"
+          ]
+        },
+        "appDarkMode": { "type": "boolean" },
+        "appLogoUrl": { "type": "string", "maxLength": 500 },
+        "splashTitle": { "type": "string", "maxLength": 80 },
+        "splashSubtitle": { "type": "string", "maxLength": 140 },
+        "splashLoadingText": { "type": "string", "maxLength": 400 },
+        "splashFooterText": { "type": "string", "maxLength": 120 },
         "arenaBannerEnabled": { "type": "boolean" },
         "arenaBannerImage": { "type": "string", "maxLength": 500 },
         "arenaBannerImages": { "type": "array", "description": "Up to 5 carousel banner slide image URLs." },
@@ -418,6 +438,14 @@
     "/tournaments/{tournamentId}/registrations/{registrationId}": {
       "schema": { "$ref": "#/entities/Registration" },
       "description": "Joined participant records and post-match placements/kills/prizes."
+    },
+    "/tournaments/{tournamentId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Isolated per-match chat room messages readable by signed-in users and writable only by joined participants or admins."
+    },
+    "/tournaments/{tournamentId}/chatMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/ChatMeta" },
+      "description": "Admin-pinned announcement metadata per match chat room."
     },
     "/transactions/{txId}": {
       "schema": { "$ref": "#/entities/Transaction" },

@@ -1,19 +1,32 @@
 import { AppThemeId } from '../lib/types';
 
-export function AmbientLighting({ theme = 'emerald_ops' }: { theme?: AppThemeId }) {
+export function AmbientLighting({
+  theme = 'emerald_ops',
+  isDark = true,
+}: {
+  theme?: AppThemeId;
+  isDark?: boolean;
+}) {
   const glowColors: Record<AppThemeId, [string, string, string]> = {
     emerald_ops: ['bg-emerald-500/18', 'bg-teal-500/14', 'bg-emerald-600/15'],
     crimson_fury: ['bg-rose-500/18', 'bg-orange-500/14', 'bg-red-600/15'],
     cyber_blue: ['bg-sky-500/18', 'bg-indigo-500/14', 'bg-blue-600/15'],
     royal_gold: ['bg-amber-500/18', 'bg-yellow-500/14', 'bg-amber-600/15'],
     violet_storm: ['bg-purple-500/18', 'bg-pink-500/14', 'bg-fuchsia-600/15'],
+    sunset_blaze: ['bg-orange-500/18', 'bg-amber-500/14', 'bg-orange-600/15'],
+    arctic_ice: ['bg-teal-500/18', 'bg-cyan-400/14', 'bg-teal-600/15'],
+    neon_lime: ['bg-lime-500/18', 'bg-teal-400/14', 'bg-lime-600/15'],
+    obsidian_rose: ['bg-pink-500/18', 'bg-rose-400/14', 'bg-pink-600/15'],
+    cobalt_stealth: ['bg-indigo-500/18', 'bg-sky-400/14', 'bg-indigo-600/15'],
   };
   const [c1, c2, c3] = glowColors[theme] || glowColors.emerald_ops;
 
   return (
     <div
       aria-hidden="true"
-      className="fixed inset-0 pointer-events-none z-0 overflow-hidden"
+      className={`fixed inset-0 pointer-events-none z-0 overflow-hidden transition-opacity duration-300 ${
+        isDark ? 'opacity-100' : 'opacity-45'
+      }`}
     >
       <div className={`absolute -top-32 -left-24 w-[480px] h-[480px] rounded-full ${c1} blur-[140px]`} />
       <div className={`absolute top-1/3 -right-32 w-[420px] h-[420px] rounded-full ${c2} blur-[130px]`} />

@@ -63,9 +63,15 @@ import {
   PhoneNotifPermission,
   requestPhoneNotificationPermission,
 } from './lib/notifications';
-import { initBackNavigation, rearmBackGuard, useBackHandler } from './lib/backNavigation';
+import {
+  initBackNavigation,
+  pushNavHistory,
+  rearmBackGuard,
+  useBackHandler,
+} from './lib/backNavigation';
 import {
   AppConfig,
+  ArenaCategoryId,
   DEFAULT_APP_CONFIG,
   DEFAULT_APP_LOGO_URL,
   normalizeExternalTelegramUrl,
@@ -73,6 +79,7 @@ import {
   PaymentMethodConfig,
   sanitizeDisplayImageUrl,
   Tournament,
+  TournamentSubMode,
   TransactionRecord,
   UserProfile,
 } from './lib/types';
@@ -212,6 +219,15 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('tournaments');
   const [tabHistory, setTabHistory] = useState<ActiveTab[]>([]);
+  const [arenaNav, setArenaNav] = useState<{
+    viewLevel: 'home' | 'subcategory' | 'matches';
+    selectedCategoryId: ArenaCategoryId | null;
+    selectedSubMode: TournamentSubMode | null;
+  }>({
+    viewLevel: 'home',
+    selectedCategoryId: null,
+    selectedSubMode: null,
+  });
   const [exitToastVisible, setExitToastVisible] = useState(false);
   const lastRootBackRef = useRef<number>(0);
   const exitToastTimerRef = useRef<number>(0);
@@ -230,6 +246,7 @@ export default function App() {
   const navigateTab = (next: ActiveTab) => {
     setActiveTab((prev) => {
       if (prev === next) return prev;
+      pushNavHistory(next === 'tournaments' ? 'arena' : next);
       setTabHistory((hist) => [...hist.slice(-15), prev]);
       return next;
     });
@@ -239,10 +256,10 @@ export default function App() {
     const cleanup = initBackNavigation(() => {
       const now = Date.now();
       if (now - lastRootBackRef.current < 2000) {
-        // User pressed back twice within 2 seconds: allow default exit
+        // User pressed back twice within 2 seconds at root screen: allow exit
         lastRootBackRef.current = 0;
         setExitToastVisible(false);
-        return;
+        return true;
       }
       lastRootBackRef.current = now;
       rearmBackGuard();
@@ -251,6 +268,7 @@ export default function App() {
       exitToastTimerRef.current = window.setTimeout(() => {
         setExitToastVisible(false);
       }, 2000);
+      return false;
     });
     return () => {
       cleanup();
@@ -384,6 +402,11 @@ export default function App() {
         shownWelcomeForUidRef.current = null;
         setActiveTab('tournaments');
         setTabHistory([]);
+        setArenaNav({
+          viewLevel: 'home',
+          selectedCategoryId: null,
+          selectedSubMode: null,
+        });
         initialNotifLoadRef.current = true;
         seenNotifIdsRef.current.clear();
       }
@@ -854,6 +877,8 @@ export default function App() {
             tournaments={tournaments}
             appConfig={appConfig}
             isAdmin={isFirebaseAdmin}
+            arenaNav={arenaNav}
+            onChangeArenaNav={setArenaNav}
             onNavigateDeposit={() => navigateTab('deposit')}
             onNavigateProfile={() => navigateTab('profile')}
           />

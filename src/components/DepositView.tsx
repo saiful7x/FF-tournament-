@@ -13,7 +13,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useBackHandler } from '../lib/backNavigation';
+import { pushNavHistory, useBackHandler } from '../lib/backNavigation';
 import {
   db,
   generateSafeId,
@@ -316,6 +316,7 @@ export function DepositView({
     setTrxInput('');
     setSenderInput('');
     setCopiedNum(false);
+    pushNavHistory('deposit/pay');
     setGatewayModalOpen(true);
   };
 

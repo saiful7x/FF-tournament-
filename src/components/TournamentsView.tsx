@@ -36,7 +36,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useBackHandler } from '../lib/backNavigation';
+import { pushNavHistory, useBackHandler } from '../lib/backNavigation';
 import { MatchChatModal } from './MatchChatModal';
 import {
   db,
@@ -63,12 +63,20 @@ import {
   UserProfile,
 } from '../lib/types';
 
+export interface ArenaNavState {
+  viewLevel: 'home' | 'subcategory' | 'matches';
+  selectedCategoryId: ArenaCategoryId | null;
+  selectedSubMode: TournamentSubMode | null;
+}
+
 interface TournamentsViewProps {
   profile: UserProfile;
   players: UserProfile[];
   tournaments: Tournament[];
   appConfig: AppConfig;
   isAdmin: boolean;
+  arenaNav?: ArenaNavState;
+  onChangeArenaNav?: (next: ArenaNavState) => void;
   onNavigateDeposit: () => void;
   onNavigateProfile?: () => void;
 }
@@ -117,15 +125,30 @@ export function TournamentsView({
   tournaments,
   appConfig,
   isAdmin,
+  arenaNav,
+  onChangeArenaNav,
   onNavigateDeposit,
   onNavigateProfile,
 }: TournamentsViewProps) {
-  const [viewLevel, setViewLevel] = useState<ArenaViewLevel>('home');
-  const [selectedCategoryId, setSelectedCategoryId] = useState<ArenaCategoryId | null>(null);
-  const [selectedSubMode, setSelectedSubMode] = useState<TournamentSubMode | null>(null);
+  const [localArenaNav, setLocalArenaNav] = useState<ArenaNavState>({
+    viewLevel: 'home',
+    selectedCategoryId: null,
+    selectedSubMode: null,
+  });
+  const activeNav = arenaNav ?? localArenaNav;
+  const setArenaNav = onChangeArenaNav ?? setLocalArenaNav;
+  const { viewLevel, selectedCategoryId, selectedSubMode } = activeNav;
+
   const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'live'>('all');
   const [activeModal, setActiveModal] = useState<ActiveModalState>(null);
   const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
+
+  const openModal = (next: ActiveModalState) => {
+    if (next) {
+      pushNavHistory(`arena/${next.type}/${next.tournamentId.slice(0, 12)}`);
+    }
+    setActiveModal(next);
+  };
 
   const [bannerIndex, setBannerIndex] = useState(0);
   const [failedBannerIndexes, setFailedBannerIndexes] = useState<Record<number, boolean>>({});
@@ -427,37 +450,56 @@ export function TournamentsView({
     const cat = ARENA_CATEGORIES.find((c) => c.id === catId);
     if (!cat) return;
     if (cat.directSubMode) {
-      setSelectedCategoryId(cat.id);
-      setSelectedSubMode(cat.directSubMode);
+      pushNavHistory(`arena/${cat.id}/${cat.directSubMode}`);
       setStatusFilter('all');
-      setViewLevel('matches');
+      setArenaNav({
+        viewLevel: 'matches',
+        selectedCategoryId: cat.id,
+        selectedSubMode: cat.directSubMode,
+      });
       return;
     }
-    setSelectedCategoryId(cat.id);
-    setViewLevel('subcategory');
+    pushNavHistory(`arena/${cat.id}`);
+    setArenaNav({
+      viewLevel: 'subcategory',
+      selectedCategoryId: cat.id,
+      selectedSubMode: null,
+    });
   };
 
   const openSubMode = (subMode: TournamentSubMode) => {
-    setSelectedSubMode(subMode);
+    pushNavHistory(`arena/${selectedCategoryId || 'cat'}/${subMode}`);
     setStatusFilter('all');
-    setViewLevel('matches');
+    setArenaNav({
+      viewLevel: 'matches',
+      selectedCategoryId,
+      selectedSubMode: subMode,
+    });
   };
 
   const handleBack = () => {
     if (viewLevel === 'matches') {
       if (selectedCategory?.directSubMode) {
-        setSelectedCategoryId(null);
-        setSelectedSubMode(null);
-        setViewLevel('home');
+        setArenaNav({
+          viewLevel: 'home',
+          selectedCategoryId: null,
+          selectedSubMode: null,
+        });
       } else {
-        setSelectedSubMode(null);
-        setViewLevel('subcategory');
+        setArenaNav({
+          viewLevel: 'subcategory',
+          selectedCategoryId,
+          selectedSubMode: null,
+        });
       }
       return;
     }
     if (viewLevel === 'subcategory') {
-      setSelectedCategoryId(null);
-      setViewLevel('home');
+      setArenaNav({
+        viewLevel: 'home',
+        selectedCategoryId: null,
+        selectedSubMode: null,
+      });
     }
   };
 
@@ -800,7 +842,10 @@ export function TournamentsView({
               ) : (
                 <button
                   type="button"
-                  onClick={() => setTutorialModalOpen(true)}
+                  onClick={() => {
+                    pushNavHistory('arena/tutorial');
+                    setTutorialModalOpen(true);
+                  }}
                   className="min-h-[40px] px-3.5 py-1.5 rounded-full glass-panel border border-emerald-500/40 text-xs font-bold text-white hover:border-emerald-400 transition-colors inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <span className="w-5 h-5 rounded-full bg-emerald-500 text-[#040807] flex items-center justify-center">
@@ -964,7 +1009,7 @@ export function TournamentsView({
 
                         <button
                           type="button"
-                          onClick={() => setActiveModal({ type: 'rules', tournamentId: t.id })}
+                          onClick={() => openModal({ type: 'rules', tournamentId: t.id })}
                           aria-label={`View rules for ${t.title}`}
                           className="p-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/35 hover:border-amber-300/70 flex items-center gap-2 min-w-0 text-left transition-colors cursor-pointer"
                         >
@@ -1007,7 +1052,7 @@ export function TournamentsView({
                           {isJoined ? (
                             <button
                               type="button"
-                              onClick={() => setActiveModal({ type: 'room', tournamentId: t.id })}
+                              onClick={() => openModal({ type: 'room', tournamentId: t.id })}
                               className="w-full min-h-[46px] px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-extrabold text-xs sm:text-sm hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_8px_24px_rgba(16,185,129,0.35)]"
                             >
                               <Check className="w-4 h-4 stroke-[3] shrink-0" />
@@ -1025,7 +1070,7 @@ export function TournamentsView({
                           ) : isFull ? (
                             <button
                               type="button"
-                              onClick={() => setActiveModal({ type: 'slots', tournamentId: t.id })}
+                              onClick={() => openModal({ type: 'slots', tournamentId: t.id })}
                               className="w-full min-h-[46px] px-3 rounded-xl bg-white/10 border border-white/20 text-white/80 font-bold text-xs sm:text-sm hover:bg-white/15 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <span className="truncate">Match Full</span>
@@ -1033,7 +1078,7 @@ export function TournamentsView({
                           ) : (
                             <button
                               type="button"
-                              onClick={() => setActiveModal({ type: 'join', tournamentId: t.id })}
+                              onClick={() => openModal({ type: 'join', tournamentId: t.id })}
                               className="w-full min-h-[46px] px-3 rounded-xl bg-emerald-500 text-[#040807] font-extrabold text-xs sm:text-sm hover:bg-emerald-400 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_8px_28px_rgba(16,185,129,0.45)] active:scale-[0.99]"
                             >
                               <Rocket className="w-4 h-4 shrink-0" />
@@ -1044,7 +1089,7 @@ export function TournamentsView({
 
                         <button
                           type="button"
-                          onClick={() => setActiveModal({ type: 'chat', tournamentId: t.id })}
+                          onClick={() => openModal({ type: 'chat', tournamentId: t.id })}
                           aria-label={`Open chat for ${t.title}`}
                           title="Match Chat"
                           className="min-h-[46px] px-3.5 rounded-xl bg-emerald-500/15 border border-emerald-400/45 hover:bg-emerald-500/25 text-emerald-300 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
@@ -1058,7 +1103,7 @@ export function TournamentsView({
                       <div className="grid grid-cols-3 gap-2">
                         <button
                           type="button"
-                          onClick={() => setActiveModal({ type: 'slots', tournamentId: t.id })}
+                          onClick={() => openModal({ type: 'slots', tournamentId: t.id })}
                           className="min-h-[44px] rounded-xl bg-emerald-500/15 border border-emerald-500/35 hover:bg-emerald-500/25 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -1066,7 +1111,7 @@ export function TournamentsView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setActiveModal({ type: 'room', tournamentId: t.id })}
+                          onClick={() => openModal({ type: 'room', tournamentId: t.id })}
                           className="min-h-[44px] rounded-xl bg-emerald-500/15 border border-emerald-500/35 hover:bg-emerald-500/25 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <DoorOpen className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -1074,7 +1119,7 @@ export function TournamentsView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setActiveModal({ type: 'prizes', tournamentId: t.id })}
+                          onClick={() => openModal({ type: 'prizes', tournamentId: t.id })}
                           className="min-h-[44px] rounded-xl bg-emerald-500/15 border border-emerald-500/35 hover:bg-emerald-500/25 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <Trophy className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -1154,7 +1199,7 @@ export function TournamentsView({
             }
             onClose={() => setActiveModal(null)}
             onRequestJoin={() =>
-              setActiveModal({ type: 'join', tournamentId: activeModalTournament.id })
+              openModal({ type: 'join', tournamentId: activeModalTournament.id })
             }
           />
         )}
@@ -1171,7 +1216,7 @@ export function TournamentsView({
             nowMs={nowMs}
             onClose={() => setActiveModal(null)}
             onSwitchMode={(nextType) =>
-              setActiveModal({ type: nextType, tournamentId: activeModalTournament.id })
+              openModal({ type: nextType, tournamentId: activeModalTournament.id })
             }
             onNavigateDeposit={() => {
               setActiveModal(null);
@@ -1350,6 +1395,7 @@ function MatchInteractionOverlay({
         setSelectedSlot(null);
         return;
       }
+      pushNavHistory('arena/join/step-2');
       setJoinStep(2);
       return;
     }
@@ -1369,11 +1415,13 @@ function MatchInteractionOverlay({
         );
         return;
       }
+      pushNavHistory('arena/join/step-3');
       setJoinStep(3);
       return;
     }
 
     if (joinStep === 3) {
+      pushNavHistory('arena/join/step-4');
       setJoinStep(4);
       return;
     }

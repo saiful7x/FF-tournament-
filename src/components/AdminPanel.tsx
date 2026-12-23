@@ -67,6 +67,7 @@ import {
   Zap,
 } from 'lucide-react';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { useBackHandler } from '../lib/backNavigation';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
@@ -175,6 +176,9 @@ export function AdminPanel({
   const [showGuide, setShowGuide] = useState(false);
   const [allTransactions, setAllTransactions] = useState<TransactionRecord[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useBackHandler(section !== 'users', () => setSection('users'), 20);
+  useBackHandler(showGuide, () => setShowGuide(false), 45);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 15_000);

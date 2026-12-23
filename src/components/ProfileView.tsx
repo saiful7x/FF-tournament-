@@ -32,6 +32,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { pushNavHistory, useBackHandler } from '../lib/backNavigation';
 import {
   db,
   generateSafeId,
@@ -94,6 +95,8 @@ export function ProfileView({
   const [wFeedback, setWFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
+
+  useBackHandler(withdrawOpen && !wBusy, () => setWithdrawOpen(false), 45);
 
   useEffect(() => {
     const q = query(
@@ -428,6 +431,7 @@ export function ProfileView({
                   onClick={() => {
                     setWFeedback(null);
                     setWAmount(String(Math.max(minWithdrawal, Number(wAmount) || minWithdrawal)));
+                    pushNavHistory('profile/withdraw');
                     setWithdrawOpen(true);
                   }}
                   className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_24px_rgba(16,185,129,0.35)]"

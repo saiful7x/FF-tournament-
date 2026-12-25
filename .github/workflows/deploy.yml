@@ -26,8 +26,63 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install --legacy-peer-deps
-      - name: Build static PWA bundle
-        run: npx vite build
+      - name: Build static PWA & OTA live-update bundle
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          OWNER_LOWER=$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          REPO_LOWER=$(printf '%s' "$REPO_NAME" | tr '[:upper:]' '[:lower:]')
+          if [ "$REPO_LOWER" = "${OWNER_LOWER}.github.io" ]; then
+            PAGES_BASE_URL="https://${OWNER_LOWER}.github.io/"
+          else
+            PAGES_BASE_URL="https://${OWNER_LOWER}.github.io/${REPO_NAME}/"
+          fi
+          SHORT_SHA=$(printf '%s' "$COMMIT_SHA" | cut -c1-7)
+
+          VITE_APP_BUNDLE_VERSION="$SHORT_SHA" \
+          VITE_OTA_MANIFEST_URL="${PAGES_BASE_URL}ota-manifest.json" \
+          npx vite build
+
+          # Package dist/ into a root-level OTA zip bundle for @capgo/capacitor-updater
+          python3 - <<PYEOF
+          import hashlib, json, os, zipfile
+          from datetime import datetime, timezone
+
+          dist_dir = "dist"
+          zip_path = os.path.join(dist_dir, "ota-bundle.zip")
+          manifest_path = os.path.join(dist_dir, "ota-manifest.json")
+
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              for root, dirs, files in os.walk(dist_dir):
+                  dirs[:] = [d for d in sorted(dirs) if not (root == os.path.join(dist_dir, "assets") and d == "aistudio")]
+                  for f in sorted(files):
+                      if root == dist_dir and f in ("ota-bundle.zip", "ota-manifest.json"):
+                          continue
+                      full = os.path.join(root, f)
+                      rel = os.path.relpath(full, dist_dir)
+                      zf.write(full, rel)
+
+          sha = hashlib.sha256()
+          with open(zip_path, "rb") as fp:
+              for chunk in iter(lambda: fp.read(65536), b""):
+                  sha.update(chunk)
+
+          size_bytes = os.path.getsize(zip_path)
+          manifest = {
+              "version": "${SHORT_SHA}",
+              "url": "${PAGES_BASE_URL}ota-bundle.zip",
+              "sha256": sha.hexdigest(),
+              "size": size_bytes,
+              "builtAt": datetime.now(timezone.utc).isoformat(),
+          }
+          with open(manifest_path, "w", encoding="utf-8") as fp:
+              json.dump(manifest, fp, indent=2)
+
+          print("OTA manifest generated:", json.dumps(manifest))
+          PYEOF
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

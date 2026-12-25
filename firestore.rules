@@ -63,6 +63,8 @@ service cloud.firestore {
           'walletBalance', 'totalEarned', 'matchesPlayed', 'wins', 'kills',
           'isBlocked', 'isChatMuted', 'blockReason', 'role',
           'referredByUid', 'referredByCode', 'referralEarnings',
+          'pendingDepositTxId', 'weeklyEarned', 'weeklyMatches', 'weekKey',
+          'monthlyEarned', 'monthlyMatches', 'monthKey',
           'lastMatchId', 'lastTxId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
@@ -83,6 +85,13 @@ service cloud.firestore {
         (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
         (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 20)) &&
         (!('referralEarnings' in data) || (data.referralEarnings is number && data.referralEarnings >= 0 && data.referralEarnings <= 10000000)) &&
+        (!('pendingDepositTxId' in data) || (data.pendingDepositTxId is string && data.pendingDepositTxId.size() <= 128)) &&
+        (!('weeklyEarned' in data) || (data.weeklyEarned is number && data.weeklyEarned >= 0 && data.weeklyEarned <= 10000000)) &&
+        (!('weeklyMatches' in data) || (data.weeklyMatches is number && data.weeklyMatches >= 0 && data.weeklyMatches <= 100000)) &&
+        (!('weekKey' in data) || (data.weekKey is string && data.weekKey.size() <= 12)) &&
+        (!('monthlyEarned' in data) || (data.monthlyEarned is number && data.monthlyEarned >= 0 && data.monthlyEarned <= 10000000)) &&
+        (!('monthlyMatches' in data) || (data.monthlyMatches is number && data.monthlyMatches >= 0 && data.monthlyMatches <= 100000)) &&
+        (!('monthKey' in data) || (data.monthKey is string && data.monthKey.size() <= 10)) &&
         (!('lastMatchId' in data) || (data.lastMatchId is string && data.lastMatchId.size() <= 128)) &&
         (!('lastTxId' in data) || (data.lastTxId is string && data.lastTxId.size() <= 128)) &&
         data.createdAt is timestamp &&
@@ -355,7 +364,8 @@ service cloud.firestore {
           'arenaBannerImages', 'arenaBannerTag', 'arenaBannerTitle',
           'arenaBannerSubtitle', 'supportCardEnabled', 'tutorialEnabled',
           'tutorialUrl', 'disabledSubModes', 'depositPresets',
-          'minWithdrawal', 'defaultMatchRules', 'appUpdateEnabled', 'appUpdateVersion',
+          'minWithdrawal', 'dailyWithdrawLimitCount', 'dailyWithdrawLimitAmount',
+          'defaultMatchRules', 'appUpdateEnabled', 'appUpdateVersion',
           'appUpdateTitle', 'appUpdateBody', 'appUpdateUrl',
           'appMaintenanceEnabled', 'appMaintenanceTitle',
           'appMaintenanceReason', 'appMaintenanceReopenIso',
@@ -406,6 +416,8 @@ service cloud.firestore {
           data.depositPresets[0] <= 100000
         )) &&
         (!('minWithdrawal' in data) || (data.minWithdrawal is number && data.minWithdrawal >= 10 && data.minWithdrawal <= 100000)) &&
+        (!('dailyWithdrawLimitCount' in data) || (data.dailyWithdrawLimitCount is number && data.dailyWithdrawLimitCount >= 0 && data.dailyWithdrawLimitCount <= 50)) &&
+        (!('dailyWithdrawLimitAmount' in data) || (data.dailyWithdrawLimitAmount is number && data.dailyWithdrawLimitAmount >= 0 && data.dailyWithdrawLimitAmount <= 1000000)) &&
         (!('defaultMatchRules' in data) || (data.defaultMatchRules is map && data.defaultMatchRules.size() <= 20)) &&
         (!('appUpdateEnabled' in data) || data.appUpdateEnabled is bool) &&
         (!('appUpdateVersion' in data) || (data.appUpdateVersion is string && data.appUpdateVersion.size() <= 30)) &&
@@ -673,6 +685,21 @@ service cloud.firestore {
                 getAfter(/databases/$(database)/documents/trxLocks/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.trxKey)).data.status == 'approved' &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.trxKey)).data.txId == incoming().lastTxId &&
                 incoming().walletBalance == existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount
+              ) ||
+              // Action: Atomic pending deposit lock (only allowed if no deposit is currently pending)
+              (
+                existing().isBlocked == false &&
+                (!('pendingDepositTxId' in existing()) || existing().pendingDepositTxId == '') &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['pendingDepositTxId', 'lastTxId', 'updatedAt']) &&
+                incoming().walletBalance == existing().walletBalance &&
+                incoming().matchesPlayed == existing().matchesPlayed &&
+                'pendingDepositTxId' in incoming() &&
+                isValidId(incoming().pendingDepositTxId) &&
+                incoming().lastTxId == incoming().pendingDepositTxId &&
+                existsAfter(/databases/$(database)/documents/transactions/$(incoming().pendingDepositTxId)) &&
+                getAfter(/databases/$(database)/documents/transactions/$(incoming().pendingDepositTxId)).data.type == 'deposit' &&
+                getAfter(/databases/$(database)/documents/transactions/$(incoming().pendingDepositTxId)).data.uid == userId &&
+                getAfter(/databases/$(database)/documents/transactions/$(incoming().pendingDepositTxId)).data.status == 'pending'
               )
             )
           ) ||
@@ -909,7 +936,7 @@ service cloud.firestore {
           (
             isNotBlocked() &&
             incoming().uid == request.auth.uid && (
-              // Auto-gateway pending deposit (must atomically create 1-time trxLock)
+              // Auto-gateway pending deposit (must atomically create 1-time trxLock AND set pendingDepositTxId when no prior deposit is pending)
               (
                 incoming().type == 'deposit' &&
                 incoming().status == 'pending' &&
@@ -917,6 +944,9 @@ service cloud.firestore {
                 incoming().amount >= 10 &&
                 incoming().amount <= 100000 &&
                 'trxKey' in incoming() &&
+                (!('pendingDepositTxId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+                  get(/databases/$(database)/documents/users/$(request.auth.uid)).data.pendingDepositTxId == '') &&
+                getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.pendingDepositTxId == txId &&
                 existsAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)) &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data.status == 'pending' &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data.txId == txId

@@ -293,12 +293,29 @@ export function DepositView({
     [transactions]
   );
 
+  const pendingDeposit = useMemo(
+    () => depositHistory.find((t) => t.status === 'pending') || null,
+    [depositHistory]
+  );
+
+  const hasPendingDeposit = Boolean(
+    pendingDeposit ||
+      (profile.pendingDepositTxId && profile.pendingDepositTxId.trim().length > 0)
+  );
+
   const handleOpenGateway = (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
     setModalError(null);
     if (profile.isBlocked) {
       setFeedback({ type: 'err', text: 'Blocked accounts cannot add funds.' });
+      return;
+    }
+    if (hasPendingDeposit) {
+      setFeedback({
+        type: 'pending',
+        text: 'আপনার একটি ডিপোজিট রিকোয়েস্ট এখনো পেন্ডিং আছে। আগের ডিপোজিট Approve বা Reject না হওয়া পর্যন্ত নতুন রিকোয়েস্ট পাঠানো যাবে না।',
+      });
       return;
     }
     const amount = Math.round(Number(amountInput));
@@ -335,6 +352,12 @@ export function DepositView({
     if (!effectiveSelectedId || !effectiveSelectedConfig) return;
     if (profile.isBlocked) {
       setModalError('Blocked accounts cannot submit deposits.');
+      return;
+    }
+    if (hasPendingDeposit) {
+      setModalError(
+        'আপনার একটি ডিপোজিট রিকোয়েস্ট এখনো পেন্ডিং আছে। আগেরটি Approve বা Reject না হওয়া পর্যন্ত নতুন রিকোয়েস্ট পাঠানো যাবে না।'
+      );
       return;
     }
 
@@ -480,6 +503,18 @@ export function DepositView({
           text: `Payment verified! ৳${amount.toLocaleString()} has been added to your wallet balance.`,
         });
       } else {
+        const freshUserSnap = await getDoc(doc(db, 'users', profile.uid));
+        const freshPendingId = freshUserSnap.exists()
+          ? String((freshUserSnap.data() as UserProfile).pendingDepositTxId || '').trim()
+          : '';
+        if (freshPendingId.length > 0) {
+          setModalError(
+            'আপনার একটি ডিপোজিট রিকোয়েস্ট এখনো পেন্ডিং আছে। আগেরটি Approve বা Reject না হওয়া পর্যন্ত নতুন রিকোয়েস্ট পাঠানো যাবে না।'
+          );
+          setVerifying(false);
+          return;
+        }
+
         batch.set(doc(db, 'trxLocks', trxKey), {
           trxKey,
           uid: profile.uid,
@@ -504,6 +539,12 @@ export function DepositView({
           status: 'pending',
           adminNote: 'Pending verification (awaiting Admin check)',
           createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        batch.update(doc(db, 'users', profile.uid), {
+          pendingDepositTxId: txId,
+          lastTxId: txId,
           updatedAt: serverTimestamp(),
         });
 
@@ -592,6 +633,27 @@ export function DepositView({
                     <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
                   )}
                   <span>{feedback.text}</span>
+                </div>
+              )}
+
+              {hasPendingDeposit && (
+                <div className="p-4 rounded-xl bg-amber-950/60 border border-amber-400/50 text-xs text-amber-100 flex items-start gap-2.5 leading-relaxed">
+                  <Clock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <div className="space-y-1 min-w-0">
+                    <div className="font-bold text-amber-200">
+                      একটি ডিপোজিট রিকোয়েস্ট পেন্ডিং আছে
+                    </div>
+                    <p className="text-amber-100/85">
+                      আগের ডিপোজিট Approve বা Reject না হওয়া পর্যন্ত নতুন ডিপোজিট রিকোয়েস্ট পাঠানো যাবে না।
+                    </p>
+                    {pendingDeposit && (
+                      <div className="pt-1 text-[11px] font-semibold text-amber-300 tabular-nums">
+                        ৳{pendingDeposit.amount.toLocaleString()} ·{' '}
+                        {pendingDeposit.method.toUpperCase()} · TrxID:{' '}
+                        {pendingDeposit.trxReference || '—'}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -719,11 +781,20 @@ export function DepositView({
 
                 <button
                   type="submit"
-                  disabled={activeMethods.length === 0}
-                  className="w-full min-h-[50px] py-3 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-green-400 text-[#040807] text-sm font-extrabold tracking-wide hover:brightness-110 transition-all cursor-pointer disabled:opacity-45 shadow-[0_8px_28px_rgba(16,185,129,0.35)] flex items-center justify-center gap-2 active:scale-[0.99]"
+                  disabled={activeMethods.length === 0 || hasPendingDeposit}
+                  className="w-full min-h-[50px] py-3 px-6 rounded-2xl bg-gradient-to-r from-emerald-500 to-green-400 text-[#040807] text-sm font-extrabold tracking-wide hover:brightness-110 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shadow-[0_8px_28px_rgba(16,185,129,0.35)] flex items-center justify-center gap-2 active:scale-[0.99]"
                 >
-                  <CreditCard className="w-4 h-4" />
-                  <span>CLICK HERE TO ADD MONEY</span>
+                  {hasPendingDeposit ? (
+                    <>
+                      <Clock className="w-4 h-4" />
+                      <span>PENDING DEPOSIT IN PROGRESS</span>
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="w-4 h-4" />
+                      <span>CLICK HERE TO ADD MONEY</span>
+                    </>
+                  )}
                 </button>
               </form>
             </>

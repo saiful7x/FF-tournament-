@@ -90,6 +90,8 @@ import {
   GATEWAY_METHODS_META,
   GatewayMethodId,
   GatewayReceipt,
+  getCurrentMonthKey,
+  getCurrentWeekKey,
   MODE_IMAGES,
   MODE_LABELS,
   normalizeExternalTelegramUrl,
@@ -2604,9 +2606,28 @@ function AdminMatchPaymentSection({
       const currentEarned = freshUser?.totalEarned ?? 0;
 
       if (freshSnap.exists()) {
+        const currentWeekKey = getCurrentWeekKey();
+        const currentMonthKey = getCurrentMonthKey();
+        const prevWeeklyEarned =
+          freshUser?.weekKey === currentWeekKey ? Number(freshUser.weeklyEarned || 0) : 0;
+        const prevWeeklyMatches =
+          freshUser?.weekKey === currentWeekKey ? Number(freshUser.weeklyMatches || 0) : 0;
+        const prevMonthlyEarned =
+          freshUser?.monthKey === currentMonthKey ? Number(freshUser.monthlyEarned || 0) : 0;
+        const prevMonthlyMatches =
+          freshUser?.monthKey === currentMonthKey ? Number(freshUser.monthlyMatches || 0) : 0;
+        const matchCountBump =
+          !reg.payoutCredited && (prizeWon > 0 || kills > 0 || placement === 1) ? 1 : 0;
+
         batch.update(userRef, {
           walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
           totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
+          weeklyEarned: Math.max(0, Number((prevWeeklyEarned + deltaPrize).toFixed(2))),
+          weeklyMatches: Math.max(0, prevWeeklyMatches + matchCountBump),
+          weekKey: currentWeekKey,
+          monthlyEarned: Math.max(0, Number((prevMonthlyEarned + deltaPrize).toFixed(2))),
+          monthlyMatches: Math.max(0, prevMonthlyMatches + matchCountBump),
+          monthKey: currentMonthKey,
           kills: increment(deltaKills),
           wins: increment(deltaWins),
           updatedAt: serverTimestamp(),
@@ -2704,10 +2725,28 @@ function AdminMatchPaymentSection({
           const userRef = doc(db, 'users', reg.uid);
           const currentWallet = Number(freshUser.walletBalance || 0);
           const currentEarned = Number(freshUser.totalEarned || 0);
+          const currentWeekKey = getCurrentWeekKey();
+          const currentMonthKey = getCurrentMonthKey();
+          const prevWeeklyEarned =
+            freshUser.weekKey === currentWeekKey ? Number(freshUser.weeklyEarned || 0) : 0;
+          const prevWeeklyMatches =
+            freshUser.weekKey === currentWeekKey ? Number(freshUser.weeklyMatches || 0) : 0;
+          const prevMonthlyEarned =
+            freshUser.monthKey === currentMonthKey ? Number(freshUser.monthlyEarned || 0) : 0;
+          const prevMonthlyMatches =
+            freshUser.monthKey === currentMonthKey ? Number(freshUser.monthlyMatches || 0) : 0;
+          const matchCountBump =
+            !reg.payoutCredited && (prizeWon > 0 || kills > 0 || placement === 1) ? 1 : 0;
 
           batch.update(userRef, {
             walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
             totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
+            weeklyEarned: Math.max(0, Number((prevWeeklyEarned + deltaPrize).toFixed(2))),
+            weeklyMatches: Math.max(0, prevWeeklyMatches + matchCountBump),
+            weekKey: currentWeekKey,
+            monthlyEarned: Math.max(0, Number((prevMonthlyEarned + deltaPrize).toFixed(2))),
+            monthlyMatches: Math.max(0, prevMonthlyMatches + matchCountBump),
+            monthKey: currentMonthKey,
             kills: increment(deltaKills),
             wins: increment(deltaWins),
             updatedAt: serverTimestamp(),
@@ -3195,6 +3234,7 @@ function AdminFinanceSection({
       if (tx.type === 'deposit' && decision === 'approved' && userDoc) {
         batch.update(userRef, {
           walletBalance: Number((Number(userDoc.walletBalance || 0) + tx.amount).toFixed(2)),
+          pendingDepositTxId: '',
           updatedAt: serverTimestamp(),
         });
 
@@ -3254,6 +3294,13 @@ function AdminFinanceSection({
             });
           }
         }
+      }
+
+      if (tx.type === 'deposit' && decision === 'rejected' && userDoc) {
+        batch.update(userRef, {
+          pendingDepositTxId: '',
+          updatedAt: serverTimestamp(),
+        });
       }
 
       if (tx.type === 'withdrawal' && decision === 'rejected' && userDoc) {
@@ -4238,6 +4285,12 @@ function AdminSettingsSection({
   const [minWithdrawalInput, setMinWithdrawalInput] = useState(
     String(appConfig.minWithdrawal ?? DEFAULT_APP_CONFIG.minWithdrawal ?? 50)
   );
+  const [dailyWithdrawLimitCountInput, setDailyWithdrawLimitCountInput] = useState(
+    String(appConfig.dailyWithdrawLimitCount ?? DEFAULT_APP_CONFIG.dailyWithdrawLimitCount ?? 0)
+  );
+  const [dailyWithdrawLimitAmountInput, setDailyWithdrawLimitAmountInput] = useState(
+    String(appConfig.dailyWithdrawLimitAmount ?? DEFAULT_APP_CONFIG.dailyWithdrawLimitAmount ?? 0)
+  );
   const [appUpdateEnabled, setAppUpdateEnabled] = useState(Boolean(appConfig.appUpdateEnabled));
   const [appUpdateVersion, setAppUpdateVersion] = useState(
     appConfig.appUpdateVersion || DEFAULT_APP_CONFIG.appUpdateVersion || 'v2.0.0'
@@ -4314,6 +4367,12 @@ function AdminSettingsSection({
     setSupportGroupUrl(appConfig.supportGroupUrl || '');
     setMinWithdrawalInput(
       String(appConfig.minWithdrawal ?? DEFAULT_APP_CONFIG.minWithdrawal ?? 50)
+    );
+    setDailyWithdrawLimitCountInput(
+      String(appConfig.dailyWithdrawLimitCount ?? DEFAULT_APP_CONFIG.dailyWithdrawLimitCount ?? 0)
+    );
+    setDailyWithdrawLimitAmountInput(
+      String(appConfig.dailyWithdrawLimitAmount ?? DEFAULT_APP_CONFIG.dailyWithdrawLimitAmount ?? 0)
     );
     setAppUpdateEnabled(Boolean(appConfig.appUpdateEnabled));
     setAppUpdateVersion(
@@ -4456,6 +4515,8 @@ function AdminSettingsSection({
       appUpdateEnabled?: boolean;
       appMaintenanceEnabled?: boolean;
       minWithdrawal?: number;
+      dailyWithdrawLimitCount?: number;
+      dailyWithdrawLimitAmount?: number;
       appMaintenanceReopenIso?: string;
     }
   ) => {
@@ -4500,6 +4561,22 @@ function AdminSettingsSection({
     const parsedMinW = Math.min(
       100000,
       Math.max(10, Math.round(Number(overrides?.minWithdrawal ?? minWithdrawalInput) || 50))
+    );
+    const parsedDailyCount = Math.min(
+      50,
+      Math.max(
+        0,
+        Math.round(Number(overrides?.dailyWithdrawLimitCount ?? dailyWithdrawLimitCountInput) || 0)
+      )
+    );
+    const parsedDailyAmount = Math.min(
+      1000000,
+      Math.max(
+        0,
+        Math.round(
+          Number(overrides?.dailyWithdrawLimitAmount ?? dailyWithdrawLimitAmountInput) || 0
+        )
+      )
     );
     const cleanUpdateVersion =
       appUpdateVersion.trim().slice(0, 30) || DEFAULT_APP_CONFIG.appUpdateVersion || 'v2.0.0';
@@ -4548,6 +4625,8 @@ function AdminSettingsSection({
       disabledSubModes: cleanDisabled,
       depositPresets: cleanDepositPresets,
       minWithdrawal: parsedMinW,
+      dailyWithdrawLimitCount: parsedDailyCount,
+      dailyWithdrawLimitAmount: parsedDailyAmount,
       defaultMatchRules: sanitizeDefaultMatchRules(appConfig.defaultMatchRules),
       appUpdateEnabled: overrides?.appUpdateEnabled ?? Boolean(appUpdateEnabled),
       appUpdateVersion: cleanUpdateVersion,
@@ -4573,6 +4652,8 @@ function AdminSettingsSection({
       appUpdateEnabled?: boolean;
       appMaintenanceEnabled?: boolean;
       minWithdrawal?: number;
+      dailyWithdrawLimitCount?: number;
+      dailyWithdrawLimitAmount?: number;
       appMaintenanceReopenIso?: string;
     },
     successMsg: string
@@ -5434,26 +5515,38 @@ function AdminSettingsSection({
         </div>
       </section>
 
-      {/* Minimum Withdrawal Limit */}
+      {/* Withdrawal Limits (Min & Daily) */}
       <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
           <div>
             <div className="flex items-center gap-2 text-sm font-bold text-white">
               <Wallet className="w-4 h-4 text-emerald-400" />
-              <span>Minimum Withdrawal Limit</span>
+              <span>Withdrawal Limits (Min &amp; Daily)</span>
             </div>
             <p className="text-emerald-200/65 mt-0.5">
-              Set the minimum amount (৳10 – ৳100,000) required before players can submit a withdrawal request.
+              Set minimum withdrawal amount and optional daily request/amount limits per player (set 0 for Unlimited).
             </p>
           </div>
-          <span className="px-3 py-1 rounded-lg glass-subpanel text-[11px] font-bold text-emerald-300 tabular-nums">
-            Current: ৳{Math.min(100000, Math.max(10, Math.round(Number(minWithdrawalInput) || 50)))}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+            <span className="px-2.5 py-1 rounded-lg glass-subpanel text-[11px] font-bold text-emerald-300">
+              Min: ৳{Math.min(100000, Math.max(10, Math.round(Number(minWithdrawalInput) || 50)))}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg glass-subpanel text-[11px] font-bold text-cyan-300">
+              Daily:{' '}
+              {Math.max(0, Math.round(Number(dailyWithdrawLimitCountInput) || 0)) === 0
+                ? '∞ req'
+                : `${Math.min(50, Math.max(0, Math.round(Number(dailyWithdrawLimitCountInput) || 0)))} req`}
+              {' · '}
+              {Math.max(0, Math.round(Number(dailyWithdrawLimitAmountInput) || 0)) === 0
+                ? '∞ ৳'
+                : `৳${Math.min(1000000, Math.max(0, Math.round(Number(dailyWithdrawLimitAmountInput) || 0))).toLocaleString()}`}
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-          <label className="flex-1 space-y-1.5">
-            <span className="text-emerald-100/80 font-medium">Minimum Withdrawal Amount (৳)</span>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <label className="space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Minimum Withdrawal (৳)</span>
             <input
               type="number"
               min={10}
@@ -5463,39 +5556,84 @@ function AdminSettingsSection({
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white font-bold tabular-nums focus:outline-none focus:border-emerald-400"
             />
           </label>
+          <label className="space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Daily Max Requests (0 = Unlimited)</span>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              value={dailyWithdrawLimitCountInput}
+              onChange={(e) => setDailyWithdrawLimitCountInput(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white font-bold tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Daily Max Amount ৳ (0 = Unlimited)</span>
+            <input
+              type="number"
+              min={0}
+              max={1000000}
+              value={dailyWithdrawLimitAmountInput}
+              onChange={(e) => setDailyWithdrawLimitAmountInput(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white font-bold tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex flex-wrap items-center gap-1.5">
             {[50, 100, 200, 500].map((preset) => (
               <button
                 key={preset}
                 type="button"
                 onClick={() => setMinWithdrawalInput(String(preset))}
-                className="min-h-[40px] px-3 py-2 rounded-xl glass-subpanel border border-emerald-500/25 text-emerald-200 font-bold hover:border-emerald-400/60 cursor-pointer tabular-nums"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl glass-subpanel border border-emerald-500/25 text-emerald-200 font-bold hover:border-emerald-400/60 cursor-pointer tabular-nums"
               >
-                ৳{preset}
+                Min ৳{preset}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() =>
-                void handleToggleArenaControlLive(
-                  {
-                    minWithdrawal: Math.min(
-                      100000,
-                      Math.max(10, Math.round(Number(minWithdrawalInput) || 50))
-                    ),
-                  },
-                  `Minimum withdrawal updated live to ৳${Math.min(
-                    100000,
-                    Math.max(10, Math.round(Number(minWithdrawalInput) || 50))
-                  )}.`
-                )
-              }
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] font-bold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1.5"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>Save Limit</span>
-            </button>
+            {[0, 1, 2, 3].map((cnt) => (
+              <button
+                key={cnt}
+                type="button"
+                onClick={() => setDailyWithdrawLimitCountInput(String(cnt))}
+                className="min-h-[36px] px-2.5 py-1.5 rounded-xl glass-subpanel border border-cyan-500/25 text-cyan-200 font-bold hover:border-cyan-400/60 cursor-pointer tabular-nums"
+              >
+                {cnt === 0 ? '∞/day' : `${cnt}x/day`}
+              </button>
+            ))}
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              const nextMin = Math.min(
+                100000,
+                Math.max(10, Math.round(Number(minWithdrawalInput) || 50))
+              );
+              const nextCount = Math.min(
+                50,
+                Math.max(0, Math.round(Number(dailyWithdrawLimitCountInput) || 0))
+              );
+              const nextAmount = Math.min(
+                1000000,
+                Math.max(0, Math.round(Number(dailyWithdrawLimitAmountInput) || 0))
+              );
+              void handleToggleArenaControlLive(
+                {
+                  minWithdrawal: nextMin,
+                  dailyWithdrawLimitCount: nextCount,
+                  dailyWithdrawLimitAmount: nextAmount,
+                },
+                `Withdrawal limits updated live (Min ৳${nextMin}, Daily ${
+                  nextCount === 0 ? '∞ req' : `${nextCount} req`
+                } / ${nextAmount === 0 ? '∞ ৳' : `৳${nextAmount.toLocaleString()}`}).`
+              );
+            }}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] font-bold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1.5"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Save Limits</span>
+          </button>
         </div>
       </section>
 

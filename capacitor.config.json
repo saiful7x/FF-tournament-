@@ -13,6 +13,13 @@
     "LocalNotifications": {
       "smallIcon": "ic_stat_ffops",
       "iconColor": "#06B6D4"
+    },
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "resetWhenUpdate": true,
+      "autoDeleteFailed": true,
+      "autoDeletePrevious": true,
+      "appReadyTimeout": 15000
     }
   }
 }

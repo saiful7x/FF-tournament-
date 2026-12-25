@@ -27,8 +27,24 @@ jobs:
           java-version: "21"
 
       - name: Install dependencies and build web bundle
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
+          set -euo pipefail
           npm install --legacy-peer-deps
+          OWNER_LOWER=$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          REPO_LOWER=$(printf '%s' "$REPO_NAME" | tr '[:upper:]' '[:lower:]')
+          if [ "$REPO_LOWER" = "${OWNER_LOWER}.github.io" ]; then
+            PAGES_BASE_URL="https://${OWNER_LOWER}.github.io/"
+          else
+            PAGES_BASE_URL="https://${OWNER_LOWER}.github.io/${REPO_NAME}/"
+          fi
+          SHORT_SHA=$(printf '%s' "$COMMIT_SHA" | cut -c1-7)
+
+          VITE_APP_BUNDLE_VERSION="$SHORT_SHA" \
+          VITE_OTA_MANIFEST_URL="${PAGES_BASE_URL}ota-manifest.json" \
           npx vite build
 
       - name: Add Capacitor Android project and configure native Google Login
@@ -111,10 +127,11 @@ jobs:
           }
           EOF
 
-          # Keep SocialLogin, Play Services Auth, and Google Credential Manager classes in release builds
+          # Keep SocialLogin, CapacitorUpdater, Play Services Auth, and Google Credential Manager classes in release builds
           cat <<'EOF' >> android/app/proguard-rules.pro
 
           -keep class ee.forgr.capacitor.social.login.** { *; }
+          -keep class ee.forgr.capacitor_updater.** { *; }
           -keep class com.google.android.libraries.identity.googleid.** { *; }
           -keep class androidx.credentials.** { *; }
           -keep class com.google.android.gms.auth.** { *; }
@@ -277,7 +294,7 @@ jobs:
           gh release create "$TAG" \
             release-artifacts/FF-OPS-release.apk \
             release-artifacts/FF-OPS-release.aab \
-            --title "FF-OPS Arena Build #${{ github.run_number }}" \
+            --title "FF TOUR Build #${{ github.run_number }}" \
             --notes "Direct APK and AAB downloads (no ZIP extraction required)." \
             --latest
           {
@@ -318,7 +335,7 @@ jobs:
           APK_BYTES=$(stat -c%s "$APK_PATH")
           APK_MB=$(awk -v b="$APK_BYTES" 'BEGIN { printf "%.2f", b / (1024 * 1024) }')
           RELEASE_URL="https://github.com/${REPO_NAME}/releases/download/android-build-${BUILD_NUMBER}/FF-OPS-release.apk"
-          CAPTION=$(printf 'FF-OPS Arena APK Ready\nBuild: #%s (%s)\nBranch: %s\nSize: %s MB\n\nDirect Download: %s' \
+          CAPTION=$(printf 'FF TOUR APK Ready\nBuild: #%s (%s)\nBranch: %s\nSize: %s MB\n\nDirect Download: %s' \
             "$BUILD_NUMBER" "$SHORT_SHA" "$REF_NAME" "$APK_MB" "$RELEASE_URL")
 
           API_BASE="https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}"
@@ -330,10 +347,10 @@ jobs:
             HTTP_CODE=$(curl -sS --max-time 180 -o "$RESP_FILE" -w "%{http_code}" \
               -X POST "${API_BASE}/sendDocument" \
               -F "chat_id=${TELEGRAM_CHAT_ID}" \
-              -F "document=@${APK_PATH};filename=FF-OPS-tournament.apk" \
+              -F "document=@${APK_PATH};filename=FF TOUR.apk" \
               -F "caption=${CAPTION}")
           else
-            MSG_TEXT=$(printf 'FF-OPS Arena APK Ready (Build #%s - %s)\nSize: %s MB (over Telegram 50 MB direct upload limit)\n\nDownload APK directly:\n%s' \
+            MSG_TEXT=$(printf 'FF TOUR APK Ready (Build #%s - %s)\nSize: %s MB (over Telegram 50 MB direct upload limit)\n\nDownload APK directly:\n%s' \
               "$BUILD_NUMBER" "$SHORT_SHA" "$APK_MB" "$RELEASE_URL")
             HTTP_CODE=$(curl -sS --max-time 60 -o "$RESP_FILE" -w "%{http_code}" \
               -X POST "${API_BASE}/sendMessage" \

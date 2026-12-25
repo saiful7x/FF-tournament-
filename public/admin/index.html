@@ -1775,6 +1775,8 @@ const DEFAULT_APP_CONFIG = {
   disabledSubModes: [],
   depositPresets: [...DEFAULT_DEPOSIT_PRESETS],
   minWithdrawal: 50,
+  dailyWithdrawLimitCount: 0,
+  dailyWithdrawLimitAmount: 0,
   defaultMatchRules: {},
   appUpdateEnabled: false,
   appUpdateVersion: 'v2.0.0',
@@ -1788,6 +1790,19 @@ const DEFAULT_APP_CONFIG = {
     'সার্ভার আপডেট এবং নতুন টুর্নামেন্ট সেটআপের কাজ চলছে। নির্ধারিত সময় পর অ্যাপটি আবার চালু করা হবে।',
   appMaintenanceReopenIso: '',
 };
+
+function getCurrentWeekKey(now = new Date()) {
+  const utc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((utc.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  return `${utc.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+function getCurrentMonthKey(now = new Date()) {
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
 
 const ICON_PATHS = {
   grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
@@ -4224,9 +4239,23 @@ async function handleCreditSinglePlayer(match, reg) {
       updatedAt: serverTimestamp(),
     });
     if (uData && (prizeWon > 0 || kills > 0 || placement === 1)) {
+      const currentWeekKey = getCurrentWeekKey();
+      const currentMonthKey = getCurrentMonthKey();
+      const prevWeeklyEarned = uData.weekKey === currentWeekKey ? Number(uData.weeklyEarned || 0) : 0;
+      const prevWeeklyMatches = uData.weekKey === currentWeekKey ? Number(uData.weeklyMatches || 0) : 0;
+      const prevMonthlyEarned = uData.monthKey === currentMonthKey ? Number(uData.monthlyEarned || 0) : 0;
+      const prevMonthlyMatches = uData.monthKey === currentMonthKey ? Number(uData.monthlyMatches || 0) : 0;
+      const matchCountBump = !reg.payoutCredited ? 1 : 0;
+
       batch.update(doc(state.db, 'users', reg.uid), {
         walletBalance: Number((Number(uData.walletBalance || 0) + prizeWon).toFixed(2)),
         totalEarned: Number((Number(uData.totalEarned || 0) + prizeWon).toFixed(2)),
+        weeklyEarned: Math.max(0, Number((prevWeeklyEarned + prizeWon).toFixed(2))),
+        weeklyMatches: Math.max(0, prevWeeklyMatches + matchCountBump),
+        weekKey: currentWeekKey,
+        monthlyEarned: Math.max(0, Number((prevMonthlyEarned + prizeWon).toFixed(2))),
+        monthlyMatches: Math.max(0, prevMonthlyMatches + matchCountBump),
+        monthKey: currentMonthKey,
         wins: Number(uData.wins || 0) + (placement === 1 ? 1 : 0),
         kills: Number(uData.kills || 0) + kills,
         updatedAt: serverTimestamp(),
@@ -4300,9 +4329,23 @@ async function handleCompleteMatchAndPayAll(match) {
           });
           if (freshSnaps[i]?.exists()) {
             const uData = freshSnaps[i].data();
+            const currentWeekKey = getCurrentWeekKey();
+            const currentMonthKey = getCurrentMonthKey();
+            const prevWeeklyEarned = uData.weekKey === currentWeekKey ? Number(uData.weeklyEarned || 0) : 0;
+            const prevWeeklyMatches = uData.weekKey === currentWeekKey ? Number(uData.weeklyMatches || 0) : 0;
+            const prevMonthlyEarned = uData.monthKey === currentMonthKey ? Number(uData.monthlyEarned || 0) : 0;
+            const prevMonthlyMatches = uData.monthKey === currentMonthKey ? Number(uData.monthlyMatches || 0) : 0;
+            const matchCountBump = !reg.payoutCredited && (prizeWon > 0 || kills > 0 || placement === 1) ? 1 : 0;
+
             batch.update(doc(state.db, 'users', reg.uid), {
               walletBalance: Number((Number(uData.walletBalance || 0) + prizeWon).toFixed(2)),
               totalEarned: Number((Number(uData.totalEarned || 0) + prizeWon).toFixed(2)),
+              weeklyEarned: Math.max(0, Number((prevWeeklyEarned + prizeWon).toFixed(2))),
+              weeklyMatches: Math.max(0, prevWeeklyMatches + matchCountBump),
+              weekKey: currentWeekKey,
+              monthlyEarned: Math.max(0, Number((prevMonthlyEarned + prizeWon).toFixed(2))),
+              monthlyMatches: Math.max(0, prevMonthlyMatches + matchCountBump),
+              monthKey: currentMonthKey,
               wins: Number(uData.wins || 0) + (placement === 1 ? 1 : 0),
               kills: Number(uData.kills || 0) + kills,
               updatedAt: serverTimestamp(),
@@ -4848,6 +4891,7 @@ async function handleProcessTransaction(tx, decision) {
     if (uData && tx.type === 'deposit' && decision === 'approved') {
       batch.update(doc(state.db, 'users', tx.uid), {
         walletBalance: Number((Number(uData.walletBalance || 0) + amt).toFixed(2)),
+        pendingDepositTxId: '',
         updatedAt: serverTimestamp(),
       });
 
@@ -4890,6 +4934,13 @@ async function handleProcessTransaction(tx, decision) {
           }
         }
       }
+    }
+
+    if (uData && tx.type === 'deposit' && decision === 'rejected') {
+      batch.update(doc(state.db, 'users', tx.uid), {
+        pendingDepositTxId: '',
+        updatedAt: serverTimestamp(),
+      });
     }
 
     if (uData && tx.type === 'withdrawal' && decision === 'rejected') {
@@ -5068,11 +5119,19 @@ function renderSettingsSection() {
     el('div', { className: 'grid-2' }, [
       el('div', { className: 'card' }, [
         el('div', { className: 'card-header' }, [
-          el('h2', { className: 'card-title', textContent: 'Minimum Withdrawal Limit' }),
+          el('h2', { className: 'card-title', textContent: 'Withdrawal Limits (Min & Daily)' }),
         ]),
         el('div', { className: 'card-body stack-sm' }, [
           formField('Minimum Withdrawal Amount (৳)', 'st-minwd', 'number', String(s.minWithdrawal ?? 50), (v) => {
             s.minWithdrawal = Math.max(10, Number(v || 50));
+            markDirty();
+          }),
+          formField('Daily Max Requests (0 = Unlimited)', 'st-dailywd-cnt', 'number', String(s.dailyWithdrawLimitCount ?? 0), (v) => {
+            s.dailyWithdrawLimitCount = Math.max(0, Math.min(50, Math.round(Number(v || 0))));
+            markDirty();
+          }),
+          formField('Daily Max Amount ৳ (0 = Unlimited)', 'st-dailywd-amt', 'number', String(s.dailyWithdrawLimitAmount ?? 0), (v) => {
+            s.dailyWithdrawLimitAmount = Math.max(0, Math.min(1000000, Math.round(Number(v || 0))));
             markDirty();
           }),
           el('div', { className: 'row-wrap' }, [50, 100, 200, 500].map((preset) =>
@@ -5352,6 +5411,8 @@ async function handleSaveSettings() {
     .map((x) => x.slice(0, 500));
 
   const minWd = Math.max(10, Math.min(100000, Math.round(Number(s.minWithdrawal || 50))));
+  const dailyWdCount = Math.max(0, Math.min(50, Math.round(Number(s.dailyWithdrawLimitCount || 0))));
+  const dailyWdAmt = Math.max(0, Math.min(1000000, Math.round(Number(s.dailyWithdrawLimitAmount || 0))));
   const depositPresets = sanitizePresetList(s.depositPresetsText ?? s.depositPresets);
   const reopenIso = s.reopenLocal ? new Date(s.reopenLocal).toISOString().slice(0, 40) : '';
 
@@ -5386,6 +5447,8 @@ async function handleSaveSettings() {
       disabledSubModes: (s.disabledSubModes || []).slice(0, 20),
       depositPresets,
       minWithdrawal: minWd,
+      dailyWithdrawLimitCount: dailyWdCount,
+      dailyWithdrawLimitAmount: dailyWdAmt,
       defaultMatchRules: sanitizeDefaultMatchRules(state.appConfig.defaultMatchRules),
       appUpdateEnabled: Boolean(s.appUpdateEnabled),
       appUpdateVersion: String(s.appUpdateVersion || 'v2.0.0').trim().slice(0, 30),

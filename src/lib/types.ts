@@ -192,6 +192,8 @@ export interface AppConfig {
   disabledSubModes?: string[];
   depositPresets?: number[];
   minWithdrawal?: number;
+  dailyWithdrawLimitCount?: number;
+  dailyWithdrawLimitAmount?: number;
   defaultMatchRules?: Partial<Record<TournamentSubMode, string>>;
   appUpdateEnabled?: boolean;
   appUpdateVersion?: string;
@@ -239,6 +241,8 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   disabledSubModes: [],
   depositPresets: [100, 200, 500, 1000, 2000],
   minWithdrawal: 50,
+  dailyWithdrawLimitCount: 0,
+  dailyWithdrawLimitAmount: 0,
   defaultMatchRules: {},
   appUpdateEnabled: false,
   appUpdateVersion: 'v2.0.0',
@@ -382,6 +386,13 @@ export interface UserProfile {
   referredByUid?: string;
   referredByCode?: string;
   referralEarnings?: number;
+  pendingDepositTxId?: string;
+  weeklyEarned?: number;
+  weeklyMatches?: number;
+  weekKey?: string;
+  monthlyEarned?: number;
+  monthlyMatches?: number;
+  monthKey?: string;
   lastMatchId?: string;
   lastTxId?: string;
   createdAt?: unknown;
@@ -793,5 +804,19 @@ export function sanitizeDefaultMatchRules(
   }
   return out;
 }
+
+export function getCurrentWeekKey(date: Date = new Date()): string {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d.getTime() - yearStart.getTime()) / 86_400_000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function getCurrentMonthKey(date: Date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
 
 

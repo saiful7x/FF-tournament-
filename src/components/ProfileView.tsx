@@ -58,6 +58,29 @@ const LEVEL_TIERS = [
   { level: 5, title: 'Grandmaster Level 5', threshold: 10000, perk: 'Elite Legend Status' },
 ];
 
+function isTimestampToday(val: unknown): boolean {
+  if (!val) return false;
+  let d: Date | null = null;
+  if (val instanceof Date) {
+    d = val;
+  } else if (typeof val === 'object' && val !== null) {
+    if ('toDate' in val && typeof (val as { toDate: () => Date }).toDate === 'function') {
+      d = (val as { toDate: () => Date }).toDate();
+    } else if ('seconds' in val && typeof (val as { seconds: number }).seconds === 'number') {
+      d = new Date((val as { seconds: number }).seconds * 1000);
+    }
+  } else if (typeof val === 'string' || typeof val === 'number') {
+    d = new Date(val);
+  }
+  if (!d || Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
 export function ProfileView({
   profile,
   email,
@@ -66,6 +89,28 @@ export function ProfileView({
   onNavigateDeposit,
 }: ProfileViewProps) {
   const minWithdrawal = Math.max(10, Math.round(Number(appConfig.minWithdrawal ?? 50)));
+  const dailyLimitCount = Math.max(0, Math.round(Number(appConfig.dailyWithdrawLimitCount ?? 0)));
+  const dailyLimitAmount = Math.max(0, Math.round(Number(appConfig.dailyWithdrawLimitAmount ?? 0)));
+
+  const { todayWithdrawCount, todayWithdrawTotal } = useMemo(() => {
+    let count = 0;
+    let total = 0;
+    for (const tx of transactions) {
+      if (tx.type !== 'withdrawal' || tx.status === 'rejected') continue;
+      if (!isTimestampToday(tx.createdAt)) continue;
+      count += 1;
+      total += Number(tx.amount || 0);
+    }
+    return { todayWithdrawCount: count, todayWithdrawTotal: Number(total.toFixed(2)) };
+  }, [transactions]);
+
+  const dailyCountReached = dailyLimitCount > 0 && todayWithdrawCount >= dailyLimitCount;
+  const dailyAmountRemaining =
+    dailyLimitAmount > 0
+      ? Math.max(0, Number((dailyLimitAmount - todayWithdrawTotal).toFixed(2)))
+      : Infinity;
+  const dailyAmountReached = dailyLimitAmount > 0 && dailyAmountRemaining < minWithdrawal;
+  const dailyLimitBlocked = dailyCountReached || dailyAmountReached;
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [ffIgn, setFfIgn] = useState(profile.ffIgn || '');
   const [ffUid, setFfUid] = useState(profile.ffUid || '');
@@ -285,10 +330,24 @@ export function ProfileView({
       return;
     }
     const amount = Number(wAmount);
+    if (dailyCountReached) {
+      setWFeedback({
+        type: 'err',
+        text: `আজকের দৈনিক উইথড্রয়াল সীমা (${dailyLimitCount} বার) শেষ হয়ে গেছে। আগামীকাল আবার চেষ্টা করুন।`,
+      });
+      return;
+    }
     if (!Number.isFinite(amount) || amount < minWithdrawal || amount > profile.walletBalance) {
       setWFeedback({
         type: 'err',
         text: `Amount must be between ৳${minWithdrawal} and your available balance (৳${profile.walletBalance}).`,
+      });
+      return;
+    }
+    if (dailyLimitAmount > 0 && todayWithdrawTotal + amount > dailyLimitAmount) {
+      setWFeedback({
+        type: 'err',
+        text: `দৈনিক উইথড্রয়াল সীমা ৳${dailyLimitAmount.toLocaleString()}। আজ আর সর্বোচ্চ ৳${dailyAmountRemaining.toLocaleString()} তুলতে পারবেন।`,
       });
       return;
     }
@@ -876,6 +935,38 @@ export function ProfileView({
                 </span>
               </div>
 
+              {(dailyLimitCount > 0 || dailyLimitAmount > 0) && (
+                <div
+                  className={`p-3 rounded-xl border text-xs space-y-1 tabular-nums ${
+                    dailyLimitBlocked
+                      ? 'bg-amber-950/50 border-amber-400/45 text-amber-200'
+                      : 'glass-subpanel border-emerald-500/25 text-emerald-100/85'
+                  }`}
+                >
+                  <div className="font-semibold text-[11px] uppercase tracking-wider opacity-80">
+                    Daily Withdrawal Limit
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {dailyLimitCount > 0 && (
+                      <span>
+                        Requests: <strong>{todayWithdrawCount}</strong> / {dailyLimitCount}
+                      </span>
+                    )}
+                    {dailyLimitAmount > 0 && (
+                      <span>
+                        Amount: <strong>৳{todayWithdrawTotal.toLocaleString()}</strong> / ৳
+                        {dailyLimitAmount.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                  {dailyLimitBlocked && (
+                    <div className="text-[11px] text-amber-300 font-medium pt-0.5">
+                      আজকের দৈনিক উইথড্রয়াল সীমা শেষ। আগামীকাল আবার চেষ্টা করুন।
+                    </div>
+                  )}
+                </div>
+              )}
+
               {profile.isBlocked ? (
                 <div className="p-3 rounded-lg bg-red-950/50 border border-red-500/40 text-xs text-red-300 flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 shrink-0" />
@@ -942,14 +1033,16 @@ export function ProfileView({
 
                   <button
                     type="submit"
-                    disabled={wBusy || profile.walletBalance < minWithdrawal}
+                    disabled={wBusy || profile.walletBalance < minWithdrawal || dailyLimitBlocked}
                     className="w-full min-h-[44px] py-2.5 px-4 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {wBusy
                       ? 'Submitting Request...'
-                      : profile.walletBalance < minWithdrawal
-                        ? `Minimum ৳${minWithdrawal} Required`
-                        : 'Confirm Withdrawal'}
+                      : dailyLimitBlocked
+                        ? 'Daily Withdrawal Limit Reached'
+                        : profile.walletBalance < minWithdrawal
+                          ? `Minimum ৳${minWithdrawal} Required`
+                          : 'Confirm Withdrawal'}
                   </button>
                 </form>
               )}

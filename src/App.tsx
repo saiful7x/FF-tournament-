@@ -69,6 +69,7 @@ import {
   rearmBackGuard,
   useBackHandler,
 } from './lib/backNavigation';
+import { applyOtaBundleNow, OTA_READY_EVENT, OtaReadyDetail } from './lib/otaUpdater';
 import {
   AppConfig,
   ArenaCategoryId,
@@ -228,6 +229,18 @@ export default function App() {
   );
   const [splashDone, setSplashDone] = useState(false);
   const [previewSplashScreen, setPreviewSplashScreen] = useState(false);
+  const [otaReady, setOtaReady] = useState<OtaReadyDetail | null>(null);
+
+  useEffect(() => {
+    const onOtaReady = (evt: Event) => {
+      const detail = (evt as CustomEvent<OtaReadyDetail>).detail;
+      if (detail?.bundleId) {
+        setOtaReady(detail);
+      }
+    };
+    window.addEventListener(OTA_READY_EVENT, onOtaReady);
+    return () => window.removeEventListener(OTA_READY_EVENT, onOtaReady);
+  }, []);
 
   const [isListedAdmin, setIsListedAdmin] = useState(false);
 
@@ -1443,6 +1456,41 @@ export default function App() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* OTA Live Update Ready Toast (Android APK) */}
+      {otaReady && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-24px)] max-w-md px-4 py-3 rounded-2xl bg-[#0b1311]/95 border border-emerald-400/50 shadow-[0_14px_38px_rgba(0,0,0,0.7)] backdrop-blur-md flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-emerald-300">
+              নতুন আপডেট রেডি!
+            </div>
+            <div className="text-[11px] text-emerald-100/75 truncate">
+              অ্যাপটি রিফ্রেশ করলেই নতুন ভার্সন চালু হবে।
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void applyOtaBundleNow(otaReady.bundleId)}
+              className="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 cursor-pointer whitespace-nowrap"
+            >
+              Reload Now
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss update toast"
+              onClick={() => setOtaReady(null)}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-emerald-200/70 hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}

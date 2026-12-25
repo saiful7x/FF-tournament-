@@ -47,6 +47,7 @@ import {
   Rocket,
   RotateCcw,
   Save,
+  ScrollText,
   Search,
   Send,
   Shield,
@@ -85,6 +86,7 @@ import {
   DEFAULT_APP_CONFIG,
   DEFAULT_APP_LOGO_URL,
   DEFAULT_DEPOSIT_PRESETS,
+  DEFAULT_FALLBACK_MATCH_RULES,
   GATEWAY_METHODS_META,
   GatewayMethodId,
   GatewayReceipt,
@@ -97,6 +99,7 @@ import {
   PRESET_MATCH_COVERS,
   Registration,
   resolveTournamentSubMode,
+  sanitizeDefaultMatchRules,
   sanitizeDepositPresets,
   sanitizeDisplayImageUrl,
   SUB_MODE_META,
@@ -591,6 +594,7 @@ export function AdminPanel({
           adminUid={currentProfile.uid}
           adminToken={adminToken}
           tournaments={tournaments}
+          appConfig={appConfig}
           nowMs={nowMs}
           onOpenMatchPayment={() => setSection('match_payouts')}
         />
@@ -893,15 +897,29 @@ function AdminMatchesSection({
   adminUid,
   adminToken,
   tournaments,
+  appConfig,
   nowMs,
   onOpenMatchPayment,
 }: {
   adminUid: string;
   adminToken: string;
   tournaments: Tournament[];
+  appConfig: AppConfig;
   nowMs: number;
   onOpenMatchPayment: () => void;
 }) {
+  const savedDefaultRules = useMemo(
+    () => sanitizeDefaultMatchRules(appConfig.defaultMatchRules),
+    [appConfig.defaultMatchRules]
+  );
+  const savedRulesCount = Object.keys(savedDefaultRules).length;
+  const [ruleEditorOpen, setRuleEditorOpen] = useState(false);
+  const [ruleEditorSubMode, setRuleEditorSubMode] = useState<TournamentSubMode>('br_solo');
+  const [ruleEditorText, setRuleEditorText] = useState(
+    () => savedDefaultRules.br_solo || DEFAULT_FALLBACK_MATCH_RULES
+  );
+  const [savingDefaultRule, setSavingDefaultRule] = useState(false);
+
   const [title, setTitle] = useState('');
   const [subMode, setSubMode] = useState<TournamentSubMode>('br_solo');
   const [mode, setMode] = useState<TournamentMode>('br_solo');
@@ -922,9 +940,62 @@ function AdminMatchesSection({
   const [startsAtIso, setStartsAtIso] = useState(() => addMinutesIso(90));
   const [createDelayHrs, setCreateDelayHrs] = useState('1');
   const [createDelayMins, setCreateDelayMins] = useState('30');
-  const [rulesText, setRulesText] = useState('No teaming, no hacks, no emulators.');
+  const [rulesText, setRulesText] = useState(
+    () => savedDefaultRules.br_solo || DEFAULT_FALLBACK_MATCH_RULES
+  );
   const [creating, setCreating] = useState(false);
   const [uploadingCover, setUploadingCover] = useState<'create' | 'edit' | null>(null);
+
+  useEffect(() => {
+    setRuleEditorText(savedDefaultRules[ruleEditorSubMode] || '');
+  }, [ruleEditorSubMode, savedDefaultRules]);
+
+  const persistDefaultMatchRule = async (
+    targetSubMode: TournamentSubMode,
+    text: string
+  ) => {
+    setSavingDefaultRule(true);
+    setStatusError(null);
+    setStatusFeedback(null);
+    try {
+      const nextMap: Partial<Record<TournamentSubMode, string>> = {
+        ...savedDefaultRules,
+      };
+      const cleaned = text.trim().slice(0, 1000);
+      if (cleaned) {
+        nextMap[targetSubMode] = cleaned;
+      } else {
+        delete nextMap[targetSubMode];
+      }
+      const cfgRef = doc(db, 'appSettings', 'public');
+      const existingSnap = await getDoc(cfgRef);
+      if (existingSnap.exists()) {
+        await updateDoc(cfgRef, {
+          defaultMatchRules: nextMap,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(cfgRef, {
+          ...DEFAULT_APP_CONFIG,
+          defaultMatchRules: nextMap,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (targetSubMode === subMode && cleaned) {
+        setRulesText(cleaned);
+      }
+      setStatusFeedback(
+        cleaned
+          ? `Saved default rules for ${SUB_MODE_META[targetSubMode].label}. Future matches of this mode will auto-fill these rules.`
+          : `Cleared saved default rules for ${SUB_MODE_META[targetSubMode].label}.`
+      );
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Unable to save default rules.');
+      handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
+    } finally {
+      setSavingDefaultRule(false);
+    }
+  };
 
   const [matchSearch, setMatchSearch] = useState('');
   const [matchStatusFilter, setMatchStatusFilter] = useState<'all' | TournamentStatus>('all');
@@ -1362,6 +1433,91 @@ function AdminMatchesSection({
         </div>
       )}
 
+      {/* Saved Reusable Default Match Rules Manager */}
+      <div className="p-5 rounded-2xl glass-panel space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setRuleEditorOpen((v) => !v)}
+            className="flex items-center gap-2 text-sm font-bold text-white cursor-pointer"
+          >
+            <ScrollText className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>Saved Default Match Rules</span>
+            <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-[10px] font-bold text-amber-300 tabular-nums">
+              {savedRulesCount}/{Object.keys(SUB_MODE_META).length} saved
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setRuleEditorOpen((v) => !v)}
+            className="px-3 py-1.5 rounded-lg glass-subpanel border border-emerald-500/25 text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
+          >
+            {ruleEditorOpen ? 'Hide Editor' : 'Manage Saved Rules'}
+          </button>
+        </div>
+
+        {ruleEditorOpen && (
+          <div className="space-y-3 pt-1">
+            <p className="text-[11px] text-emerald-100/75 leading-relaxed">
+              Save reusable rules once per match type. When creating a new match, rules auto-fill from here — and you can still edit or override rules for any individual match.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <label className="block space-y-1">
+                <span className="text-emerald-100/80">Select Match Type / Sub-Mode</span>
+                <select
+                  value={ruleEditorSubMode}
+                  onChange={(e) => setRuleEditorSubMode(e.target.value as TournamentSubMode)}
+                  className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+                >
+                  {(Object.keys(SUB_MODE_META) as TournamentSubMode[]).map((key) => (
+                    <option key={key} value={key}>
+                      {SUB_MODE_META[key].label}
+                      {savedDefaultRules[key] ? ' ✓' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="sm:col-span-2 flex items-end gap-2">
+                <button
+                  type="button"
+                  disabled={savingDefaultRule}
+                  onClick={() => void persistDefaultMatchRule(ruleEditorSubMode, ruleEditorText)}
+                  className="min-h-[38px] px-4 py-2 rounded-lg bg-amber-400 text-[#040807] text-xs font-extrabold hover:bg-amber-300 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>
+                    {savingDefaultRule
+                      ? 'Saving...'
+                      : `Save Default for ${SUB_MODE_META[ruleEditorSubMode].label}`}
+                  </span>
+                </button>
+                {savedDefaultRules[ruleEditorSubMode] && (
+                  <button
+                    type="button"
+                    disabled={savingDefaultRule}
+                    onClick={() => {
+                      setRuleEditorText('');
+                      void persistDefaultMatchRule(ruleEditorSubMode, '');
+                    }}
+                    className="min-h-[38px] px-3 py-2 rounded-lg border border-rose-500/35 text-rose-300 text-xs font-semibold hover:bg-rose-500/10 cursor-pointer disabled:opacity-50"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+            <textarea
+              rows={4}
+              maxLength={1000}
+              value={ruleEditorText}
+              onChange={(e) => setRuleEditorText(e.target.value)}
+              placeholder={`Enter reusable default rules for ${SUB_MODE_META[ruleEditorSubMode].label}...`}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white leading-relaxed focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+        )}
+      </div>
+
       <form
         onSubmit={handleCreateMatch}
         className="p-5 rounded-2xl glass-panel space-y-4"
@@ -1396,6 +1552,7 @@ function AdminMatchesSection({
                 setMode(meta.mode);
                 setMaxSlots(String(meta.defaultSlots));
                 setImageUrl(meta.imageUrl);
+                setRulesText(savedDefaultRules[nextSub] || DEFAULT_FALLBACK_MATCH_RULES);
               }}
               className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
             >
@@ -1684,8 +1841,31 @@ function AdminMatchesSection({
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
-          <label className="flex-1 block space-y-1 text-xs">
-            <span className="text-emerald-100/80">Match Instructions &amp; Rules (Step 3 of Join Wizard)</span>
+          <label className="flex-1 block space-y-1.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-emerald-100/80">
+                Match Instructions &amp; Rules (Auto-filled from saved defaults, editable per match)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                {savedDefaultRules[subMode] && (
+                  <button
+                    type="button"
+                    onClick={() => setRulesText(savedDefaultRules[subMode] || '')}
+                    className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                  >
+                    Load Saved Default
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={savingDefaultRule || !rulesText.trim()}
+                  onClick={() => void persistDefaultMatchRule(subMode, rulesText)}
+                  className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[10px] font-bold text-amber-300 hover:bg-amber-500/25 cursor-pointer disabled:opacity-50"
+                >
+                  Save as Default
+                </button>
+              </span>
+            </div>
             <textarea
               rows={3}
               maxLength={1000}
@@ -2104,23 +2284,37 @@ function AdminMatchesSection({
                   ))}
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
-                  <textarea
-                    rows={3}
-                    maxLength={1000}
-                    value={editRulesText}
-                    onChange={(e) => setEditRulesText(e.target.value)}
-                    placeholder="Multi-line match rules..."
-                    className="flex-1 px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingMatchDetails}
-                    className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{savingMatchDetails ? 'Saving...' : 'Save Match Changes'}</span>
-                  </button>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="text-emerald-100/80">Match Rules (Custom for this match)</span>
+                    {savedDefaultRules[editSubMode] && (
+                      <button
+                        type="button"
+                        onClick={() => setEditRulesText(savedDefaultRules[editSubMode] || '')}
+                        className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                      >
+                        Load Saved Default ({SUB_MODE_META[editSubMode].label})
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                    <textarea
+                      rows={3}
+                      maxLength={1000}
+                      value={editRulesText}
+                      onChange={(e) => setEditRulesText(e.target.value)}
+                      placeholder="Multi-line match rules..."
+                      className="flex-1 px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingMatchDetails}
+                      className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{savingMatchDetails ? 'Saving...' : 'Save Match Changes'}</span>
+                    </button>
+                  </div>
                 </div>
               </form>
 
@@ -4354,6 +4548,7 @@ function AdminSettingsSection({
       disabledSubModes: cleanDisabled,
       depositPresets: cleanDepositPresets,
       minWithdrawal: parsedMinW,
+      defaultMatchRules: sanitizeDefaultMatchRules(appConfig.defaultMatchRules),
       appUpdateEnabled: overrides?.appUpdateEnabled ?? Boolean(appUpdateEnabled),
       appUpdateVersion: cleanUpdateVersion,
       appUpdateTitle: cleanUpdateTitle,

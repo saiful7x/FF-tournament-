@@ -355,7 +355,7 @@ service cloud.firestore {
           'arenaBannerImages', 'arenaBannerTag', 'arenaBannerTitle',
           'arenaBannerSubtitle', 'supportCardEnabled', 'tutorialEnabled',
           'tutorialUrl', 'disabledSubModes', 'depositPresets',
-          'minWithdrawal', 'appUpdateEnabled', 'appUpdateVersion',
+          'minWithdrawal', 'defaultMatchRules', 'appUpdateEnabled', 'appUpdateVersion',
           'appUpdateTitle', 'appUpdateBody', 'appUpdateUrl',
           'appMaintenanceEnabled', 'appMaintenanceTitle',
           'appMaintenanceReason', 'appMaintenanceReopenIso',
@@ -406,6 +406,7 @@ service cloud.firestore {
           data.depositPresets[0] <= 100000
         )) &&
         (!('minWithdrawal' in data) || (data.minWithdrawal is number && data.minWithdrawal >= 10 && data.minWithdrawal <= 100000)) &&
+        (!('defaultMatchRules' in data) || (data.defaultMatchRules is map && data.defaultMatchRules.size() <= 20)) &&
         (!('appUpdateEnabled' in data) || data.appUpdateEnabled is bool) &&
         (!('appUpdateVersion' in data) || (data.appUpdateVersion is string && data.appUpdateVersion.size() <= 30)) &&
         (!('appUpdateTitle' in data) || (data.appUpdateTitle is string && data.appUpdateTitle.size() <= 120)) &&

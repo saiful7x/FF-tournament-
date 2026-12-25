@@ -1,4 +1,5 @@
-import { doc, updateDoc } from 'firebase/firestore';
+import { useEffect, useRef } from 'react';
+import { doc, writeBatch } from 'firebase/firestore';
 import { Bell, BellRing, CheckCheck, Smartphone, X } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { PhoneNotifPermission } from '../lib/notifications';
@@ -10,7 +11,7 @@ interface NotificationsDrawerProps {
   notifications: NotificationItem[];
   currentUid: string;
   readBroadcastIds: string[];
-  onMarkBroadcastRead: (id: string) => void;
+  onMarkAllBroadcastsRead: (ids: string[]) => void;
   phonePermission: PhoneNotifPermission;
   onRequestPhonePermission: () => void;
 }
@@ -21,25 +22,44 @@ export function NotificationsDrawer({
   notifications,
   currentUid,
   readBroadcastIds,
-  onMarkBroadcastRead,
+  onMarkAllBroadcastsRead,
   phonePermission,
   onRequestPhonePermission,
 }: NotificationsDrawerProps) {
-  if (!open) return null;
+  const markingIdsRef = useRef<Set<string>>(new Set());
 
-  const handleMarkRead = async (item: NotificationItem) => {
-    if (item.targetUid === 'all') {
-      onMarkBroadcastRead(item.id);
+  useEffect(() => {
+    if (!open) {
+      markingIdsRef.current.clear();
       return;
     }
-    if (item.targetUid === currentUid && !item.isRead) {
-      try {
-        await updateDoc(doc(db, 'notifications', item.id), { isRead: true });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `notifications/${item.id}`);
-      }
+
+    const unreadBroadcastIds = notifications
+      .filter((n) => n.targetUid === 'all' && !readBroadcastIds.includes(n.id))
+      .map((n) => n.id);
+    if (unreadBroadcastIds.length > 0) {
+      onMarkAllBroadcastsRead(unreadBroadcastIds);
     }
-  };
+
+    const unreadPersonal = notifications.filter(
+      (n) => n.targetUid === currentUid && !n.isRead && !markingIdsRef.current.has(n.id)
+    );
+    if (unreadPersonal.length === 0) return;
+
+    const batch = writeBatch(db);
+    for (const item of unreadPersonal) {
+      markingIdsRef.current.add(item.id);
+      batch.update(doc(db, 'notifications', item.id), { isRead: true });
+    }
+    batch.commit().catch((err) => {
+      for (const item of unreadPersonal) {
+        markingIdsRef.current.delete(item.id);
+      }
+      handleFirestoreError(err, OperationType.UPDATE, 'notifications/batch-read');
+    });
+  }, [open, notifications, currentUid, readBroadcastIds, onMarkAllBroadcastsRead]);
+
+  if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end">
@@ -100,40 +120,25 @@ export function NotificationsDrawer({
               No tournament or wallet alerts yet.
             </div>
           ) : (
-            notifications.map((item) => {
-              const isUnread =
-                item.targetUid === 'all'
-                  ? !readBroadcastIds.includes(item.id)
-                  : !item.isRead;
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => handleMarkRead(item)}
-                  className={`p-4 rounded-xl border text-xs space-y-1.5 cursor-pointer transition-colors ${
-                    isUnread
-                      ? 'bg-emerald-500/15 border-emerald-400/50'
-                      : 'glass-subpanel'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-white">{item.title}</span>
-                    <span className="text-[11px] text-emerald-200/60 capitalize">
-                      {item.category}
-                    </span>
-                  </div>
-                  <p className="text-emerald-100/80 leading-relaxed">{item.body}</p>
-                  {isUnread && (
-                    <div className="pt-1 flex items-center gap-1 text-[11px] text-emerald-400">
-                      <CheckCheck className="w-3.5 h-3.5" />
-                      <span>Click to mark as read</span>
-                    </div>
-                  )}
+            notifications.map((item) => (
+              <div
+                key={item.id}
+                className="p-4 rounded-xl border glass-subpanel text-xs space-y-1.5 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-white">{item.title}</span>
+                  <span className="text-[11px] text-emerald-200/60 capitalize inline-flex items-center gap-1 shrink-0">
+                    <CheckCheck className="w-3 h-3 text-emerald-400/80" />
+                    <span>{item.category}</span>
+                  </span>
                 </div>
-              );
-            })
+                <p className="text-emerald-100/80 leading-relaxed">{item.body}</p>
+              </div>
+            ))
           )}
         </div>
       </div>
     </div>
   );
 }
+

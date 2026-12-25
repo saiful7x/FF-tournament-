@@ -193,6 +193,25 @@ function saveDeliveredNotifIds(uid: string, ids: Set<string>): void {
   }
 }
 
+function loadReadBroadcastIds(uid: string): string[] {
+  try {
+    const raw = localStorage.getItem(`ffops_read_broadcasts_${uid}`);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.map(String).slice(-200) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveReadBroadcastIds(uid: string, ids: string[]): void {
+  try {
+    localStorage.setItem(`ffops_read_broadcasts_${uid}`, JSON.stringify(ids.slice(-200)));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -233,9 +252,11 @@ export default function App() {
   const exitToastTimerRef = useRef<number>(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [readBroadcastIds, setReadBroadcastIds] = useState<string[]>([]);
+  const [userCreatedAtMs, setUserCreatedAtMs] = useState<number>(0);
   const [liveToast, setLiveToast] = useState<NotificationItem | null>(null);
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const initialNotifLoadRef = useRef(true);
+  const newAccountFloorMsRef = useRef<number>(0);
 
   const [phonePermission, setPhonePermission] = useState<PhoneNotifPermission>('prompt');
   const [notifPromptOpen, setNotifPromptOpen] = useState(false);
@@ -396,6 +417,9 @@ export default function App() {
         setPlayers([]);
         setTransactions([]);
         setNotifications([]);
+        setReadBroadcastIds([]);
+        setUserCreatedAtMs(0);
+        newAccountFloorMsRef.current = 0;
         setPaymentMethods([]);
         setWelcomePopupOpen(false);
         setSupportTipOpen(false);
@@ -435,11 +459,17 @@ export default function App() {
     const uid = firebaseUser.uid;
     const userRef = doc(db, 'users', uid);
     const privateRef = doc(db, 'users', uid, 'private', 'info');
+    setReadBroadcastIds(loadReadBroadcastIds(uid));
+    setUserCreatedAtMs(0);
+    newAccountFloorMsRef.current = 0;
+    initialNotifLoadRef.current = true;
+    seenNotifIdsRef.current.clear();
 
     async function ensureProfile() {
       try {
         const snap = await getDoc(userRef);
         if (!snap.exists()) {
+          newAccountFloorMsRef.current = Date.now();
           const rawName =
             firebaseUser?.displayName ||
             firebaseUser?.email?.split('@')[0] ||
@@ -492,7 +522,14 @@ export default function App() {
       userRef,
       (snap) => {
         if (snap.exists()) {
-          setProfile(snap.data() as UserProfile);
+          const data = snap.data() as UserProfile;
+          setProfile(data);
+          const resolvedMs = toMillis(data.createdAt);
+          if (resolvedMs > 0) {
+            setUserCreatedAtMs(resolvedMs);
+          } else if (newAccountFloorMsRef.current > 0) {
+            setUserCreatedAtMs(newAccountFloorMsRef.current);
+          }
         }
       },
       (err) => {
@@ -540,51 +577,12 @@ export default function App() {
       query(
         collection(db, 'notifications'),
         where('targetUid', 'in', [uid, 'all']),
-        limit(40)
+        limit(100)
       ),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ ...(d.data() as NotificationItem), id: d.id }))
           .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
-
-        const delivered = loadDeliveredNotifIds(uid);
-
-        if (initialNotifLoadRef.current) {
-          const unreadUnpushed = list.find(
-            (n) => n.targetUid === uid && !n.isRead && !delivered.has(n.id)
-          );
-          for (const item of list) {
-            seenNotifIdsRef.current.add(item.id);
-            delivered.add(item.id);
-          }
-          saveDeliveredNotifIds(uid, delivered);
-          initialNotifLoadRef.current = false;
-
-          if (unreadUnpushed) {
-            void dispatchPhoneNotification({
-              id: unreadUnpushed.id,
-              title: unreadUnpushed.title,
-              body: unreadUnpushed.body,
-            });
-          }
-        } else {
-          const newest = list.find((n) => !seenNotifIdsRef.current.has(n.id));
-          for (const item of list) {
-            seenNotifIdsRef.current.add(item.id);
-            delivered.add(item.id);
-          }
-          saveDeliveredNotifIds(uid, delivered);
-          if (newest) {
-            setLiveToast(newest);
-            window.setTimeout(() => setLiveToast(null), 5000);
-            void dispatchPhoneNotification({
-              id: newest.id,
-              title: newest.title,
-              body: newest.body,
-            });
-          }
-        }
-
         setNotifications(list);
       },
       (err) => {
@@ -650,11 +648,92 @@ export default function App() {
     };
   }, [authReady, firebaseUser?.uid]);
 
+  // Only show broadcasts created on or after the user's account creation time.
+  // Direct notifications addressed to this user's UID are always shown.
+  const visibleNotifications = useMemo(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid) return [];
+    return notifications.filter((n) => {
+      if (n.targetUid === uid) return true;
+      if (n.targetUid === 'all') {
+        if (userCreatedAtMs <= 0) return false;
+        const notifMs = toMillis(n.createdAt);
+        return notifMs > 0 && notifMs >= userCreatedAtMs;
+      }
+      return false;
+    });
+  }, [notifications, firebaseUser?.uid, userCreatedAtMs]);
+
+  useEffect(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid || !profile || userCreatedAtMs <= 0) return;
+
+    const delivered = loadDeliveredNotifIds(uid);
+
+    if (initialNotifLoadRef.current) {
+      const unreadUnpushed = visibleNotifications.find(
+        (n) => !n.isRead && (n.targetUid === uid || !readBroadcastIds.includes(n.id)) && !delivered.has(n.id)
+      );
+      for (const item of visibleNotifications) {
+        seenNotifIdsRef.current.add(item.id);
+        delivered.add(item.id);
+      }
+      saveDeliveredNotifIds(uid, delivered);
+      initialNotifLoadRef.current = false;
+
+      if (unreadUnpushed) {
+        void dispatchPhoneNotification({
+          id: unreadUnpushed.id,
+          title: unreadUnpushed.title,
+          body: unreadUnpushed.body,
+        });
+      }
+      return;
+    }
+
+    const newest = visibleNotifications.find((n) => !seenNotifIdsRef.current.has(n.id));
+    for (const item of visibleNotifications) {
+      seenNotifIdsRef.current.add(item.id);
+      delivered.add(item.id);
+    }
+    saveDeliveredNotifIds(uid, delivered);
+    if (newest) {
+      setLiveToast(newest);
+      window.setTimeout(() => setLiveToast(null), 5000);
+      void dispatchPhoneNotification({
+        id: newest.id,
+        title: newest.title,
+        body: newest.body,
+      });
+    }
+  }, [visibleNotifications, firebaseUser?.uid, profile, userCreatedAtMs, readBroadcastIds]);
+
   const unreadCount = useMemo(() => {
-    return notifications.filter((n) =>
+    return visibleNotifications.filter((n) =>
       n.targetUid === 'all' ? !readBroadcastIds.includes(n.id) : !n.isRead
     ).length;
-  }, [notifications, readBroadcastIds]);
+  }, [visibleNotifications, readBroadcastIds]);
+
+  const handleMarkAllBroadcastsRead = (ids: string[]) => {
+    const uid = firebaseUser?.uid;
+    if (!uid || ids.length === 0) return;
+    setReadBroadcastIds((prev) => {
+      const existingSet = new Set(prev);
+      let changed = false;
+      const next = [...prev];
+      for (const id of ids) {
+        if (!existingSet.has(id)) {
+          existingSet.add(id);
+          next.push(id);
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      const compact = next.slice(-200);
+      saveReadBroadcastIds(uid, compact);
+      return compact;
+    });
+  };
 
   const supportHref = useMemo(
     () => normalizeExternalTelegramUrl(appConfig.supportTelegram),
@@ -1383,12 +1462,10 @@ export default function App() {
       <NotificationsDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        notifications={notifications}
+        notifications={visibleNotifications}
         currentUid={profile.uid}
         readBroadcastIds={readBroadcastIds}
-        onMarkBroadcastRead={(id) =>
-          setReadBroadcastIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
-        }
+        onMarkAllBroadcastsRead={handleMarkAllBroadcastsRead}
         phonePermission={phonePermission}
         onRequestPhonePermission={handleEnablePhoneNotifications}
       />

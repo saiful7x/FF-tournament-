@@ -192,6 +192,7 @@ export interface AppConfig {
   disabledSubModes?: string[];
   depositPresets?: number[];
   minWithdrawal?: number;
+  defaultMatchRules?: Partial<Record<TournamentSubMode, string>>;
   appUpdateEnabled?: boolean;
   appUpdateVersion?: string;
   appUpdateTitle?: string;
@@ -238,6 +239,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   disabledSubModes: [],
   depositPresets: [100, 200, 500, 1000, 2000],
   minWithdrawal: 50,
+  defaultMatchRules: {},
   appUpdateEnabled: false,
   appUpdateVersion: 'v2.0.0',
   appUpdateTitle: 'New Update Available! 🚀',
@@ -771,4 +773,25 @@ export function getTournamentMatchNumber(t: Tournament): string {
   const clean = t.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase();
   return `#${clean || '100001'}`;
 }
+
+export const DEFAULT_FALLBACK_MATCH_RULES = 'No teaming, no hacks, no emulators.';
+
+export function sanitizeDefaultMatchRules(
+  raw: unknown
+): Partial<Record<TournamentSubMode, string>> {
+  const out: Partial<Record<TournamentSubMode, string>> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const src = raw as Record<string, unknown>;
+  for (const key of Object.keys(SUB_MODE_META) as TournamentSubMode[]) {
+    const val = src[key];
+    if (typeof val === 'string') {
+      const trimmed = val.trim().slice(0, 1000);
+      if (trimmed.length > 0) {
+        out[key] = trimmed;
+      }
+    }
+  }
+  return out;
+}
+
 

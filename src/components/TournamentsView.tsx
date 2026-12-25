@@ -110,6 +110,39 @@ function formatCountdown(startsAtIso: string | undefined, nowMs: number): string
   return `${pad(totalHours)} Hr ${pad(mins)} Min ${pad(secs)} Sec`;
 }
 
+function formatMatchStartTime(startsAtIso?: string, scheduledAt?: string): string {
+  if (startsAtIso) {
+    const ms = Date.parse(startsAtIso);
+    if (!Number.isNaN(ms)) {
+      const target = new Date(ms);
+      const now = new Date();
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const startOfTarget = new Date(
+        target.getFullYear(),
+        target.getMonth(),
+        target.getDate()
+      ).getTime();
+      const dayDiff = Math.round((startOfTarget - startOfToday) / 86_400_000);
+      const timeStr = target.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      });
+      if (dayDiff === 0) return `Today · ${timeStr}`;
+      if (dayDiff === 1) return `Tomorrow · ${timeStr}`;
+      const dateStr = target.toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+      });
+      return `${dateStr} · ${timeStr}`;
+    }
+  }
+  const fallback = (scheduledAt || '').trim();
+  return fallback && fallback.toLowerCase() !== 'countdown match'
+    ? fallback
+    : 'Starting Soon';
+}
+
 function hasMatchStarted(t: Tournament, nowMs: number): boolean {
   if (t.status !== 'upcoming') return true;
   if (t.startsAtIso) {
@@ -893,6 +926,7 @@ export function TournamentsView({
                 const subMeta = SUB_MODE_META[resolveTournamentSubMode(t)];
                 const matchNumber = getTournamentMatchNumber(t);
                 const countdownText = formatCountdown(t.startsAtIso, nowMs);
+                const startTimeText = formatMatchStartTime(t.startsAtIso, t.scheduledAt);
                 const fillPct = Math.min(100, Math.round((t.joinedCount / Math.max(1, t.maxSlots)) * 100));
                 const isJoined = Boolean(myJoinedMap[t.id]);
                 const isFull = t.joinedCount >= t.maxSlots;
@@ -910,7 +944,7 @@ export function TournamentsView({
                     </div>
 
                     <div className="p-4 pt-5 space-y-4">
-                      {/* Header Row: Emblem + Title + Live Countdown (No raw clock time) */}
+                      {/* Header Row: Emblem + Title + Scheduled Start Time */}
                       <div className="flex items-start gap-3 pr-16">
                         <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-emerald-500/35 shrink-0 bg-[#040807]">
                           <img
@@ -927,81 +961,81 @@ export function TournamentsView({
                           <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-semibold tabular-nums">
                             <Clock className="w-3.5 h-3.5 shrink-0" />
                             <span>
-                              {countdownText === 'Match Started · Live' || isMatchStarted
-                                ? 'Match Started · Live'
-                                : `Starts in ${countdownText}`}
+                              {isMatchStarted && countdownText === 'Match Started · Live'
+                                ? `${startTimeText} · Live`
+                                : `Time: ${startTimeText}`}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      {/* 3x2 Mini Info Grid: PRIZE, TYPE, FEE, KILL, MAP, POV */}
-                      <div className="grid grid-cols-3 gap-2">
-                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-full bg-amber-500/15 flex items-center justify-center shrink-0">
-                            <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                      {/* 3x2 Mini Info Grid: PRIZE, TYPE, FEE, KILL, MAP, RULES */}
+                      <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                        <div className="p-2 sm:p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                          <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-500/15 flex items-center justify-center shrink-0">
+                            <Trophy className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                            <div className="text-[8px] sm:text-[9px] uppercase text-white/55 font-semibold leading-tight">
                               PRIZE
                             </div>
-                            <div className="text-xs font-extrabold text-amber-300 tabular-nums truncate">
+                            <div className="text-[11px] sm:text-xs font-extrabold text-amber-300 tabular-nums leading-tight whitespace-nowrap">
                               {t.prizePool} TK
                             </div>
                           </div>
                         </div>
 
-                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-full bg-sky-500/15 flex items-center justify-center shrink-0">
-                            <UserIcon className="w-3.5 h-3.5 text-sky-400" />
+                        <div className="p-2 sm:p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                          <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-sky-500/15 flex items-center justify-center shrink-0">
+                            <UserIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-sky-400" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                            <div className="text-[8px] sm:text-[9px] uppercase text-white/55 font-semibold leading-tight">
                               TYPE
                             </div>
-                            <div className="text-xs font-extrabold text-white truncate">
+                            <div className="text-[11px] sm:text-xs font-extrabold text-white leading-tight truncate">
                               {subMeta.typeLabel}
                             </div>
                           </div>
                         </div>
 
-                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-full bg-emerald-500/15 flex items-center justify-center shrink-0">
-                            <Coins className="w-3.5 h-3.5 text-emerald-400" />
+                        <div className="p-2 sm:p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                          <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-emerald-500/15 flex items-center justify-center shrink-0">
+                            <Coins className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                            <div className="text-[8px] sm:text-[9px] uppercase text-white/55 font-semibold leading-tight">
                               FEE
                             </div>
-                            <div className="text-xs font-extrabold text-white tabular-nums truncate">
+                            <div className="text-[11px] sm:text-xs font-extrabold text-white tabular-nums leading-tight whitespace-nowrap">
                               {t.entryFee} TK
                             </div>
                           </div>
                         </div>
 
-                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-full bg-rose-500/15 flex items-center justify-center shrink-0">
-                            <Skull className="w-3.5 h-3.5 text-rose-400" />
+                        <div className="p-2 sm:p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                          <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-rose-500/15 flex items-center justify-center shrink-0">
+                            <Skull className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-rose-400" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                            <div className="text-[8px] sm:text-[9px] uppercase text-white/55 font-semibold leading-tight">
                               KILL
                             </div>
-                            <div className="text-xs font-extrabold text-white tabular-nums truncate">
+                            <div className="text-[11px] sm:text-xs font-extrabold text-white tabular-nums leading-tight whitespace-nowrap">
                               {t.perKillPrize} TK
                             </div>
                           </div>
                         </div>
 
-                        <div className="p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-2 min-w-0">
-                          <div className="w-7 h-7 rounded-full bg-cyan-500/15 flex items-center justify-center shrink-0">
-                            <MapIcon className="w-3.5 h-3.5 text-cyan-400" />
+                        <div className="p-2 sm:p-2.5 rounded-xl bg-[#040807]/80 border border-white/10 flex items-center gap-1.5 sm:gap-2 min-w-0">
+                          <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-cyan-500/15 flex items-center justify-center shrink-0">
+                            <MapIcon className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-cyan-400" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[9px] uppercase text-white/55 font-semibold">
+                            <div className="text-[8px] sm:text-[9px] uppercase text-white/55 font-semibold leading-tight">
                               MAP
                             </div>
-                            <div className="text-xs font-extrabold text-white truncate">
+                            <div className="text-[11px] sm:text-xs font-extrabold text-white leading-tight truncate">
                               {t.mapName}
                             </div>
                           </div>
@@ -1011,16 +1045,16 @@ export function TournamentsView({
                           type="button"
                           onClick={() => openModal({ type: 'rules', tournamentId: t.id })}
                           aria-label={`View rules for ${t.title}`}
-                          className="p-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/35 hover:border-amber-300/70 flex items-center gap-2 min-w-0 text-left transition-colors cursor-pointer"
+                          className="p-2 sm:p-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/35 hover:border-amber-300/70 flex items-center gap-1.5 sm:gap-2 min-w-0 text-left transition-colors cursor-pointer"
                         >
-                          <div className="w-7 h-7 rounded-full bg-amber-500/20 flex items-center justify-center shrink-0">
-                            <ScrollText className="w-3.5 h-3.5 text-amber-300" />
+                          <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-500/20 flex items-center justify-center shrink-0">
+                            <ScrollText className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[9px] uppercase text-amber-200/80 font-semibold">
+                            <div className="text-[8px] sm:text-[9px] uppercase text-amber-200/80 font-semibold leading-tight">
                               VIEW
                             </div>
-                            <div className="text-xs font-extrabold text-amber-300 truncate">
+                            <div className="text-[11px] sm:text-xs font-extrabold text-amber-300 leading-tight truncate">
                               RULES
                             </div>
                           </div>

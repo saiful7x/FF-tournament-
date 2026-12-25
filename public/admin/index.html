@@ -1775,6 +1775,7 @@ const DEFAULT_APP_CONFIG = {
   disabledSubModes: [],
   depositPresets: [...DEFAULT_DEPOSIT_PRESETS],
   minWithdrawal: 50,
+  defaultMatchRules: {},
   appUpdateEnabled: false,
   appUpdateVersion: 'v2.0.0',
   appUpdateTitle: 'New Update Available!',
@@ -1834,6 +1835,9 @@ const state = {
   matchRoomDraft: { roomId: '', roomPassword: '' },
   matchCreateDraft: defaultCreateMatchDraft(),
   matchEditDraft: null,
+  defaultRuleSubMode: 'br_solo',
+  defaultRuleText: '',
+  defaultRuleEditorOpen: false,
 
   // Match Payment view state
   selectedPayMatchId: null,
@@ -1862,7 +1866,8 @@ const state = {
   settingsDirty: false,
 };
 
-function defaultCreateMatchDraft() {
+function defaultCreateMatchDraft(savedRules) {
+  const rulesMap = savedRules || {};
   return {
     title: '',
     subMode: 'br_solo',
@@ -1882,11 +1887,54 @@ function defaultCreateMatchDraft() {
     maxSlots: '48',
     imageUrl: SUB_MODE_META.br_solo.imageUrl,
     rulesText:
+      rulesMap.br_solo ||
       '1. Join custom room 10 minutes before start.\n2. Hacks, scripts, or teaming will result in an instant ban.\n3. Prizes are credited to your wallet after result verification.',
     roomId: '',
     roomPassword: '',
     sendAlert: true,
   };
+}
+
+function sanitizeDefaultMatchRules(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const key of Object.keys(SUB_MODE_META)) {
+    if (typeof raw[key] === 'string') {
+      const trimmed = raw[key].trim().slice(0, 1000);
+      if (trimmed) out[key] = trimmed;
+    }
+  }
+  return out;
+}
+
+async function handleSaveDefaultMatchRule(subModeKey, text) {
+  const current = sanitizeDefaultMatchRules(state.appConfig.defaultMatchRules);
+  const cleaned = String(text || '').trim().slice(0, 1000);
+  if (cleaned) current[subModeKey] = cleaned;
+  else delete current[subModeKey];
+  state.busyKey = 'save_default_rule';
+  renderActiveSection();
+  try {
+    await updateDoc(doc(state.db, 'appSettings', 'public'), {
+      defaultMatchRules: current,
+      updatedAt: serverTimestamp(),
+    });
+    state.appConfig.defaultMatchRules = current;
+    if (state.matchCreateDraft.subMode === subModeKey && cleaned) {
+      state.matchCreateDraft.rulesText = cleaned;
+    }
+    showToast(
+      cleaned
+        ? `Saved default rules for ${SUB_MODE_META[subModeKey]?.label || subModeKey}.`
+        : `Cleared default rules for ${SUB_MODE_META[subModeKey]?.label || subModeKey}.`,
+      'success'
+    );
+  } catch (err) {
+    handleFirestoreError(err, 'update', 'appSettings/public');
+  } finally {
+    state.busyKey = null;
+    renderActiveSection();
+  }
 }
 
 // ============================================================
@@ -2391,6 +2439,7 @@ function buildSettingsDraft(cfg) {
     disabledSubModes: Array.isArray(cfg.disabledSubModes) ? [...cfg.disabledSubModes] : [],
     depositPresets: presets,
     depositPresetsText: presets.join(', '),
+    defaultMatchRules: sanitizeDefaultMatchRules(cfg.defaultMatchRules),
     bannerUrlsText: imgs.join('\n'),
     reopenLocal: cfg.appMaintenanceReopenIso ? toLocalDateTimeInput(cfg.appMaintenanceReopenIso) : '',
   };
@@ -3298,6 +3347,94 @@ function renderMatchesSection() {
     )
   );
 
+  // Saved Default Match Rules Card
+  const savedRulesMap = sanitizeDefaultMatchRules(state.appConfig.defaultMatchRules);
+  const savedRulesCount = Object.keys(savedRulesMap).length;
+  const activeRuleMode = state.defaultRuleSubMode || 'br_solo';
+  if (!state.defaultRuleText && savedRulesMap[activeRuleMode]) {
+    state.defaultRuleText = savedRulesMap[activeRuleMode];
+  }
+  const rulesCard = el('div', { className: 'card' }, [
+    el('div', { className: 'card-header' }, [
+      el('div', null, [
+        el('h2', {
+          className: 'card-title',
+          textContent: `Saved Default Match Rules (${savedRulesCount}/${Object.keys(SUB_MODE_META).length})`,
+        }),
+        el('p', {
+          className: 'card-subtitle',
+          textContent: 'Save reusable rules per match type; new matches auto-fill them and stay editable per match.',
+        }),
+      ]),
+      el('button', {
+        type: 'button',
+        className: 'btn btn--secondary btn--sm',
+        textContent: state.defaultRuleEditorOpen ? 'Hide Editor' : 'Manage Rules',
+        onClick: () => {
+          state.defaultRuleEditorOpen = !state.defaultRuleEditorOpen;
+          if (state.defaultRuleEditorOpen) {
+            state.defaultRuleText = savedRulesMap[activeRuleMode] || '';
+          }
+          renderActiveSection();
+        },
+      }),
+    ]),
+    state.defaultRuleEditorOpen
+      ? el('div', { className: 'card-body stack-md' }, [
+          el('div', { className: 'grid-2' }, [
+            el('div', { className: 'field' }, [
+              el('label', { for: 'dr-submode', textContent: 'Match Type / Sub-Mode' }),
+              el('select', {
+                id: 'dr-submode',
+                value: activeRuleMode,
+                onChange: (e) => {
+                  state.defaultRuleSubMode = e.target.value;
+                  state.defaultRuleText = savedRulesMap[state.defaultRuleSubMode] || '';
+                  renderActiveSection();
+                },
+              }, Object.values(SUB_MODE_META).map((m) =>
+                el('option', {
+                  value: m.id,
+                  textContent: savedRulesMap[m.id] ? `${m.label} ✓` : m.label,
+                })
+              )),
+            ]),
+            el('div', { className: 'row-wrap', style: { alignSelf: 'end' } }, [
+              el('button', {
+                type: 'button',
+                className: 'btn btn--primary btn--sm',
+                disabled: state.busyKey === 'save_default_rule',
+                textContent: state.busyKey === 'save_default_rule' ? 'Saving…' : 'Save Default Rules',
+                onClick: () => handleSaveDefaultMatchRule(activeRuleMode, state.defaultRuleText),
+              }),
+              savedRulesMap[activeRuleMode]
+                ? el('button', {
+                    type: 'button',
+                    className: 'btn btn--danger btn--sm',
+                    disabled: state.busyKey === 'save_default_rule',
+                    textContent: 'Clear',
+                    onClick: () => {
+                      state.defaultRuleText = '';
+                      handleSaveDefaultMatchRule(activeRuleMode, '');
+                    },
+                  })
+                : null,
+            ]),
+          ]),
+          el('div', { className: 'field' }, [
+            el('label', { for: 'dr-text', textContent: `Default Rules for ${SUB_MODE_META[activeRuleMode]?.label || activeRuleMode}` }),
+            el('textarea', {
+              id: 'dr-text',
+              maxlength: '1000',
+              value: state.defaultRuleText || '',
+              onInput: (e) => { state.defaultRuleText = e.target.value; },
+            }),
+          ]),
+        ])
+      : null,
+  ]);
+  root.appendChild(rulesCard);
+
   // Create Match Form Card
   const d = state.matchCreateDraft;
   const createCard = el('form', {
@@ -3327,6 +3464,9 @@ function renderMatchesSection() {
               if (meta) {
                 d.maxSlots = String(meta.defaultSlots);
                 d.imageUrl = meta.imageUrl;
+              }
+              if (savedRulesMap[d.subMode]) {
+                d.rulesText = savedRulesMap[d.subMode];
               }
               renderActiveSection();
             },
@@ -3416,7 +3556,29 @@ function renderMatchesSection() {
       ]),
 
       el('div', { className: 'field' }, [
-        el('label', { for: 'cm-rules', textContent: 'Match Rules' }),
+        el('div', { className: 'row-between' }, [
+          el('label', { for: 'cm-rules', textContent: 'Match Rules (Auto-filled from saved defaults, editable per match)' }),
+          el('div', { className: 'row-wrap' }, [
+            savedRulesMap[d.subMode]
+              ? el('button', {
+                  type: 'button',
+                  className: 'btn btn--secondary btn--sm',
+                  textContent: 'Load Default',
+                  onClick: () => {
+                    d.rulesText = savedRulesMap[d.subMode];
+                    renderActiveSection();
+                  },
+                })
+              : null,
+            el('button', {
+              type: 'button',
+              className: 'btn btn--secondary btn--sm',
+              disabled: state.busyKey === 'save_default_rule',
+              textContent: 'Save as Default',
+              onClick: () => handleSaveDefaultMatchRule(d.subMode, d.rulesText),
+            }),
+          ]),
+        ]),
         el('textarea', {
           id: 'cm-rules',
           maxlength: '1000',
@@ -3710,7 +3872,7 @@ async function handleCreateMatch() {
       });
     }
     await batch.commit();
-    state.matchCreateDraft = defaultCreateMatchDraft();
+    state.matchCreateDraft = defaultCreateMatchDraft(state.appConfig.defaultMatchRules);
     state.selectedMatchId = id;
     showToast(`Match "${title}" published.`, 'success');
   } catch (err) {
@@ -5224,6 +5386,7 @@ async function handleSaveSettings() {
       disabledSubModes: (s.disabledSubModes || []).slice(0, 20),
       depositPresets,
       minWithdrawal: minWd,
+      defaultMatchRules: sanitizeDefaultMatchRules(state.appConfig.defaultMatchRules),
       appUpdateEnabled: Boolean(s.appUpdateEnabled),
       appUpdateVersion: String(s.appUpdateVersion || 'v2.0.0').trim().slice(0, 30),
       appUpdateTitle: String(s.appUpdateTitle || 'New Update Available!').trim().slice(0, 120),

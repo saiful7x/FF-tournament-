@@ -30,6 +30,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   Download,
   ExternalLink,
@@ -77,6 +78,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import { parsePaymentSms } from '../lib/smsParser';
 import {
   AdminRecord,
   APP_THEMES,
@@ -3696,6 +3698,51 @@ function AdminGatewaySection({
   const [rSender, setRSender] = useState('');
   const [savingReceipt, setSavingReceipt] = useState(false);
 
+  // SMS Forwarder Webhook Status
+  const [webhookStatus, setWebhookStatus] = useState<{
+    secretConfigured: boolean;
+    firestoreReady: boolean;
+    ready: boolean;
+  } | null>(null);
+  const [copiedWebhookKey, setCopiedWebhookKey] = useState<string | null>(null);
+
+  const isLocalNativeOrigin =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.protocol === 'capacitor:');
+  const webhookUrl =
+    typeof window !== 'undefined' && !isLocalNativeOrigin
+      ? `${window.location.origin}/api/webhooks/sms`
+      : 'https://<YOUR-LIVE-SERVER-DOMAIN>/api/webhooks/sms';
+  const webhookBodySample = '{"sender":"%from%","message":"%text%"}';
+
+  useEffect(() => {
+    if (isLocalNativeOrigin) return;
+    fetch('/api/webhooks/sms/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.ready === 'boolean') {
+          setWebhookStatus({
+            secretConfigured: Boolean(data.secretConfigured),
+            firestoreReady: Boolean(data.firestoreReady),
+            ready: Boolean(data.ready),
+          });
+        }
+      })
+      .catch(() => {
+        setWebhookStatus(null);
+      });
+  }, [isLocalNativeOrigin]);
+
+  const copyWebhookSnippet = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedWebhookKey(key);
+      window.setTimeout(() => setCopiedWebhookKey(null), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
   useEffect(() => {
     const unsub = onSnapshot(
       collection(db, 'gatewayReceipts'),
@@ -3753,28 +3800,21 @@ function AdminGatewaySection({
     const raw = smsText.trim();
     if (!raw) return;
 
-    const lower = raw.toLowerCase();
-    if (lower.includes('nagad')) setRMethod('nagad');
-    else if (lower.includes('rocket')) setRMethod('rocket');
-    else if (lower.includes('binance') || lower.includes('usdt')) setRMethod('binance');
-    else if (lower.includes('upi')) setRMethod('upi');
-    else setRMethod('bkash');
-
-    const amtMatch = raw.match(/(?:tk|bdt|৳|inr|rs\.?|usdt)\s*([\d,]+(?:\.\d{1,2})?)/i);
-    if (amtMatch) {
-      const cleaned = amtMatch[1].replace(/,/g, '');
-      setRAmount(String(Math.round(Number(cleaned))));
+    const result = parsePaymentSms(raw);
+    if (!result.ok) {
+      setGatewayMsg(`SMS skipped: ${result.reason}`);
+      return;
     }
 
-    const trxMatch = raw.match(/(?:trxid|txn\s*id|txnid|trxnid|ref)[:\s#-]*([A-Z0-9_-]{4,40})/i);
-    if (trxMatch) {
-      setRTrxId(trxMatch[1].toUpperCase());
+    setRMethod(result.data.method);
+    setRAmount(String(result.data.amount));
+    setRTrxId(result.data.trxKey);
+    if (result.data.senderNumber) {
+      setRSender(result.data.senderNumber);
     }
-
-    const senderMatch = raw.match(/from\s+(\+?[\d]{6,15})/i);
-    if (senderMatch) {
-      setRSender(senderMatch[1]);
-    }
+    setGatewayMsg(
+      `Detected ${result.data.method.toUpperCase()} payment: ৳${result.data.amount} · TrxID ${result.data.trxKey}`
+    );
   };
 
   const handleAddReceipt = async (e: React.FormEvent) => {
@@ -4012,7 +4052,94 @@ function AdminGatewaySection({
         </div>
       </section>
 
-      {/* 2. Sync Received Payments (Auto-Verify TrxID Pool) */}
+      {/* 2. Auto SMS Forwarder Webhook Setup (Easy Guide) */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 pb-3">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Zap className="w-4 h-4 text-emerald-400" />
+              <span>Auto SMS Forwarder Webhook (bKash / Nagad / Rocket)</span>
+            </div>
+            <p className="text-emerald-200/65 mt-0.5">
+              যে ফোনে পেমেন্ট সিম থাকে সেখান থেকে ইনকামিং SMS অটোমেটিক পাঠালে ইউজারের ডিপোজিট সাথে সাথে অটো-অ্যাপ্রুভ হবে।
+            </p>
+          </div>
+          {webhookStatus && (
+            <span
+              className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
+                webhookStatus.ready
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                  : 'bg-amber-950/60 border-amber-400/45 text-amber-200'
+              }`}
+            >
+              {webhookStatus.ready
+                ? 'Webhook Ready'
+                : !webhookStatus.secretConfigured
+                  ? 'Secret Needed'
+                  : 'Firebase Key Needed'}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div className="p-3.5 rounded-xl glass-subpanel space-y-2">
+            <div className="text-[11px] font-bold text-emerald-300">1. Webhook URL (POST)</div>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 min-w-0 truncate px-2.5 py-2 rounded-lg bg-[#040807]/90 border border-emerald-500/25 text-white text-[11px]">
+                {webhookUrl}
+              </code>
+              <button
+                type="button"
+                onClick={() => void copyWebhookSnippet('url', webhookUrl)}
+                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-500 text-[#040807] font-bold cursor-pointer inline-flex items-center gap-1 shrink-0"
+              >
+                {copiedWebhookKey === 'url' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedWebhookKey === 'url' ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+            <div className="text-[11px] text-emerald-200/70">
+              Header: <strong className="text-white">x-webhook-secret</strong> = আপনার সেট করা সিক্রেট টোকেন
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl glass-subpanel space-y-2">
+            <div className="text-[11px] font-bold text-emerald-300">2. JSON Body Template</div>
+            <div className="flex items-center gap-2">
+              <code className="flex-1 min-w-0 truncate px-2.5 py-2 rounded-lg bg-[#040807]/90 border border-emerald-500/25 text-white text-[11px]">
+                {webhookBodySample}
+              </code>
+              <button
+                type="button"
+                onClick={() => void copyWebhookSnippet('body', webhookBodySample)}
+                className="min-h-[34px] px-3 py-1.5 rounded-lg glass-subpanel border border-emerald-500/35 text-emerald-200 font-bold cursor-pointer inline-flex items-center gap-1 shrink-0"
+              >
+                {copiedWebhookKey === 'body' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedWebhookKey === 'body' ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+            <div className="text-[11px] text-emerald-200/70">
+              Content-Type: <strong className="text-white">application/json</strong>
+            </div>
+          </div>
+        </div>
+
+        <ol className="list-decimal list-inside space-y-1 text-[11px] text-emerald-100/80 leading-relaxed">
+          <li>
+            AI Studio-এর <strong>Settings → Secrets</strong>-এ গিয়ে <code className="text-emerald-300">SMS_WEBHOOK_SECRET</code> (একটা বড় র‍্যান্ডম পাসওয়ার্ড) এবং <code className="text-emerald-300">FIREBASE_SERVICE_ACCOUNT_JSON</code> (Firebase Console → Project Settings → Service Accounts থেকে ডাউনলোড করা JSON) যোগ করুন।
+          </li>
+          <li>
+            যে অ্যান্ড্রয়েড ফোনে bKash/Nagad/Rocket সিম আছে, সেখানে Play Store থেকে <strong>SMS Forwarder</strong> অথবা <strong>MacroDroid</strong> ইনস্টল করুন।
+          </li>
+          <li>
+            Sender filter-এ <code className="text-emerald-300">bKash</code>, <code className="text-emerald-300">16247</code>, <code className="text-emerald-300">NAGAD</code>, <code className="text-emerald-300">16167</code>, <code className="text-emerald-300">16216</code> দিন।
+          </li>
+          <li>
+            Action হিসেবে <strong>HTTP POST</strong> সিলেক্ট করে উপরের Webhook URL, <code className="text-emerald-300">x-webhook-secret</code> হেডার এবং JSON Body বসিয়ে সেভ করুন। (Send Money / OTP SMS অটো ইগনোর হবে!)
+          </li>
+        </ol>
+      </section>
+
+      {/* 3. Sync Received Payments (Auto-Verify TrxID Pool) */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <form
           onSubmit={handleAddReceipt}

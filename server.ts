@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
+import { parsePaymentSms } from './src/lib/smsParser.ts';
 
 dotenv.config();
 
@@ -15,6 +16,7 @@ const app = express();
 const PORT = 3000;
 
 app.use(express.json({ limit: '2mb' }));
+app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 
 const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -102,6 +104,243 @@ function hasEnvAdminPassword(): boolean {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
+});
+
+// ==================== SMS FORWARDER AUTO-PAYMENT WEBHOOK ====================
+const webhookAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function isWebhookRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const entry = webhookAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    webhookAttempts.set(ip, { count: 1, resetAt: now + 60_000 });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > 60;
+}
+
+interface ServiceAccountCreds {
+  client_email: string;
+  private_key: string;
+  project_id?: string;
+}
+
+let cachedFsToken: { token: string; expiresAt: number } | null = null;
+
+function loadServiceAccount(): ServiceAccountCreds | null {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) return null;
+  try {
+    const jsonText = raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8');
+    const parsed = JSON.parse(jsonText) as Partial<ServiceAccountCreds>;
+    if (
+      typeof parsed.client_email === 'string' &&
+      parsed.client_email.includes('@') &&
+      typeof parsed.private_key === 'string' &&
+      parsed.private_key.includes('PRIVATE KEY')
+    ) {
+      return {
+        client_email: parsed.client_email,
+        private_key: parsed.private_key.replace(/\\n/g, '\n'),
+        project_id: typeof parsed.project_id === 'string' ? parsed.project_id : undefined,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function loadFirebaseAppletMeta(): { projectId: string; databaseId: string } {
+  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  try {
+    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+      projectId?: string;
+      firestoreDatabaseId?: string;
+    };
+    return {
+      projectId: String(raw.projectId || ''),
+      databaseId: String(raw.firestoreDatabaseId || '(default)'),
+    };
+  } catch {
+    return { projectId: '', databaseId: '(default)' };
+  }
+}
+
+async function getFirestoreAccessToken(sa: ServiceAccountCreds): Promise<string> {
+  if (cachedFsToken && Date.now() < cachedFsToken.expiresAt - 60_000) {
+    return cachedFsToken.token;
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const claim = Buffer.from(
+    JSON.stringify({
+      iss: sa.client_email,
+      scope: 'https://www.googleapis.com/auth/datastore',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: nowSec,
+      exp: nowSec + 3600,
+    })
+  ).toString('base64url');
+  const unsigned = `${header}.${claim}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsigned);
+  const signature = signer.sign(sa.private_key, 'base64url');
+  const assertion = `${unsigned}.${signature}`;
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+  if (!tokenRes.ok) {
+    throw new Error(`OAuth token exchange failed (${tokenRes.status})`);
+  }
+  const data = (await tokenRes.json()) as { access_token?: string; expires_in?: number };
+  if (!data.access_token) {
+    throw new Error('Missing access_token from Google OAuth');
+  }
+  cachedFsToken = {
+    token: data.access_token,
+    expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
+  };
+  return data.access_token;
+}
+
+async function createGatewayReceiptDoc(receipt: {
+  trxKey: string;
+  method: string;
+  amount: number;
+  senderNumber: string;
+}): Promise<'created' | 'duplicate'> {
+  const sa = loadServiceAccount();
+  if (!sa) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON is not configured on the server.');
+  }
+  const meta = loadFirebaseAppletMeta();
+  const projectId = meta.projectId || sa.project_id || '';
+  if (!projectId) {
+    throw new Error('Firebase projectId is missing.');
+  }
+  const accessToken = await getFirestoreAccessToken(sa);
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(meta.databaseId)}/documents/gatewayReceipts?documentId=${encodeURIComponent(
+    receipt.trxKey
+  )}`;
+
+  const payload = {
+    fields: {
+      trxKey: { stringValue: receipt.trxKey },
+      method: { stringValue: receipt.method },
+      amount: { integerValue: String(Math.round(receipt.amount)) },
+      senderNumber: { stringValue: receipt.senderNumber.slice(0, 40) },
+      claimed: { booleanValue: false },
+      createdAt: { timestampValue: new Date().toISOString() },
+    },
+  };
+
+  const fsRes = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (fsRes.status === 409) {
+    return 'duplicate';
+  }
+  if (!fsRes.ok) {
+    const errText = await fsRes.text().catch(() => '');
+    throw new Error(`Firestore write failed (${fsRes.status}): ${errText.slice(0, 160)}`);
+  }
+  return 'created';
+}
+
+app.get('/api/webhooks/sms/status', (_req, res) => {
+  const secretConfigured = Boolean(
+    process.env.SMS_WEBHOOK_SECRET && process.env.SMS_WEBHOOK_SECRET.trim().length >= 8
+  );
+  const firestoreReady = Boolean(loadServiceAccount());
+  res.json({
+    secretConfigured,
+    firestoreReady,
+    ready: secretConfigured && firestoreReady,
+  });
+});
+
+app.post('/api/webhooks/sms', async (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (isWebhookRateLimited(clientIp)) {
+    res.status(429).json({ ok: false, error: 'Too many requests.' });
+    return;
+  }
+
+  const configuredSecret = (process.env.SMS_WEBHOOK_SECRET || '').trim();
+  if (configuredSecret.length < 8) {
+    res.status(503).json({
+      ok: false,
+      error: 'SMS_WEBHOOK_SECRET is not configured on the server yet.',
+    });
+    return;
+  }
+
+  const headerSecret = String(req.headers['x-webhook-secret'] || '').trim();
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearerSecret = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+  const providedSecret = headerSecret || bearerSecret;
+
+  if (!providedSecret || !constantTimeCompare(providedSecret, configuredSecret)) {
+    res.status(401).json({ ok: false, error: 'Unauthorized webhook secret.' });
+    return;
+  }
+
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+    string,
+    unknown
+  >;
+  // Support common SMS Forwarder / Zerogic / MacroDroid JSON & form keys seamlessly
+  const rawMessage = String(
+    body.message ?? body.msg ?? body.text ?? body.sms ?? body.body ?? body.content ?? ''
+  ).trim();
+  const rawSender = String(
+    body.sender ?? body.from ?? body.phone ?? body.address ?? body.number ?? ''
+  ).trim();
+
+  const parsed = parsePaymentSms(rawMessage, rawSender);
+  if (!parsed.ok) {
+    // Return 200 with ignored:true so SMS Forwarder apps don't infinitely retry promo/OTP messages
+    res.status(200).json({ ok: true, ignored: true, reason: parsed.reason });
+    return;
+  }
+
+  try {
+    const outcome = await createGatewayReceiptDoc(parsed.data);
+    res.status(200).json({
+      ok: true,
+      ignored: false,
+      status: outcome,
+      receipt: {
+        trxKey: parsed.data.trxKey,
+        method: parsed.data.method,
+        amount: parsed.data.amount,
+      },
+    });
+  } catch (err) {
+    console.error('SMS webhook write error:', err instanceof Error ? err.message : err);
+    res.status(503).json({
+      ok: false,
+      error: 'Could not save payment receipt. Check FIREBASE_SERVICE_ACCOUNT_JSON secret.',
+    });
+  }
 });
 
 app.get('/firebase-applet-config.json', (_req, res) => {

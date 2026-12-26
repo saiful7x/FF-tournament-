@@ -3,6 +3,14 @@ name: Build Android APK & AAB
 on:
   push:
     branches: ["main", "master"]
+    paths:
+      - "capacitor.config.json"
+      - "package.json"
+      - ".github/workflows/build-android.yml"
+      - "public/pwa-512x512.png"
+      - "public/pwa-maskable-512x512.png"
+      - "public/ic_stat_ffops.png"
+      - "public/app-logo.png"
   workflow_dispatch:
 
 permissions:

@@ -17,6 +17,7 @@ const PORT = 3000;
 
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: false, limit: '256kb' }));
+app.use(express.text({ type: 'text/plain', limit: '256kb' }));
 
 const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -275,6 +276,13 @@ app.get('/api/webhooks/sms/status', (_req, res) => {
   });
 });
 
+app.get('/api/webhooks/sms', (_req, res) => {
+  res.status(405).json({
+    ok: false,
+    error: 'Use HTTP POST (not GET) to send SMS webhook payloads.',
+  });
+});
+
 app.post('/api/webhooks/sms', async (req, res) => {
   const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
   if (isWebhookRateLimited(clientIp)) {
@@ -303,16 +311,38 @@ app.post('/api/webhooks/sms', async (req, res) => {
     return;
   }
 
-  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
-    string,
-    unknown
-  >;
-  // Support common SMS Forwarder / Zerogic / MacroDroid JSON & form keys seamlessly
+  let bodyObj: Record<string, unknown> = {};
+  if (typeof req.body === 'string') {
+    const trimmedRaw = req.body.trim();
+    if (trimmedRaw.startsWith('{')) {
+      try {
+        const parsedJson = JSON.parse(trimmedRaw) as unknown;
+        bodyObj =
+          parsedJson && typeof parsedJson === 'object'
+            ? (parsedJson as Record<string, unknown>)
+            : { message: trimmedRaw };
+      } catch {
+        bodyObj = { message: trimmedRaw };
+      }
+    } else {
+      bodyObj = { message: trimmedRaw };
+    }
+  } else if (req.body && typeof req.body === 'object') {
+    bodyObj = req.body as Record<string, unknown>;
+  }
+
+  // Support common SMS Forwarder / Zerogic / MacroDroid JSON, form, and plain-text payloads
   const rawMessage = String(
-    body.message ?? body.msg ?? body.text ?? body.sms ?? body.body ?? body.content ?? ''
+    bodyObj.message ??
+      bodyObj.msg ??
+      bodyObj.text ??
+      bodyObj.sms ??
+      bodyObj.body ??
+      bodyObj.content ??
+      ''
   ).trim();
   const rawSender = String(
-    body.sender ?? body.from ?? body.phone ?? body.address ?? body.number ?? ''
+    bodyObj.sender ?? bodyObj.from ?? bodyObj.phone ?? bodyObj.address ?? bodyObj.number ?? ''
   ).trim();
 
   const parsed = parsePaymentSms(rawMessage, rawSender);

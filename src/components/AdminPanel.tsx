@@ -3705,19 +3705,46 @@ function AdminGatewaySection({
     ready: boolean;
   } | null>(null);
   const [copiedWebhookKey, setCopiedWebhookKey] = useState<string | null>(null);
+  const [customWebhookBase, setCustomWebhookBase] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('fftour_webhook_base_url') || '';
+    } catch {
+      return '';
+    }
+  });
 
   const isLocalNativeOrigin =
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.protocol === 'capacitor:');
-  const webhookUrl =
-    typeof window !== 'undefined' && !isLocalNativeOrigin
-      ? `${window.location.origin}/api/webhooks/sms`
-      : 'https://<YOUR-LIVE-SERVER-DOMAIN>/api/webhooks/sms';
+  const cleanCustomBase = customWebhookBase.trim().replace(/\/+$/, '');
+  const effectiveBaseUrl =
+    cleanCustomBase ||
+    (typeof window !== 'undefined' && !isLocalNativeOrigin ? window.location.origin : '');
+  const webhookUrl = effectiveBaseUrl
+    ? `${effectiveBaseUrl}/api/webhooks/sms`
+    : 'https://YOUR-PUBLISHED-URL.run.app/api/webhooks/sms';
   const webhookBodySample = '{"sender":"%from%","message":"%text%"}';
 
+  const handleCustomBaseChange = (val: string) => {
+    setCustomWebhookBase(val);
+    try {
+      window.localStorage.setItem('fftour_webhook_base_url', val.trim());
+    } catch {
+      // Ignore storage failures
+    }
+  };
+
   useEffect(() => {
-    if (isLocalNativeOrigin) return;
-    fetch('/api/webhooks/sms/status')
+    const statusTarget = cleanCustomBase
+      ? `${cleanCustomBase}/api/webhooks/sms/status`
+      : !isLocalNativeOrigin
+        ? '/api/webhooks/sms/status'
+        : '';
+    if (!statusTarget) {
+      setWebhookStatus(null);
+      return;
+    }
+    fetch(statusTarget)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && typeof data.ready === 'boolean') {
@@ -3726,12 +3753,14 @@ function AdminGatewaySection({
             firestoreReady: Boolean(data.firestoreReady),
             ready: Boolean(data.ready),
           });
+        } else {
+          setWebhookStatus(null);
         }
       })
       .catch(() => {
         setWebhookStatus(null);
       });
-  }, [isLocalNativeOrigin]);
+  }, [isLocalNativeOrigin, cleanCustomBase]);
 
   const copyWebhookSnippet = async (key: string, text: string) => {
     try {
@@ -4081,6 +4110,24 @@ function AdminGatewaySection({
           )}
         </div>
 
+        {isLocalNativeOrigin && (
+          <div className="p-3.5 rounded-xl bg-amber-950/50 border border-amber-400/40 space-y-2">
+            <div className="text-[11px] font-bold text-amber-200">
+              আপনি APK থেকে দেখছেন — আপনার Published Server URL বসান (404 বন্ধ করতে)
+            </div>
+            <input
+              type="url"
+              value={customWebhookBase}
+              onChange={(e) => handleCustomBaseChange(e.target.value)}
+              placeholder="https://your-published-app.run.app"
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/90 border border-amber-400/35 text-white text-[11px] focus:outline-none focus:border-amber-300"
+            />
+            <p className="text-[10px] text-amber-100/75 leading-relaxed">
+              <strong>HTTP 404</strong> মানে হলো <code className="text-amber-200">ais-pre-...</code> লিংকে সার্ভার এখনো <strong>Publish</strong> করা হয়নি, আর <code className="text-amber-200">ais-dev-...</code> লিংক বাইরের অ্যাপকে লগইন পেজে পাঠিয়ে দেয়। AI Studio থেকে অ্যাপটি <strong>Publish</strong> করে সেই পাবলিক URL এখানে দিন এবং SMS Forwarder-এ <strong>POST</strong> সিলেক্ট করুন।
+            </p>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           <div className="p-3.5 rounded-xl glass-subpanel space-y-2">
             <div className="text-[11px] font-bold text-emerald-300">1. Webhook URL (POST)</div>
@@ -4098,7 +4145,7 @@ function AdminGatewaySection({
               </button>
             </div>
             <div className="text-[11px] text-emerald-200/70">
-              Header: <strong className="text-white">x-webhook-secret</strong> = আপনার সেট করা সিক্রেট টোকেন
+              Request Type: <strong className="text-white">POST</strong> · Header: <strong className="text-white">x-webhook-secret</strong>
             </div>
           </div>
 
@@ -4125,16 +4172,16 @@ function AdminGatewaySection({
 
         <ol className="list-decimal list-inside space-y-1 text-[11px] text-emerald-100/80 leading-relaxed">
           <li>
-            AI Studio-এর <strong>Settings → Secrets</strong>-এ গিয়ে <code className="text-emerald-300">SMS_WEBHOOK_SECRET</code> (একটা বড় র‍্যান্ডম পাসওয়ার্ড) এবং <code className="text-emerald-300">FIREBASE_SERVICE_ACCOUNT_JSON</code> (Firebase Console → Project Settings → Service Accounts থেকে ডাউনলোড করা JSON) যোগ করুন।
+            AI Studio থেকে অ্যাপটি <strong>Publish</strong> করুন যাতে একটি আসল লাইভ পাবলিক সার্ভার URL পাওয়া যায় (নইলে <code className="text-amber-300">HTTP 404</code> আসবে)।
           </li>
           <li>
-            যে অ্যান্ড্রয়েড ফোনে bKash/Nagad/Rocket সিম আছে, সেখানে Play Store থেকে <strong>SMS Forwarder</strong> অথবা <strong>MacroDroid</strong> ইনস্টল করুন।
+            <strong>Settings → Secrets</strong>-এ <code className="text-emerald-300">SMS_WEBHOOK_SECRET</code> ও <code className="text-emerald-300">FIREBASE_SERVICE_ACCOUNT_JSON</code> সেট করা থাকতে হবে।
           </li>
           <li>
-            Sender filter-এ <code className="text-emerald-300">bKash</code>, <code className="text-emerald-300">16247</code>, <code className="text-emerald-300">NAGAD</code>, <code className="text-emerald-300">16167</code>, <code className="text-emerald-300">16216</code> দিন।
+            SMS Forwarder-এ Sender filter: <code className="text-emerald-300">bKash</code>, <code className="text-emerald-300">16247</code>, <code className="text-emerald-300">Nagad</code>, <code className="text-emerald-300">16167</code>, <code className="text-emerald-300">16216</code>।
           </li>
           <li>
-            Action হিসেবে <strong>HTTP POST</strong> সিলেক্ট করে উপরের Webhook URL, <code className="text-emerald-300">x-webhook-secret</code> হেডার এবং JSON Body বসিয়ে সেভ করুন। (Send Money / OTP SMS অটো ইগনোর হবে!)
+            URL সেটিংয়ে <strong>Request Type = POST</strong> (GET নয়!), উপরের Published Webhook URL, <code className="text-emerald-300">x-webhook-secret</code> হেডার এবং JSON Body বসিয়ে সেভ করুন। (Send Money / OTP SMS অটো ইগনোর হবে!)
           </li>
         </ol>
       </section>

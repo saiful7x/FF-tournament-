@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   CreditCard,
   Loader2,
+  ServerCrash,
   ShieldAlert,
   Wallet,
   X,
@@ -17,8 +19,6 @@ import { pushNavHistory, useBackHandler } from '../lib/backNavigation';
 import {
   db,
   generateSafeId,
-  handleFirestoreError,
-  OperationType,
 } from '../lib/firebase';
 import {
   AppConfig,
@@ -45,6 +45,38 @@ function normalizeTrxKey(raw: string): string {
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9_-]/g, '');
+}
+
+/**
+ * Generates up to 2 safe O <-> 0 typo candidates (common in bKash/Nagad/Rocket TrxIDs,
+ * e.g. DLS6HDL790 vs DLS6HDL79O).
+ */
+function getTrxTypoCandidates(trxKey: string): string[] {
+  const candidates = new Set<string>();
+  if (trxKey.includes('0')) {
+    candidates.add(trxKey.replace(/0/g, 'O'));
+  }
+  if (trxKey.includes('O')) {
+    candidates.add(trxKey.replace(/O/g, '0'));
+  }
+  if (trxKey.endsWith('0')) {
+    candidates.add(`${trxKey.slice(0, -1)}O`);
+  }
+  if (trxKey.endsWith('O')) {
+    candidates.add(`${trxKey.slice(0, -1)}0`);
+  }
+  candidates.delete(trxKey);
+  return Array.from(candidates).slice(0, 2);
+}
+
+interface VerifyPopupState {
+  kind: 'success' | 'duplicate' | 'invalid_trx' | 'server_pending' | 'server_error';
+  badge: string;
+  title: string;
+  message: string;
+  detail?: string;
+  trxKey?: string;
+  suggestedTrxKey?: string;
 }
 
 const METHOD_VISUALS: Record<
@@ -247,7 +279,9 @@ export function DepositView({
   const [copiedNum, setCopiedNum] = useState(false);
 
   const [verifying, setVerifying] = useState(false);
-  useBackHandler(gatewayModalOpen && !verifying, () => setGatewayModalOpen(false), 45);
+  const [verifyPopup, setVerifyPopup] = useState<VerifyPopupState | null>(null);
+  useBackHandler(Boolean(verifyPopup), () => setVerifyPopup(null), 55);
+  useBackHandler(gatewayModalOpen && !verifying && !verifyPopup, () => setGatewayModalOpen(false), 45);
   const [modalError, setModalError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'ok' | 'pending' | 'err';
@@ -347,8 +381,7 @@ export function DepositView({
     }
   };
 
-  const handleVerifyPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runVerification = async (overrideTrx?: string) => {
     if (!effectiveSelectedId || !effectiveSelectedConfig) return;
     if (profile.isBlocked) {
       setModalError('Blocked accounts cannot submit deposits.');
@@ -361,10 +394,18 @@ export function DepositView({
       return;
     }
 
+    const rawTrx = overrideTrx !== undefined ? overrideTrx : trxInput;
     const amount = Math.round(Number(amountInput));
-    const trxKey = normalizeTrxKey(trxInput);
+    const trxKey = normalizeTrxKey(rawTrx);
     if (trxKey.length < 4 || trxKey.length > 40) {
-      setModalError('সঠিক Transaction ID (TrxID) লিখুন (কমপক্ষে ৪ অক্ষর/সংখ্যা)।');
+      setVerifyPopup({
+        kind: 'invalid_trx',
+        badge: 'ভুল TrxID',
+        title: 'সঠিক Transaction ID দিন',
+        message:
+          'আপনার দেওয়া TrxID-টি সঠিক ফরম্যাটে নেই। পেমেন্ট SMS থেকে সঠিক TrxID (৪ থেকে ৪০ অক্ষর/সংখ্যা) কপি করে আবার দিন।',
+        detail: 'সমস্যাটি সার্ভারের নয় — TrxID ইনপুট ঠিক করতে হবে।',
+      });
       return;
     }
 
@@ -374,35 +415,93 @@ export function DepositView({
 
     const txId = generateSafeId('tx');
     try {
-      // 1. Strict 1-time TrxID lock check
-      const lockSnap = await getDoc(doc(db, 'trxLocks', trxKey));
-      if (lockSnap.exists()) {
-        setModalError(
-          `TrxID "${trxKey}" ইতিমধ্যেই ব্যবহার করা হয়েছে। একই TrxID দুইবার দেওয়া যাবে না।`
-        );
-        setVerifying(false);
+      // 1. Strict 1-time TrxID lock check (distinguish duplicate vs server error cleanly)
+      let lockExists = false;
+      try {
+        const lockSnap = await getDoc(doc(db, 'trxLocks', trxKey));
+        lockExists = lockSnap.exists();
+      } catch (lockErr) {
+        console.warn('trxLocks read error:', lockErr);
+        setVerifyPopup({
+          kind: 'server_error',
+          badge: 'সার্ভার সমস্যা',
+          title: 'সার্ভারের সাথে সংযোগ হয়নি',
+          message:
+            'আপনার ইন্টারনেট বা সার্ভারের সমস্যার কারণে এই মুহূর্তে TrxID যাচাই করা যায়নি। দয়া করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
+          detail: 'সমস্যাটি আপনার TrxID নয় — এটি সার্ভার/নেটওয়ার্ক সমস্যা।',
+          trxKey,
+        });
+        return;
+      }
+
+      if (lockExists) {
+        setVerifyPopup({
+          kind: 'duplicate',
+          badge: 'ডুপ্লিকেট TrxID',
+          title: 'এই TrxID আগেই ব্যবহার হয়েছে',
+          message: `TrxID "${trxKey}" ইতিমধ্যেই আগে জমা দেওয়া হয়েছে। একই TrxID দুইবার ব্যবহার করা যাবে না।`,
+          detail: 'সমস্যাটি সার্ভারের নয় — আপনার নতুন পেমেন্টের TrxID দিন।',
+          trxKey,
+        });
         return;
       }
 
       // Brief live verification state
-      await new Promise((r) => window.setTimeout(r, 1200));
+      await new Promise((r) => window.setTimeout(r, 900));
 
-      // 2. Check if incoming payment receipt exists & matches method + amount
-      const receiptSnap = await getDoc(doc(db, 'gatewayReceipts', trxKey));
-      const receiptData = receiptSnap.exists()
-        ? (receiptSnap.data() as GatewayReceipt)
-        : null;
+      // 2. Check if incoming payment receipt exists (catch server errors separately!)
+      let receiptData: GatewayReceipt | null = null;
+      let receiptLookupFailed = false;
+      try {
+        const receiptSnap = await getDoc(doc(db, 'gatewayReceipts', trxKey));
+        receiptData = receiptSnap.exists() ? (receiptSnap.data() as GatewayReceipt) : null;
+      } catch (recErr) {
+        console.warn('gatewayReceipts read error:', recErr);
+        receiptLookupFailed = true;
+      }
 
-      const isVerifiedMatch = Boolean(
-        receiptData &&
-          !receiptData.claimed &&
-          receiptData.method === effectiveSelectedId &&
-          Number(receiptData.amount) === amount
-      );
+      // 2a. Exact TrxID found in gatewayReceipts
+      if (!receiptLookupFailed && receiptData) {
+        if (receiptData.claimed) {
+          setVerifyPopup({
+            kind: 'duplicate',
+            badge: 'ব্যবহৃত TrxID',
+            title: 'এই TrxID আগেই ভেরিফাই হয়ে গেছে',
+            message: `TrxID "${trxKey}" ইতিমধ্যেই অন্য একটি ডিপোজিটে অটো-ভেরিফাই হয়ে গেছে।`,
+            detail: 'সমস্যাটি সার্ভারের নয় — দয়া করে নতুন পেমেন্টের TrxID দিন।',
+            trxKey,
+          });
+          return;
+        }
 
-      const batch = writeBatch(db);
+        const methodMatches = receiptData.method === effectiveSelectedId;
+        const amountMatches = Number(receiptData.amount) === amount;
 
-      if (isVerifiedMatch) {
+        if (!methodMatches || !amountMatches) {
+          const mismatchParts: string[] = [];
+          if (!methodMatches) {
+            mismatchParts.push(
+              `মেথড মেলেনি (আপনি ${effectiveSelectedId.toUpperCase()}, মেসেজে ${String(receiptData.method).toUpperCase()})`
+            );
+          }
+          if (!amountMatches) {
+            mismatchParts.push(
+              `টাকার পরিমাণ মেলেনি (আপনি ৳${amount.toLocaleString()}, মেসেজে ৳${Number(receiptData.amount).toLocaleString()})`
+            );
+          }
+          setVerifyPopup({
+            kind: 'invalid_trx',
+            badge: 'তথ্য মেলেনি (TrxID নয়)',
+            title: 'Method বা Amount সঠিক নয়',
+            message: `আপনার TrxID "${trxKey}" পেমেন্ট মেসেজে পাওয়া গেছে, কিন্তু: ${mismatchParts.join(' এবং ')}।`,
+            detail: 'সঠিক Method ও Amount সিলেক্ট করে আবার VERIFY PAYMENT চাপুন।',
+            trxKey,
+          });
+          return;
+        }
+
+        // Exact Match -> Instant Auto-Approve
+        const batch = writeBatch(db);
         const freshUserSnap = await getDoc(doc(db, 'users', profile.uid));
         const freshUserData = freshUserSnap.exists()
           ? (freshUserSnap.data() as UserProfile)
@@ -502,66 +601,149 @@ export function DepositView({
           type: 'ok',
           text: `Payment verified! ৳${amount.toLocaleString()} has been added to your wallet balance.`,
         });
-      } else {
-        const freshUserSnap = await getDoc(doc(db, 'users', profile.uid));
-        const freshPendingId = freshUserSnap.exists()
-          ? String((freshUserSnap.data() as UserProfile).pendingDepositTxId || '').trim()
-          : '';
-        if (freshPendingId.length > 0) {
-          setModalError(
-            'আপনার একটি ডিপোজিট রিকোয়েস্ট এখনো পেন্ডিং আছে। আগেরটি Approve বা Reject না হওয়া পর্যন্ত নতুন রিকোয়েস্ট পাঠানো যাবে না।'
-          );
-          setVerifying(false);
+        setVerifyPopup({
+          kind: 'success',
+          badge: 'অটো-ভেরিফাই সফল',
+          title: 'পেমেন্ট সফল হয়েছে!',
+          message: `৳${amount.toLocaleString()} সাথে সাথে আপনার ওয়ালেটে যোগ করা হয়েছে।`,
+          detail: `TrxID: ${trxKey} · ${effectiveSelectedId.toUpperCase()}`,
+          trxKey,
+        });
+        return;
+      }
+
+      // 2b. Check safe O <-> 0 typo candidates before treating as server/SMS issue
+      if (!receiptLookupFailed) {
+        const typoCandidates = getTrxTypoCandidates(trxKey);
+        for (const candidate of typoCandidates) {
+          try {
+            const candSnap = await getDoc(doc(db, 'gatewayReceipts', candidate));
+            if (candSnap.exists()) {
+              const candData = candSnap.data() as GatewayReceipt;
+              if (!candData.claimed) {
+                setVerifyPopup({
+                  kind: 'invalid_trx',
+                  badge: 'ভুল TrxID (O বনাম 0)',
+                  title: 'TrxID-তে সামান্য ভুল আছে',
+                  message: `আপনি "${trxKey}" লিখেছেন, কিন্তু পেমেন্ট মেসেজে "${candidate}" পাওয়া গেছে। ইংরেজি O এবং সংখ্যা 0 ভুল করে লেখা হয়েছে।`,
+                  detail: 'সমস্যাটি সার্ভারের নয় — নিচের বাটনে চাপ দিলে সঠিক TrxID দিয়ে ভেরিফাই হবে।',
+                  trxKey,
+                  suggestedTrxKey: candidate,
+                });
+                return;
+              }
+            }
+          } catch {
+            // Ignore typo helper read failures and continue to safe pending fallback
+          }
+        }
+      }
+
+      // 3. Server error OR SMS receipt not yet synced -> Since TrxID was NOT used before, send to Admin as Pending!
+      const freshUserSnap = await getDoc(doc(db, 'users', profile.uid));
+      const freshPendingId = freshUserSnap.exists()
+        ? String((freshUserSnap.data() as UserProfile).pendingDepositTxId || '').trim()
+        : '';
+      if (freshPendingId.length > 0) {
+        setModalError(
+          'আপনার একটি ডিপোজিট রিকোয়েস্ট এখনো পেন্ডিং আছে। আগেরটি Approve বা Reject না হওয়া পর্যন্ত নতুন রিকোয়েস্ট পাঠানো যাবে না।'
+        );
+        return;
+      }
+
+      const pendingNote = receiptLookupFailed
+        ? 'Server Error: Auto-Verify unreachable (awaiting Admin check)'
+        : 'Server/SMS Pending: No auto-receipt matched yet (awaiting Admin)';
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'trxLocks', trxKey), {
+        trxKey,
+        uid: profile.uid,
+        txId,
+        method: effectiveSelectedId,
+        amount,
+        status: 'pending',
+        createdAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'transactions', txId), {
+        id: txId,
+        uid: profile.uid,
+        playerCode: profile.playerCode,
+        accountName: profile.displayName,
+        type: 'deposit',
+        amount,
+        method: effectiveSelectedId,
+        accountNumber: senderInput.trim() || effectiveSelectedConfig.receivingNumber,
+        trxReference: trxKey,
+        trxKey,
+        status: 'pending',
+        adminNote: pendingNote,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.update(doc(db, 'users', profile.uid), {
+        pendingDepositTxId: txId,
+        lastTxId: txId,
+        updatedAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+      setGatewayModalOpen(false);
+      setTrxInput('');
+      setSenderInput('');
+      setFeedback({
+        type: 'pending',
+        text: `TrxID "${trxKey}" (৳${amount.toLocaleString()}) পেন্ডিং হিসেবে অ্যাডমিনের কাছে পাঠানো হয়েছে।`,
+      });
+      setVerifyPopup({
+        kind: 'server_pending',
+        badge: 'সার্ভার / অটো-ভেরিফাই সমস্যা',
+        title: 'অ্যাডমিনের কাছে Pending পাঠানো হয়েছে',
+        message: receiptLookupFailed
+          ? 'সার্ভারের সমস্যার কারণে এই মুহূর্তে অটোমেটিক ভেরিফাই করা যায়নি। সমস্যাটি আপনার TrxID নয় — এটি সার্ভার সমস্যা।'
+          : 'এই মুহূর্তে অটো-ভেরিফাই সার্ভারে পেমেন্ট SMS পাওয়া যায়নি (সার্ভার বা SMS রিসিভে দেরি হচ্ছে)।',
+        detail: `যেহেতু TrxID "${trxKey}" আগে কেউ জমা দেয়নি, তাই এটি নিরাপদে Pending হিসেবে অ্যাডমিন প্যানেলে পাঠানো হয়েছে। অ্যাডমিন চেক করে Approve করলে আপনার ওয়ালেটে টাকা যোগ হবে।`,
+        trxKey,
+      });
+    } catch (err) {
+      // Check race-condition duplicate lock before showing generic server error
+      try {
+        const recheckLock = await getDoc(doc(db, 'trxLocks', trxKey));
+        if (recheckLock.exists()) {
+          setVerifyPopup({
+            kind: 'duplicate',
+            badge: 'ডুপ্লিকেট TrxID',
+            title: 'এই TrxID আগেই জমা হয়েছে',
+            message: `TrxID "${trxKey}" ইতিমধ্যেই আগে ব্যবহার করা হয়েছে। একই TrxID দুইবার জমা দেওয়া যাবে না।`,
+            detail: 'সমস্যাটি সার্ভারের নয় — আপনার নতুন পেমেন্টের TrxID দিন।',
+            trxKey,
+          });
           return;
         }
-
-        batch.set(doc(db, 'trxLocks', trxKey), {
-          trxKey,
-          uid: profile.uid,
-          txId,
-          method: effectiveSelectedId,
-          amount,
-          status: 'pending',
-          createdAt: serverTimestamp(),
-        });
-
-        batch.set(doc(db, 'transactions', txId), {
-          id: txId,
-          uid: profile.uid,
-          playerCode: profile.playerCode,
-          accountName: profile.displayName,
-          type: 'deposit',
-          amount,
-          method: effectiveSelectedId,
-          accountNumber: senderInput.trim() || effectiveSelectedConfig.receivingNumber,
-          trxReference: trxKey,
-          trxKey,
-          status: 'pending',
-          adminNote: 'Pending verification (awaiting Admin check)',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        batch.update(doc(db, 'users', profile.uid), {
-          pendingDepositTxId: txId,
-          lastTxId: txId,
-          updatedAt: serverTimestamp(),
-        });
-
-        await batch.commit();
-        setGatewayModalOpen(false);
-        setTrxInput('');
-        setSenderInput('');
-        setFeedback({
-          type: 'pending',
-          text: `TrxID "${trxKey}" (৳${amount.toLocaleString()}) submitted for verification. Balance will credit once confirmed.`,
-        });
+      } catch {
+        // Ignore recheck failure
       }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `trxLocks/${trxKey}`);
+
+      console.error('Deposit verify error:', err);
+      setVerifyPopup({
+        kind: 'server_error',
+        badge: 'সার্ভার সমস্যা',
+        title: 'রিকোয়েস্ট সম্পন্ন করা যায়নি',
+        message:
+          'সার্ভার বা ইন্টারনেট সংযোগের সমস্যার কারণে আপনার ডিপোজিট রিকোয়েস্ট জমা হয়নি। দয়া করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
+        detail: 'সমস্যাটি আপনার TrxID নয় — সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে।',
+        trxKey,
+      });
     } finally {
       setVerifying(false);
     }
+  };
+
+  const handleVerifyPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runVerification();
   };
 
   const parsedAmount = Math.max(0, Math.round(Number(amountInput) || 0));
@@ -1066,6 +1248,113 @@ export function DepositView({
                   )}
                 </button>
               </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* ==================== VERIFICATION RESULT POPUP (TrxID vs Server Problem) ==================== */}
+      {verifyPopup &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setVerifyPopup(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[380px] rounded-[26px] bg-[#07110E] border border-emerald-500/35 shadow-[0_24px_80px_rgba(0,0,0,0.8)] p-5 sm:p-6 text-center space-y-4"
+            >
+              <div className="flex justify-center">
+                <div
+                  className={`w-14 h-14 rounded-2xl flex items-center justify-center border ${
+                    verifyPopup.kind === 'success'
+                      ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-400'
+                      : verifyPopup.kind === 'server_pending'
+                        ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
+                        : verifyPopup.kind === 'server_error'
+                          ? 'bg-orange-500/15 border-orange-400/50 text-orange-300'
+                          : 'bg-red-500/15 border-red-400/50 text-red-400'
+                  }`}
+                >
+                  {verifyPopup.kind === 'success' ? (
+                    <CheckCircle2 className="w-8 h-8" />
+                  ) : verifyPopup.kind === 'server_pending' ? (
+                    <Clock className="w-8 h-8" />
+                  ) : verifyPopup.kind === 'server_error' ? (
+                    <ServerCrash className="w-8 h-8" />
+                  ) : verifyPopup.kind === 'invalid_trx' ? (
+                    <AlertTriangle className="w-8 h-8" />
+                  ) : (
+                    <ShieldAlert className="w-8 h-8" />
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                    verifyPopup.kind === 'success'
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : verifyPopup.kind === 'server_pending'
+                        ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                        : verifyPopup.kind === 'server_error'
+                          ? 'bg-orange-500/15 border-orange-400/40 text-orange-200'
+                          : 'bg-red-500/15 border-red-400/40 text-red-200'
+                  }`}
+                >
+                  {verifyPopup.badge}
+                </div>
+                <h3 className="text-lg font-extrabold text-white leading-snug">
+                  {verifyPopup.title}
+                </h3>
+                <p className="text-xs text-emerald-100/85 leading-relaxed">
+                  {verifyPopup.message}
+                </p>
+              </div>
+
+              {verifyPopup.detail && (
+                <div className="rounded-xl bg-[#040807]/90 border border-white/10 p-3 text-[11px] text-emerald-200/80 leading-relaxed">
+                  {verifyPopup.detail}
+                </div>
+              )}
+
+              <div className="space-y-2 pt-1">
+                {verifyPopup.suggestedTrxKey && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const suggested = verifyPopup.suggestedTrxKey!;
+                      setVerifyPopup(null);
+                      setTrxInput(suggested);
+                      void runVerification(suggested);
+                    }}
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-green-400 text-[#040807] text-xs font-extrabold cursor-pointer hover:brightness-110 transition-all"
+                  >
+                    সঠিক TrxID ({verifyPopup.suggestedTrxKey}) দিয়ে ভেরিফাই করুন
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setVerifyPopup(null)}
+                  className={`w-full min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                    verifyPopup.suggestedTrxKey
+                      ? 'bg-white/10 hover:bg-white/15 text-white border border-white/15'
+                      : verifyPopup.kind === 'success'
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-[#040807]'
+                        : verifyPopup.kind === 'server_pending'
+                          ? 'bg-amber-400 hover:bg-amber-300 text-[#040807]'
+                          : 'bg-white/10 hover:bg-white/15 text-white border border-white/15'
+                  }`}
+                >
+                  {verifyPopup.kind === 'success'
+                    ? 'ঠিক আছে'
+                    : verifyPopup.kind === 'server_pending'
+                      ? 'বুঝেছি (Pending)'
+                      : 'বন্ধ করুন'}
+                </button>
+              </div>
             </div>
           </div>,
           document.body

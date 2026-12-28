@@ -86,6 +86,7 @@ import {
   AppConfig,
   AppThemeId,
   ARENA_CATEGORIES,
+  BioRequest,
   DEFAULT_APP_CONFIG,
   DEFAULT_APP_LOGO_URL,
   DEFAULT_DEPOSIT_PRESETS,
@@ -93,6 +94,8 @@ import {
   GATEWAY_METHODS_META,
   GatewayMethodId,
   GatewayReceipt,
+  getBioColorClass,
+  getBioFontStyle,
   getCurrentMonthKey,
   getCurrentWeekKey,
   MODE_IMAGES,
@@ -178,12 +181,15 @@ export function AdminPanel({
     | 'matches'
     | 'match_payouts'
     | 'gateway'
-    | 'finance'
+    | 'deposits'
+    | 'withdrawals'
+    | 'bio_requests'
     | 'alerts'
     | 'settings'
   >('home');
   const [showGuide, setShowGuide] = useState(false);
   const [allTransactions, setAllTransactions] = useState<TransactionRecord[]>([]);
+  const [bioRequests, setBioRequests] = useState<BioRequest[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useBackHandler(section !== 'home', () => setSection('home'), 20);
@@ -256,7 +262,30 @@ export function AdminPanel({
     return () => unsub();
   }, [adminToken, isFirebaseAdmin]);
 
-  const pendingFinances = allTransactions.filter((t) => t.status === 'pending').length;
+  useEffect(() => {
+    if (!adminToken || !isFirebaseAdmin) return;
+    const unsub = onSnapshot(
+      collection(db, 'bioRequests'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as BioRequest), uid: d.id }))
+          .sort((a, b) => toTsMillis(b.updatedAt) - toTsMillis(a.updatedAt));
+        setBioRequests(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'bioRequests');
+      }
+    );
+    return () => unsub();
+  }, [adminToken, isFirebaseAdmin]);
+
+  const pendingDeposits = allTransactions.filter(
+    (t) => t.type === 'deposit' && t.status === 'pending'
+  ).length;
+  const pendingWithdrawals = allTransactions.filter(
+    (t) => t.type === 'withdrawal' && t.status === 'pending'
+  ).length;
+  const pendingBioRequests = bioRequests.filter((r) => r.status === 'pending').length;
 
   const startedMatchesCount = useMemo(() => {
     return tournaments.filter((t) => {
@@ -411,7 +440,9 @@ export function AdminPanel({
     matches: 'Add Matches',
     match_payouts: 'Match Payment',
     gateway: 'Gateway',
-    finance: 'Finance',
+    deposits: 'Deposit Requests',
+    withdrawals: 'Withdraw Requests',
+    bio_requests: 'Bio Requests',
     alerts: 'Broadcast',
     settings: 'Theme, Banner & Support',
   };
@@ -549,15 +580,38 @@ export function AdminPanel({
               </span>
             </button>
 
-            {/* 6. Finance (Withdraw / Deposits) */}
+            {/* 6. Deposit Requests */}
             <button
               type="button"
-              onClick={() => setSection('finance')}
+              onClick={() => setSection('deposits')}
               className="relative aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              {pendingFinances > 0 && (
+              {pendingDeposits > 0 && (
+                <span className="absolute top-2.5 right-2.5 min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-500 text-[#040807] text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                  {pendingDeposits}
+                </span>
+              )}
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <rect x="10" y="14" width="44" height="36" rx="7" fill="#10B981" />
+                <rect x="14" y="20" width="36" height="24" rx="4" fill="#D1FAE5" />
+                <path d="M32 23v14M26 32l6 6 6-6" stroke="#047857" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                <circle cx="48" cy="46" r="10" fill="#059669" />
+                <path d="M48 41v10M43 46h10" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Deposit
+              </span>
+            </button>
+
+            {/* 7. Withdraw Requests */}
+            <button
+              type="button"
+              onClick={() => setSection('withdrawals')}
+              className="relative aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
+            >
+              {pendingWithdrawals > 0 && (
                 <span className="absolute top-2.5 right-2.5 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
-                  {pendingFinances}
+                  {pendingWithdrawals}
                 </span>
               )}
               <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
@@ -569,7 +623,31 @@ export function AdminPanel({
                 <path d="M42 23.5v13M38.5 27.3c0-1.5 1.5-2.3 3.5-2.3s3.5.8 3.5 2.3-1.4 2.1-3.5 2.5c-2.1.4-3.5 1-3.5 2.5s1.5 2.3 3.5 2.3 3.5-.8 3.5-2.3" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
               </svg>
               <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
-                Finance
+                Withdraw
+              </span>
+            </button>
+
+            {/* 8. Bio Requests */}
+            <button
+              type="button"
+              onClick={() => setSection('bio_requests')}
+              className="relative aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
+            >
+              {pendingBioRequests > 0 && (
+                <span className="absolute top-2.5 right-2.5 min-w-[20px] h-5 px-1.5 rounded-full bg-fuchsia-500 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                  {pendingBioRequests}
+                </span>
+              )}
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <rect x="10" y="10" width="38" height="44" rx="7" fill="#A855F7" />
+                <rect x="16" y="18" width="26" height="5" rx="2.5" fill="#F3E8FF" />
+                <rect x="16" y="28" width="20" height="4" rx="2" fill="#E9D5FF" />
+                <rect x="16" y="36" width="14" height="4" rx="2" fill="#E9D5FF" />
+                <circle cx="45" cy="43" r="11" fill="#EC4899" />
+                <path d="M45 36.5l1.9 4 4.4.6-3.2 3.1.8 4.3-3.9-2.1-3.9 2.1.8-4.3-3.2-3.1 4.4-.6 1.9-4Z" fill="#FEF08A" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Bio Requests
               </span>
             </button>
 
@@ -782,8 +860,24 @@ export function AdminPanel({
         <AdminGatewaySection paymentMethods={paymentMethods} adminToken={adminToken} />
       )}
 
-      {section === 'finance' && (
-        <AdminFinanceSection transactions={allTransactions} players={players} />
+      {section === 'deposits' && (
+        <AdminFinanceSection
+          transactions={allTransactions}
+          players={players}
+          lockedType="deposit"
+        />
+      )}
+
+      {section === 'withdrawals' && (
+        <AdminFinanceSection
+          transactions={allTransactions}
+          players={players}
+          lockedType="withdrawal"
+        />
+      )}
+
+      {section === 'bio_requests' && (
+        <AdminBioRequestsSection bioRequests={bioRequests} players={players} />
       )}
 
       {section === 'alerts' && <AdminAlertsSection players={players} />}
@@ -3360,21 +3454,21 @@ function AdminMatchPaymentSection({
 function AdminFinanceSection({
   transactions,
   players,
+  lockedType,
 }: {
   transactions: TransactionRecord[];
   players: UserProfile[];
+  lockedType: 'deposit' | 'withdrawal';
 }) {
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
   const [processingId, setProcessingId] = useState<string | null>(null);
 
   const visibleTx = useMemo(() => {
-    const relevant = transactions.filter(
-      (t) => t.type === 'deposit' || t.type === 'withdrawal'
-    );
+    const relevant = transactions.filter((t) => t.type === lockedType);
     return filter === 'pending'
       ? relevant.filter((t) => t.status === 'pending')
       : relevant;
-  }, [transactions, filter]);
+  }, [transactions, filter, lockedType]);
 
   const handleDecision = async (
     tx: TransactionRecord,
@@ -3508,7 +3602,7 @@ function AdminFinanceSection({
     <div className="rounded-2xl glass-panel overflow-hidden">
       <div className="px-6 py-4 border-b border-emerald-500/20 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-sm font-bold text-white">
-          Deposit & Withdrawal Verification Queue
+          {lockedType === 'deposit' ? 'Deposit Verification Queue' : 'Withdrawal Payout Queue'}
         </h2>
         <div className="flex items-center gap-1 p-1 glass-subpanel rounded-xl">
           <button
@@ -3538,7 +3632,7 @@ function AdminFinanceSection({
 
       {visibleTx.length === 0 ? (
         <div className="p-8 text-center text-xs text-emerald-200/65">
-          No {filter === 'pending' ? 'pending' : ''} deposit or withdrawal requests.
+          No {filter === 'pending' ? 'pending' : ''} {lockedType} requests.
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -3616,6 +3710,233 @@ function AdminFinanceSection({
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminBioRequestsSection({
+  bioRequests,
+  players,
+}: {
+  bioRequests: BioRequest[];
+  players: UserProfile[];
+}) {
+  const [filter, setFilter] = useState<'pending' | 'all'>('pending');
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [processingUid, setProcessingUid] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const visibleRequests = useMemo(() => {
+    return filter === 'pending'
+      ? bioRequests.filter((r) => r.status === 'pending')
+      : bioRequests;
+  }, [bioRequests, filter]);
+
+  const handleApproveBio = async (req: BioRequest) => {
+    setProcessingUid(req.uid);
+    setFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'bioRequests', req.uid), {
+        status: 'approved',
+        rejectReason: '',
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', req.uid), {
+        bio: req.bio.slice(0, 50),
+        bioColor: req.bioColor,
+        bioFont: req.bioFont,
+        updatedAt: serverTimestamp(),
+      });
+      const notifId = generateSafeId('bio');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: req.uid,
+        title: 'Profile Bio Approved!'.slice(0, 80),
+        body: `Your bio "${req.bio}" has been approved by Admin and is now live on your profile!`.slice(0, 300),
+        category: 'system',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setFeedback(`Approved bio for ${req.displayName} (${req.playerCode}).`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `bioRequests/${req.uid}`);
+    } finally {
+      setProcessingUid(null);
+    }
+  };
+
+  const handleRejectBio = async (req: BioRequest) => {
+    const reason = (reasons[req.uid] || '').trim().slice(0, 200);
+    if (!reason) {
+      setFeedback('Please enter a short rejection reason before rejecting.');
+      return;
+    }
+    setProcessingUid(req.uid);
+    setFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'bioRequests', req.uid), {
+        status: 'rejected',
+        rejectReason: reason,
+        updatedAt: serverTimestamp(),
+      });
+      const notifId = generateSafeId('bio');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: req.uid,
+        title: 'Profile Bio Rejected'.slice(0, 80),
+        body: `Your bio request was rejected. Reason: ${reason}`.slice(0, 300),
+        category: 'system',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setReasons((prev) => ({ ...prev, [req.uid]: '' }));
+      setFeedback(`Rejected bio request for ${req.displayName}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `bioRequests/${req.uid}`);
+    } finally {
+      setProcessingUid(null);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl glass-panel overflow-hidden">
+      <div className="px-6 py-4 border-b border-emerald-500/20 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-fuchsia-400" />
+          <h2 className="text-sm font-bold text-white">Profile Bio Approval Queue</h2>
+        </div>
+        <div className="flex items-center gap-1 p-1 glass-subpanel rounded-xl">
+          <button
+            type="button"
+            onClick={() => setFilter('pending')}
+            className={`px-3 py-1.5 text-xs rounded-lg font-medium cursor-pointer ${
+              filter === 'pending'
+                ? 'bg-emerald-500 text-[#040807] font-semibold'
+                : 'text-emerald-100/70 hover:text-white'
+            }`}
+          >
+            Pending Only
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className={`px-3 py-1.5 text-xs rounded-lg font-medium cursor-pointer ${
+              filter === 'all'
+                ? 'bg-emerald-500 text-[#040807] font-semibold'
+                : 'text-emerald-100/70 hover:text-white'
+            }`}
+          >
+            All Requests
+          </button>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="mx-5 mt-4 p-3 rounded-xl bg-emerald-950/50 border border-emerald-400/35 text-xs text-emerald-200">
+          {feedback}
+        </div>
+      )}
+
+      {visibleRequests.length === 0 ? (
+        <div className="p-8 text-center text-xs text-emerald-200/65">
+          No {filter === 'pending' ? 'pending' : ''} bio requests right now.
+        </div>
+      ) : (
+        <div className="p-5 space-y-4">
+          {visibleRequests.map((req) => {
+            const player = players.find((p) => p.uid === req.uid);
+            const busy = processingUid === req.uid;
+            const colorClass = getBioColorClass(req.bioColor);
+            const fontStyle = getBioFontStyle(req.bioFont);
+            return (
+              <div
+                key={req.uid}
+                className="p-4 rounded-2xl glass-subpanel border border-emerald-500/20 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-extrabold text-white">{req.displayName}</div>
+                    <div className="text-[11px] text-emerald-300/80 tabular-nums">
+                      {req.playerCode} · {req.bio.length}/50 chars · {req.bioColor} / {req.bioFont}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                      req.status === 'approved'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : req.status === 'rejected'
+                          ? 'bg-red-500/20 text-red-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {req.status}
+                  </span>
+                </div>
+
+                {player?.bio && (
+                  <div className="text-[11px] text-emerald-200/65">
+                    Current live bio: <span className="text-white font-semibold">&ldquo;{player.bio}&rdquo;</span>
+                  </div>
+                )}
+
+                <div className="p-3.5 rounded-xl bg-[#040807]/90 border border-white/10 text-center">
+                  <p
+                    className={`text-base sm:text-lg leading-snug break-words ${colorClass} ${fontStyle.extraClass}`}
+                    style={{ fontFamily: fontStyle.fontFamily }}
+                  >
+                    {req.bio}
+                  </p>
+                </div>
+
+                {req.status === 'rejected' && req.rejectReason && (
+                  <div className="text-xs text-red-300">
+                    Rejected reason: <span className="font-semibold">{req.rejectReason}</span>
+                  </div>
+                )}
+
+                {req.status === 'pending' && (
+                  <div className="space-y-2.5 pt-1">
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={reasons[req.uid] || ''}
+                      onChange={(e) =>
+                        setReasons((prev) => ({ ...prev, [req.uid]: e.target.value }))
+                      }
+                      placeholder="Rejection reason (required if rejecting)..."
+                      className="w-full px-3 py-2 rounded-xl bg-[#040807]/85 border border-white/15 text-xs text-white placeholder:text-emerald-200/40 focus:outline-none focus:border-red-400"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleApproveBio(req)}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{busy ? 'Processing...' : 'Approve & Set Bio'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleRejectBio(req)}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-red-600 text-white text-xs font-extrabold hover:bg-red-500 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        <span>Reject</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

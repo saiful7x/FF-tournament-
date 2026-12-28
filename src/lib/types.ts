@@ -367,6 +367,109 @@ export const GATEWAY_METHODS_META: Array<{
   },
 ];
 
+export type BioColorId =
+  | 'emerald'
+  | 'cyan'
+  | 'gold'
+  | 'crimson'
+  | 'violet'
+  | 'pink'
+  | 'orange'
+  | 'white';
+
+export type BioFontId =
+  | 'rajdhani'
+  | 'orbitron'
+  | 'bebas'
+  | 'pacifico'
+  | 'playfair'
+  | 'mono';
+
+export const BIO_COLORS: Array<{
+  id: BioColorId;
+  label: string;
+  swatchClass: string;
+  textClass: string;
+}> = [
+  { id: 'emerald', label: 'Emerald', swatchClass: 'bg-emerald-400', textClass: 'text-emerald-300' },
+  { id: 'cyan', label: 'Neon Cyan', swatchClass: 'bg-cyan-400', textClass: 'text-cyan-300' },
+  { id: 'gold', label: 'Royal Gold', swatchClass: 'bg-amber-400', textClass: 'text-amber-300' },
+  { id: 'crimson', label: 'Crimson', swatchClass: 'bg-rose-500', textClass: 'text-rose-400' },
+  { id: 'violet', label: 'Violet', swatchClass: 'bg-violet-400', textClass: 'text-violet-300' },
+  { id: 'pink', label: 'Hot Pink', swatchClass: 'bg-pink-400', textClass: 'text-pink-300' },
+  { id: 'orange', label: 'Blaze', swatchClass: 'bg-orange-400', textClass: 'text-orange-300' },
+  { id: 'white', label: 'Pure Ice', swatchClass: 'bg-white', textClass: 'text-white' },
+];
+
+export const BIO_FONTS: Array<{
+  id: BioFontId;
+  label: string;
+  fontFamily: string;
+  extraClass: string;
+}> = [
+  { id: 'rajdhani', label: 'Tactical', fontFamily: "'Rajdhani', sans-serif", extraClass: 'font-bold tracking-wide' },
+  { id: 'orbitron', label: 'Cyber', fontFamily: "'Orbitron', sans-serif", extraClass: 'font-bold tracking-wider' },
+  { id: 'bebas', label: 'Poster', fontFamily: "'Bebas Neue', sans-serif", extraClass: 'tracking-widest text-[1.15em]' },
+  { id: 'pacifico', label: 'Script', fontFamily: "'Pacifico', cursive", extraClass: 'font-normal' },
+  { id: 'playfair', label: 'Royal', fontFamily: "'Playfair Display', serif", extraClass: 'italic font-semibold' },
+  { id: 'mono', label: 'Hacker', fontFamily: "'JetBrains Mono', monospace", extraClass: 'font-semibold' },
+];
+
+export function getBioColorClass(colorId?: string): string {
+  return BIO_COLORS.find((c) => c.id === colorId)?.textClass || 'text-emerald-200';
+}
+
+export function getBioFontStyle(fontId?: string): { fontFamily: string; extraClass: string } {
+  const found = BIO_FONTS.find((f) => f.id === fontId) || BIO_FONTS[0];
+  return { fontFamily: found.fontFamily, extraClass: found.extraClass };
+}
+
+export function isPlayerOnline(lastActiveAt: unknown, nowMs: number = Date.now()): boolean {
+  if (!lastActiveAt) return false;
+  let ms = 0;
+  if (typeof lastActiveAt === 'number') {
+    ms = lastActiveAt;
+  } else if (typeof lastActiveAt === 'string') {
+    ms = Date.parse(lastActiveAt) || 0;
+  } else if (typeof lastActiveAt === 'object' && lastActiveAt !== null) {
+    const maybe = lastActiveAt as { toMillis?: () => number; seconds?: number };
+    if (typeof maybe.toMillis === 'function') {
+      ms = maybe.toMillis();
+    } else if (typeof maybe.seconds === 'number') {
+      ms = maybe.seconds * 1000;
+    }
+  }
+  if (!ms) return false;
+  return nowMs - ms <= 5 * 60 * 1000;
+}
+
+export type BioRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface BioRequest {
+  uid: string;
+  playerCode: string;
+  displayName: string;
+  photoURL?: string;
+  bio: string;
+  bioColor: BioColorId;
+  bioFont: BioFontId;
+  status: BioRequestStatus;
+  rejectReason?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FollowRecord {
+  id: string;
+  followerUid: string;
+  targetUid: string;
+  followerCode: string;
+  followerName: string;
+  targetCode: string;
+  targetName: string;
+  createdAt?: unknown;
+}
+
 export interface UserProfile {
   uid: string;
   playerCode: string;
@@ -374,6 +477,11 @@ export interface UserProfile {
   ffIgn?: string;
   ffUid?: string;
   photoURL?: string;
+  bio?: string;
+  bioColor?: BioColorId;
+  bioFont?: BioFontId;
+  lastActiveAt?: unknown;
+  activeMatchIds?: string[];
   walletBalance: number;
   totalEarned: number;
   matchesPlayed: number;
@@ -540,6 +648,9 @@ export interface NotificationItem {
   title: string;
   body: string;
   category: NotificationCategory;
+  tournamentId?: string;
+  senderUid?: string;
+  senderName?: string;
   isRead: boolean;
   createdAt?: unknown;
 }

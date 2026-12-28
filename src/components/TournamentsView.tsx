@@ -29,15 +29,19 @@ import {
   Rocket,
   ScrollText,
   ShieldAlert,
+  Send,
   Skull,
   Trophy,
   User as UserIcon,
+  UserCheck,
+  UserPlus,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
 import { pushNavHistory, useBackHandler } from '../lib/backNavigation';
 import { MatchChatModal } from './MatchChatModal';
+import { SocialActions } from './PlayerProfileModal';
 import {
   db,
   generateSafeId,
@@ -50,6 +54,7 @@ import {
   ArenaCategoryId,
   DEFAULT_APP_CONFIG,
   getTournamentMatchNumber,
+  isPlayerOnline,
   normalizeExternalTelegramUrl,
   Registration,
   resolveTournamentSubMode,
@@ -79,6 +84,10 @@ interface TournamentsViewProps {
   onChangeArenaNav?: (next: ArenaNavState) => void;
   onNavigateDeposit: () => void;
   onNavigateProfile?: () => void;
+  social?: SocialActions;
+  onSelectPlayer?: (player: UserProfile) => void;
+  openMatchRequest?: { tournamentId: string; nonce: number } | null;
+  onClearOpenMatchRequest?: () => void;
 }
 
 type ArenaViewLevel = 'home' | 'subcategory' | 'matches';
@@ -162,6 +171,10 @@ export function TournamentsView({
   onChangeArenaNav,
   onNavigateDeposit,
   onNavigateProfile,
+  social,
+  onSelectPlayer,
+  openMatchRequest,
+  onClearOpenMatchRequest,
 }: TournamentsViewProps) {
   const [localArenaNav, setLocalArenaNav] = useState<ArenaNavState>({
     viewLevel: 'home',
@@ -247,6 +260,27 @@ export function TournamentsView({
     );
     return () => unsubs.forEach((u) => u());
   }, [tournaments, profile.uid]);
+
+  // Open a specific match modal when jumped from PlayerProfileModal or NotificationsDrawer
+  useEffect(() => {
+    if (!openMatchRequest) return;
+    const target = tournaments.find((t) => t.id === openMatchRequest.tournamentId);
+    if (!target) {
+      onClearOpenMatchRequest?.();
+      return;
+    }
+    const alreadyJoined = Boolean(myJoinedMap[target.id]);
+    const isOpen =
+      !hasMatchStarted(target, nowMs) && target.joinedCount < target.maxSlots;
+    const modalType: 'room' | 'join' | 'slots' = alreadyJoined
+      ? 'room'
+      : isOpen
+        ? 'join'
+        : 'slots';
+    pushNavHistory(`arena/${modalType}/${target.id.slice(0, 12)}`);
+    setActiveModal({ type: modalType, tournamentId: target.id });
+    onClearOpenMatchRequest?.();
+  }, [openMatchRequest, tournaments, myJoinedMap, nowMs, onClearOpenMatchRequest]);
 
   // Counts per subMode and category from active Firestore tournaments only (completed/cancelled hidden)
   const liveCountBySubMode = useMemo(() => {
@@ -1246,8 +1280,12 @@ export function TournamentsView({
           <MatchInteractionOverlay
             modeType={activeModal.type}
             tournament={activeModalTournament}
+            tournaments={tournaments}
+            players={players}
             profile={profile}
             nowMs={nowMs}
+            social={social}
+            onSelectPlayer={onSelectPlayer}
             onClose={() => setActiveModal(null)}
             onSwitchMode={(nextType) =>
               openModal({ type: nextType, tournamentId: activeModalTournament.id })
@@ -1270,16 +1308,24 @@ export function TournamentsView({
 function MatchInteractionOverlay({
   modeType,
   tournament,
+  tournaments,
+  players,
   profile,
   nowMs,
+  social,
+  onSelectPlayer,
   onClose,
   onSwitchMode,
   onNavigateDeposit,
 }: {
   modeType: 'slots' | 'room' | 'prizes' | 'join' | 'results' | 'rules';
   tournament: Tournament;
+  tournaments: Tournament[];
+  players: UserProfile[];
   profile: UserProfile;
   nowMs: number;
+  social?: SocialActions;
+  onSelectPlayer?: (player: UserProfile) => void;
   onClose: () => void;
   onSwitchMode: (next: 'slots' | 'room' | 'prizes' | 'join' | 'results' | 'rules') => void;
   onNavigateDeposit: () => void;
@@ -1287,6 +1333,9 @@ function MatchInteractionOverlay({
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [slotBookings, setSlotBookings] = useState<SlotBooking[]>([]);
   const [roomSecret, setRoomSecret] = useState<TournamentRoomSecret | null>(null);
+  const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
+  const [invitingUid, setInvitingUid] = useState<string | null>(null);
+  const [followBusyUid, setFollowBusyUid] = useState<string | null>(null);
 
   // 4-step Join Wizard state
   const [joinStep, setJoinStep] = useState<1 | 2 | 3 | 4>(1);
@@ -1501,11 +1550,21 @@ function MatchInteractionOverlay({
       const regRef = doc(db, 'tournaments', tournament.id, 'registrations', profile.uid);
 
       const nextBalance = Number((profile.walletBalance - tournament.entryFee).toFixed(2));
+      const activeIdSet = new Set(
+        tournaments
+          .filter((t) => t.status === 'upcoming' || t.status === 'live')
+          .map((t) => t.id)
+      );
+      const prevActiveIds = Array.isArray(profile.activeMatchIds)
+        ? profile.activeMatchIds.filter((id) => activeIdSet.has(id) && id !== tournament.id)
+        : [];
+      const nextActiveMatchIds = [...prevActiveIds, tournament.id].slice(-20);
 
       batch.update(userRef, {
         walletBalance: nextBalance,
         matchesPlayed: increment(1),
         lastMatchId: tournament.id,
+        activeMatchIds: nextActiveMatchIds,
         updatedAt: serverTimestamp(),
       });
 
@@ -1560,6 +1619,33 @@ function MatchInteractionOverlay({
       }
 
       await batch.commit();
+
+      // Fan out match-join notification to followers (cap at 20 for quota safety)
+      if (social && social.followerSet.size > 0) {
+        const followerUids = Array.from(social.followerSet).slice(0, 20);
+        try {
+          const notifBatch = writeBatch(db);
+          for (const followerUid of followerUids) {
+            const notifId = generateSafeId('mj');
+            notifBatch.set(doc(db, 'notifications', notifId), {
+              id: notifId,
+              targetUid: followerUid,
+              title: `${profile.displayName} joined a match!`.slice(0, 80),
+              body: `${profile.displayName} (${profile.playerCode}) joined "${tournament.title}" (Slot #${selectedSlot}). Tap to view or join!`.slice(0, 300),
+              category: 'match',
+              tournamentId: tournament.id,
+              senderUid: profile.uid,
+              senderName: profile.displayName.slice(0, 50),
+              isRead: false,
+              createdAt: serverTimestamp(),
+            });
+          }
+          await notifBatch.commit();
+        } catch {
+          // Never fail the completed paid match join if a follower alert hits a rule/limit
+        }
+      }
+
       onSwitchMode('room');
     } catch (err) {
       handleFirestoreError(
@@ -1570,6 +1656,125 @@ function MatchInteractionOverlay({
     } finally {
       setJoining(false);
     }
+  };
+
+  const mutualFriendsForInvite = useMemo(() => {
+    if (!social || social.mutualFriendSet.size === 0) return [];
+    const joinedSet = new Set(registrations.map((r) => r.uid));
+    return players.filter(
+      (p) =>
+        p.uid !== profile.uid &&
+        social.mutualFriendSet.has(p.uid) &&
+        !joinedSet.has(p.uid)
+    );
+  }, [players, profile.uid, registrations, social]);
+
+  const handleInviteMutualFriend = async (friend: UserProfile) => {
+    if (invitingUid || invitedFriendIds[friend.uid]) return;
+    setInvitingUid(friend.uid);
+    try {
+      const notifId = generateSafeId('inv');
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: friend.uid,
+        title: `Match Invite from ${profile.displayName}`.slice(0, 80),
+        body: `${profile.displayName} invited you to join "${tournament.title}" (Entry ৳${tournament.entryFee}, Prize ৳${tournament.prizePool}). Open to grab a slot!`.slice(0, 300),
+        category: 'match',
+        tournamentId: tournament.id,
+        senderUid: profile.uid,
+        senderName: profile.displayName.slice(0, 50),
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setInvitedFriendIds((prev) => ({ ...prev, [friend.uid]: true }));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `notifications/invite_${friend.uid}`);
+    } finally {
+      setInvitingUid(null);
+    }
+  };
+
+  const renderInviteFriendsBox = () => {
+    if (!myRegistration || tournament.status === 'completed' || tournament.status === 'cancelled') {
+      return null;
+    }
+    return (
+      <div className="rounded-2xl bg-[#040807]/85 border border-cyan-500/30 p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-cyan-300">
+            <Users className="w-3.5 h-3.5" />
+            <span>Invite Friends to Join</span>
+          </div>
+          <span className="text-[10px] text-cyan-200/70 tabular-nums font-semibold">
+            {mutualFriendsForInvite.length} Available
+          </span>
+        </div>
+
+        {mutualFriendsForInvite.length === 0 ? (
+          <div className="text-[11px] text-emerald-200/60 leading-relaxed">
+            শুধুমাত্র যারা একে অপরকে Follow করে Friends হয়েছেন, তাদেরই এই ম্যাচে Invite পাঠাতে পারবেন।
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+            {mutualFriendsForInvite.map((friend) => {
+              const online = isPlayerOnline(friend.lastActiveAt, nowMs);
+              const invited = Boolean(invitedFriendIds[friend.uid]);
+              const sending = invitingUid === friend.uid;
+              return (
+                <div
+                  key={friend.uid}
+                  className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/5 border border-white/10"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectPlayer?.(friend)}
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        online ? 'bg-emerald-400' : 'bg-slate-500'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">
+                        {friend.displayName}
+                      </div>
+                      <div className="text-[10px] text-emerald-200/60 tabular-nums">
+                        {friend.playerCode} · {online ? 'Online' : 'Offline'}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={invited || sending}
+                    onClick={() => void handleInviteMutualFriend(friend)}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors disabled:opacity-70 ${
+                      invited
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-cyan-400 text-[#040807] hover:bg-cyan-300'
+                    }`}
+                  >
+                    {invited ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>Invited</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3 h-3" />
+                        <span>{sending ? '...' : 'Invite'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
   };
 
   /* -------------------- 0. MATCH RULES BOTTOM SHEET -------------------- */
@@ -1888,6 +2093,8 @@ function MatchInteractionOverlay({
               </p>
             </div>
           )}
+
+          {renderInviteFriendsBox()}
         </div>
       </div>
     );
@@ -2004,44 +2211,104 @@ function MatchInteractionOverlay({
                 No players have booked a slot yet.
               </div>
             ) : (
-              <div className="space-y-2">
-                {sortedRegs.map((reg) => {
-                  const isMe = reg.uid === profile.uid;
-                  return (
-                    <div
-                      key={reg.uid}
-                      className={`p-3 rounded-xl border flex items-center justify-between gap-3 text-xs ${
-                        isMe
-                          ? 'bg-emerald-500/15 border-emerald-400 text-white'
-                          : 'bg-[#040807]/85 border-white/10 text-white'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-extrabold flex items-center justify-center tabular-nums shrink-0">
-                          {reg.slotNumber}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="font-bold truncate">
-                            {reg.ffIgn} {isMe && <span className="text-emerald-400">(You)</span>}
+              <div className="space-y-3">
+                {renderInviteFriendsBox()}
+                <div className="space-y-2">
+                  {sortedRegs.map((reg) => {
+                    const isMe = reg.uid === profile.uid;
+                    const playerObj =
+                      players.find((p) => p.uid === reg.uid) ||
+                      ({
+                        uid: reg.uid,
+                        playerCode: reg.playerCode,
+                        displayName: reg.accountName || reg.ffIgn,
+                        ffIgn: reg.ffIgn,
+                        ffUid: reg.ffUid,
+                        walletBalance: 0,
+                        totalEarned: 0,
+                        matchesPlayed: 0,
+                        wins: 0,
+                        kills: 0,
+                        isBlocked: false,
+                        role: 'player',
+                      } as UserProfile);
+                    const isMutual = social?.mutualFriendSet.has(reg.uid);
+                    const isFollowing = social?.followingSet.has(reg.uid);
+                    const isFollower = social?.followerSet.has(reg.uid);
+                    const busy = followBusyUid === reg.uid;
+
+                    return (
+                      <div
+                        key={reg.uid}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 text-xs ${
+                          isMe
+                            ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                            : 'bg-[#040807]/85 border-white/10 text-white'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectPlayer?.(playerObj)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <span className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-extrabold flex items-center justify-center tabular-nums shrink-0">
+                            {reg.slotNumber}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-bold truncate">
+                              {reg.ffIgn} {isMe && <span className="text-emerald-400">(You)</span>}
+                            </div>
+                            <div className="text-[11px] text-emerald-200/65 tabular-nums truncate">
+                              {reg.playerCode}
+                              {reg.partnerIgn ? ` · Partner: ${reg.partnerIgn}` : ''}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-emerald-200/65 tabular-nums">
-                            {reg.playerCode}
-                            {reg.partnerIgn ? ` · Partner: ${reg.partnerIgn}` : ''}
-                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {tournament.status === 'completed' && (
+                            <div className="text-right tabular-nums">
+                              <div className="font-bold text-amber-300">
+                                {reg.placement > 0 ? `#${reg.placement}` : '—'} · ৳{reg.prizeWon}
+                              </div>
+                              <div className="text-[11px] text-emerald-200/70">{reg.kills} Kills</div>
+                            </div>
+                          )}
+
+                          {!isMe && social && (
+                            isMutual ? (
+                              <span className="px-2 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 text-[10px] font-extrabold inline-flex items-center gap-1">
+                                <UserCheck className="w-3 h-3" />
+                                <span>Friend</span>
+                              </span>
+                            ) : isFollowing ? (
+                              <span className="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-emerald-200/80 text-[10px] font-bold">
+                                Following
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setFollowBusyUid(reg.uid);
+                                  try {
+                                    await social.onFollow(playerObj);
+                                  } finally {
+                                    setFollowBusyUid(null);
+                                  }
+                                }}
+                                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-emerald-500 text-[#040807] text-[10px] font-extrabold hover:bg-emerald-400 cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <UserPlus className="w-3 h-3" />
+                                <span>{busy ? '...' : isFollower ? 'Follow Back' : 'Follow'}</span>
+                              </button>
+                            )
+                          )}
                         </div>
                       </div>
-
-                      {tournament.status === 'completed' && (
-                        <div className="text-right shrink-0 tabular-nums">
-                          <div className="font-bold text-amber-300">
-                            {reg.placement > 0 ? `#${reg.placement}` : '—'} · ৳{reg.prizeWon}
-                          </div>
-                          <div className="text-[11px] text-emerald-200/70">{reg.kills} Kills</div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>

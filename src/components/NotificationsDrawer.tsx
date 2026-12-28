@@ -14,6 +14,7 @@ interface NotificationsDrawerProps {
   onMarkAllBroadcastsRead: (ids: string[]) => void;
   phonePermission: PhoneNotifPermission;
   onRequestPhonePermission: () => void;
+  onOpenMatch?: (tournamentId: string) => void;
 }
 
 export function NotificationsDrawer({
@@ -25,6 +26,7 @@ export function NotificationsDrawer({
   onMarkAllBroadcastsRead,
   phonePermission,
   onRequestPhonePermission,
+  onOpenMatch,
 }: NotificationsDrawerProps) {
   const markingIdsRef = useRef<Set<string>>(new Set());
 
@@ -133,6 +135,18 @@ export function NotificationsDrawer({
                   </span>
                 </div>
                 <p className="text-emerald-100/80 leading-relaxed">{item.body}</p>
+                {item.tournamentId && onOpenMatch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenMatch(item.tournamentId!);
+                    }}
+                    className="mt-1 min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-500 text-[#040807] text-[11px] font-extrabold hover:bg-emerald-400 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <span>Open Match &amp; Join</span>
+                  </button>
+                )}
               </div>
             ))
           )}

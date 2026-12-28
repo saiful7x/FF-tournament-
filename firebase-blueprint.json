@@ -11,6 +11,11 @@
         "ffIgn": { "type": "string", "maxLength": 40 },
         "ffUid": { "type": "string", "maxLength": 30 },
         "photoURL": { "type": "string", "maxLength": 500 },
+        "bio": { "type": "string", "maxLength": 50 },
+        "bioColor": { "type": "string", "enum": ["emerald", "cyan", "gold", "crimson", "violet", "pink", "orange", "white"] },
+        "bioFont": { "type": "string", "enum": ["rajdhani", "orbitron", "bebas", "pacifico", "playfair", "mono"] },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "activeMatchIds": { "type": "array", "description": "Up to 20 active joined tournament IDs shown on player profile." },
         "walletBalance": { "type": "number" },
         "totalEarned": { "type": "number" },
         "matchesPlayed": { "type": "number" },
@@ -333,10 +338,48 @@
         "title": { "type": "string", "minLength": 1, "maxLength": 80 },
         "body": { "type": "string", "minLength": 1, "maxLength": 300 },
         "category": { "type": "string", "enum": ["match", "finance", "security", "system"] },
+        "tournamentId": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 50 },
         "isRead": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "targetUid", "title", "body", "category", "isRead", "createdAt"]
+    },
+    "FollowRecord": {
+      "title": "FollowRecord",
+      "description": "Directional follow relationship between players; mutual follows become Friends.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followerCode": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "followerName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "targetCode": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "followerUid", "targetUid", "followerCode", "followerName", "targetCode", "targetName", "createdAt"]
+    },
+    "BioRequest": {
+      "title": "BioRequest",
+      "description": "Player-submitted styled profile bio pending admin approval or rejection.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerCode": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "bio": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "bioColor": { "type": "string", "enum": ["emerald", "cyan", "gold", "crimson", "violet", "pink", "orange", "white"] },
+        "bioFont": { "type": "string", "enum": ["rajdhani", "orbitron", "bebas", "pacifico", "playfair", "mono"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rejectReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "playerCode", "displayName", "bio", "bioColor", "bioFont", "status", "createdAt", "updatedAt"]
     },
     "AppConfig": {
       "title": "AppConfig",
@@ -479,6 +522,14 @@
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/NotificationItem" },
       "description": "User-targeted and broadcast notifications."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/FollowRecord" },
+      "description": "Directional player follow edges; mutual edges form Friends."
+    },
+    "/bioRequests/{userId}": {
+      "schema": { "$ref": "#/entities/BioRequest" },
+      "description": "Pending and reviewed styled profile bio requests moderated by Admin."
     },
     "/appSettings/{settingId}": {
       "schema": { "$ref": "#/entities/AppConfig" },

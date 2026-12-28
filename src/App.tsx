@@ -4,6 +4,7 @@ import { SocialLogin } from '@capgo/capacitor-social-login';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   limit,
@@ -12,7 +13,9 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   ArrowDownToLine,
@@ -43,8 +46,10 @@ import { AuthGate } from './components/AuthGate';
 import { BinaryRain } from './components/BinaryRain';
 import { AmbientLighting } from './components/CyberScene3D';
 import { DepositView } from './components/DepositView';
+import { FriendsView } from './components/FriendsView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
+import { PlayerProfileModal, SocialActions } from './components/PlayerProfileModal';
 import { ProfileView } from './components/ProfileView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SplashScreen } from './components/SplashScreen';
@@ -75,6 +80,7 @@ import {
   ArenaCategoryId,
   DEFAULT_APP_CONFIG,
   DEFAULT_APP_LOGO_URL,
+  FollowRecord,
   normalizeExternalTelegramUrl,
   NotificationItem,
   PaymentMethodConfig,
@@ -85,7 +91,7 @@ import {
   UserProfile,
 } from './lib/types';
 
-type ActiveTab = 'tournaments' | 'deposit' | 'leaderboard' | 'profile' | 'admin';
+type ActiveTab = 'tournaments' | 'deposit' | 'friends' | 'leaderboard' | 'profile' | 'admin';
 
 const SPLASH_CACHE_KEY = 'ffops_splash_config_cache_v1';
 const DARK_MODE_OVERRIDE_KEY = 'ffops_dark_mode_override_v1';
@@ -223,6 +229,13 @@ export default function App() {
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>([]);
+  const [followingRecords, setFollowingRecords] = useState<FollowRecord[]>([]);
+  const [followerRecords, setFollowerRecords] = useState<FollowRecord[]>([]);
+  const [selectedPlayerProfile, setSelectedPlayerProfile] = useState<UserProfile | null>(null);
+  const [openMatchRequest, setOpenMatchRequest] = useState<{
+    tournamentId: string;
+    nonce: number;
+  } | null>(null);
   const [appConfig, setAppConfig] = useState<AppConfig>(() => loadCachedAppConfig());
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() =>
     loadInitialDarkMode(loadCachedAppConfig())
@@ -649,8 +662,30 @@ export default function App() {
       }
     );
 
+    const unsubFollowing = onSnapshot(
+      query(collection(db, 'follows'), where('followerUid', '==', uid), limit(200)),
+      (snap) => {
+        setFollowingRecords(snap.docs.map((d) => d.data() as FollowRecord));
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'follows/following');
+      }
+    );
+
+    const unsubFollowers = onSnapshot(
+      query(collection(db, 'follows'), where('targetUid', '==', uid), limit(200)),
+      (snap) => {
+        setFollowerRecords(snap.docs.map((d) => d.data() as FollowRecord));
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'follows/followers');
+      }
+    );
+
     return () => {
       unsubAdminDoc();
+      unsubFollowing();
+      unsubFollowers();
       unsubProfile();
       unsubTournaments();
       unsubPlayers();
@@ -660,6 +695,100 @@ export default function App() {
       unsubAppSettings();
     };
   }, [authReady, firebaseUser?.uid]);
+
+  // Online / Offline heartbeat (writes lastActiveAt on mount & every 3 min while visible)
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || !profile?.uid) return;
+    const uid = firebaseUser.uid;
+    const ping = () => {
+      if (document.visibilityState !== 'visible') return;
+      updateDoc(doc(db, 'users', uid), {
+        lastActiveAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    };
+    ping();
+    const id = window.setInterval(ping, 180_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') ping();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [authReady, firebaseUser?.uid, profile?.uid]);
+
+  const followingSet = useMemo(
+    () => new Set(followingRecords.map((f) => f.targetUid)),
+    [followingRecords]
+  );
+
+  const followerSet = useMemo(
+    () => new Set(followerRecords.map((f) => f.followerUid)),
+    [followerRecords]
+  );
+
+  const mutualFriendSet = useMemo(() => {
+    const out = new Set<string>();
+    for (const targetUid of followingSet) {
+      if (followerSet.has(targetUid)) out.add(targetUid);
+    }
+    return out;
+  }, [followingSet, followerSet]);
+
+  const socialActions = useMemo<SocialActions>(
+    () => ({
+      followingSet,
+      followerSet,
+      mutualFriendSet,
+      onFollow: async (target: UserProfile) => {
+        if (!profile || target.uid === profile.uid) return;
+        const followId = `${profile.uid}_${target.uid}`;
+        try {
+          await setDoc(doc(db, 'follows', followId), {
+            id: followId,
+            followerUid: profile.uid,
+            targetUid: target.uid,
+            followerCode: profile.playerCode,
+            followerName: profile.displayName.slice(0, 50),
+            targetCode: target.playerCode,
+            targetName: target.displayName.slice(0, 50),
+            createdAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `follows/${followId}`);
+        }
+      },
+      onUnfollow: async (targetUid: string) => {
+        if (!profile) return;
+        const followId = `${profile.uid}_${targetUid}`;
+        try {
+          await deleteDoc(doc(db, 'follows', followId));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `follows/${followId}`);
+        }
+      },
+      onUnfriend: async (targetUid: string) => {
+        if (!profile) return;
+        try {
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'follows', `${profile.uid}_${targetUid}`));
+          batch.delete(doc(db, 'follows', `${targetUid}_${profile.uid}`));
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `follows/unfriend_${targetUid}`);
+        }
+      },
+    }),
+    [followingSet, followerSet, mutualFriendSet, profile]
+  );
+
+  const handleOpenMatchById = (tournamentId: string) => {
+    setActiveTab('tournaments');
+    pushNavHistory('arena');
+    setOpenMatchRequest({ tournamentId, nonce: Date.now() });
+  };
 
   // Only show broadcasts created on or after the user's account creation time.
   // Direct notifications addressed to this user's UID are always shown.
@@ -819,6 +948,7 @@ export default function App() {
   }> = [
     { key: 'tournaments', label: 'Arena', icon: Crosshair },
     { key: 'deposit', label: 'Deposit', icon: ArrowDownToLine },
+    { key: 'friends', label: 'Friends', icon: Users },
     { key: 'leaderboard', label: 'Ranks', icon: Trophy },
     { key: 'profile', label: 'Profile', icon: UserIcon },
     ...(isFirebaseAdmin
@@ -973,6 +1103,10 @@ export default function App() {
             onChangeArenaNav={setArenaNav}
             onNavigateDeposit={() => navigateTab('deposit')}
             onNavigateProfile={() => navigateTab('profile')}
+            social={socialActions}
+            onSelectPlayer={setSelectedPlayerProfile}
+            openMatchRequest={openMatchRequest}
+            onClearOpenMatchRequest={() => setOpenMatchRequest(null)}
           />
         )}
 
@@ -985,8 +1119,21 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'friends' && (
+          <FriendsView
+            profile={profile}
+            players={players}
+            social={socialActions}
+            onSelectPlayer={setSelectedPlayerProfile}
+          />
+        )}
+
         {activeTab === 'leaderboard' && (
-          <LeaderboardView profile={profile} players={players} />
+          <LeaderboardView
+            profile={profile}
+            players={players}
+            onSelectPlayer={setSelectedPlayerProfile}
+          />
         )}
 
         {activeTab === 'profile' && (
@@ -1083,8 +1230,8 @@ export default function App() {
         className="fixed bottom-0 left-0 right-0 z-40 bg-black/80 backdrop-blur-xl border-t border-emerald-500/25 shadow-[0_-12px_40px_rgba(0,0,0,0.65)]"
       >
         <div
-          className={`max-w-3xl mx-auto grid items-center h-16 px-1 ${
-            isFirebaseAdmin ? 'grid-cols-5' : 'grid-cols-4'
+          className={`max-w-3xl mx-auto grid items-center h-16 px-0.5 ${
+            isFirebaseAdmin ? 'grid-cols-6' : 'grid-cols-5'
           }`}
         >
           {navItems.map(({ key, label, icon: Icon }) => {
@@ -1506,7 +1653,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Notifications Drawer */}
+      {/* Notifications Drawer (Read-Only Inbox with 1-tap Open Match) */}
       <NotificationsDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -1516,6 +1663,17 @@ export default function App() {
         onMarkAllBroadcastsRead={handleMarkAllBroadcastsRead}
         phonePermission={phonePermission}
         onRequestPhonePermission={handleEnablePhoneNotifications}
+        onOpenMatch={handleOpenMatchById}
+      />
+
+      {/* Public Player Profile Modal */}
+      <PlayerProfileModal
+        player={selectedPlayerProfile}
+        currentUid={profile.uid}
+        tournaments={tournaments}
+        social={socialActions}
+        onClose={() => setSelectedPlayerProfile(null)}
+        onOpenMatch={handleOpenMatchById}
       />
     </div>
   );

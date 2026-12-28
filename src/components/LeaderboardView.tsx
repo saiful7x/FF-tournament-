@@ -13,6 +13,7 @@ import {
 interface LeaderboardViewProps {
   profile: UserProfile;
   players: UserProfile[];
+  onSelectPlayer?: (player: UserProfile) => void;
 }
 
 type LeaderboardPeriod = 'weekly' | 'monthly' | 'all_time';
@@ -66,7 +67,7 @@ function PlayerAvatar({
   );
 }
 
-export function LeaderboardView({ profile, players }: LeaderboardViewProps) {
+export function LeaderboardView({ profile, players, onSelectPlayer }: LeaderboardViewProps) {
   const [period, setPeriod] = useState<LeaderboardPeriod>('weekly');
   const [handleModalOpen, setHandleModalOpen] = useState(false);
   const [handleInput, setHandleInput] = useState((profile.displayName || '').slice(0, 15));
@@ -291,7 +292,10 @@ export function LeaderboardView({ profile, players }: LeaderboardViewProps) {
           <section className="pt-4 pb-2 px-1">
             <div className="grid grid-cols-3 gap-2 sm:gap-4 items-end">
               {/* Rank #2 (Left - Silver) */}
-              <div className="flex flex-col items-center text-center min-w-0 pb-1">
+              <div
+                onClick={() => top2 && onSelectPlayer?.(top2.player)}
+                className={`flex flex-col items-center text-center min-w-0 pb-1 ${top2 && onSelectPlayer ? 'cursor-pointer hover:scale-[1.03] transition-transform' : ''}`}
+              >
                 {top2 ? (
                   <>
                     <div className="relative mb-3">
@@ -329,7 +333,10 @@ export function LeaderboardView({ profile, players }: LeaderboardViewProps) {
               </div>
 
               {/* Rank #1 (Center - Elevated Gold + Crown) */}
-              <div className="flex flex-col items-center text-center min-w-0 -mt-2">
+              <div
+                onClick={() => top1 && onSelectPlayer?.(top1.player)}
+                className={`flex flex-col items-center text-center min-w-0 -mt-2 ${top1 && onSelectPlayer ? 'cursor-pointer hover:scale-[1.03] transition-transform' : ''}`}
+              >
                 {top1 && (
                   <>
                     <Crown className="w-8 h-8 sm:w-9 sm:h-9 text-[#f5c518] fill-[#f5c518] mb-1.5 drop-shadow-[0_0_12px_rgba(245,197,24,0.55)]" />
@@ -366,7 +373,10 @@ export function LeaderboardView({ profile, players }: LeaderboardViewProps) {
               </div>
 
               {/* Rank #3 (Right - Bronze) */}
-              <div className="flex flex-col items-center text-center min-w-0 pb-1">
+              <div
+                onClick={() => top3 && onSelectPlayer?.(top3.player)}
+                className={`flex flex-col items-center text-center min-w-0 pb-1 ${top3 && onSelectPlayer ? 'cursor-pointer hover:scale-[1.03] transition-transform' : ''}`}
+              >
                 {top3 ? (
                   <>
                     <div className="relative mb-3">
@@ -420,7 +430,10 @@ export function LeaderboardView({ profile, players }: LeaderboardViewProps) {
                   return (
                     <div
                       key={entry.player.uid}
+                      onClick={() => onSelectPlayer?.(entry.player)}
                       className={`px-4 py-3 rounded-2xl flex items-center gap-3 transition-colors ${
+                        onSelectPlayer ? 'cursor-pointer hover:border-emerald-400/50' : ''
+                      } ${
                         isSelf
                           ? 'bg-[#121006] border border-[#f5c518]/50'
                           : 'bg-[#0a0a0a] border border-white/[0.06]'

@@ -7,6 +7,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch,
@@ -39,7 +40,19 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import { AppConfig, ReferralRecord, TransactionRecord, UserProfile } from '../lib/types';
+import {
+  AppConfig,
+  BIO_COLORS,
+  BIO_FONTS,
+  BioColorId,
+  BioFontId,
+  BioRequest,
+  getBioColorClass,
+  getBioFontStyle,
+  ReferralRecord,
+  TransactionRecord,
+  UserProfile,
+} from '../lib/types';
 import { TiltCard3D } from './TiltCard3D';
 
 interface ProfileViewProps {
@@ -131,6 +144,15 @@ export function ProfileView({
   } | null>(null);
   const [referredFriends, setReferredFriends] = useState<ReferralRecord[]>([]);
 
+  // Stylish Bio Request State (Admin approval required for initial bio & every update)
+  const [bioRequest, setBioRequest] = useState<BioRequest | null>(null);
+  const [bioText, setBioText] = useState((profile.bio || '').slice(0, 50));
+  const [bioColor, setBioColor] = useState<BioColorId>(profile.bioColor || 'emerald');
+  const [bioFont, setBioFont] = useState<BioFontId>(profile.bioFont || 'rajdhani');
+  const [bioBusy, setBioBusy] = useState(false);
+  const [bioFeedback, setBioFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const bioInitializedRef = useState(() => ({ done: false }))[0];
+
   // Withdrawal Modal State
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [wMethod, setWMethod] = useState<'bkash' | 'nagad' | 'rocket'>('bkash');
@@ -161,6 +183,77 @@ export function ProfileView({
     );
     return () => unsub();
   }, [profile.uid]);
+
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'bioRequests', profile.uid),
+      (snap) => {
+        if (!snap.exists()) {
+          setBioRequest(null);
+          return;
+        }
+        const data = snap.data() as BioRequest;
+        setBioRequest(data);
+        if (!bioInitializedRef.done) {
+          bioInitializedRef.done = true;
+          setBioText((data.bio || profile.bio || '').slice(0, 50));
+          setBioColor(data.bioColor || profile.bioColor || 'emerald');
+          setBioFont(data.bioFont || profile.bioFont || 'rajdhani');
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [profile.uid, profile.bio, profile.bioColor, profile.bioFont, bioInitializedRef]);
+
+  const handleSubmitBioRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBioFeedback(null);
+    if (profile.isBlocked) {
+      setBioFeedback({ type: 'err', text: 'Blocked accounts cannot submit bio requests.' });
+      return;
+    }
+    const cleaned = bioText.trim().slice(0, 50);
+    if (cleaned.length < 1) {
+      setBioFeedback({ type: 'err', text: 'Please write a short bio (1–50 characters).' });
+      return;
+    }
+    setBioBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        uid: profile.uid,
+        playerCode: profile.playerCode,
+        displayName: profile.displayName,
+        bio: cleaned,
+        bioColor,
+        bioFont,
+        status: 'pending',
+        rejectReason: '',
+        updatedAt: serverTimestamp(),
+      };
+      if (profile.photoURL) {
+        payload.photoURL = profile.photoURL.slice(0, 500);
+      }
+      if (!bioRequest) {
+        payload.createdAt = serverTimestamp();
+      } else {
+        payload.createdAt = bioRequest.createdAt || serverTimestamp();
+      }
+      await setDoc(doc(db, 'bioRequests', profile.uid), payload);
+      setBioFeedback({
+        type: 'ok',
+        text: 'Bio রিকোয়েস্ট Admin-এর কাছে পাঠানো হয়েছে! Approve হলেই আপনার প্রোফাইলে সেট হয়ে যাবে।',
+      });
+    } catch (err) {
+      setBioFeedback({
+        type: 'err',
+        text: 'Bio রিকোয়েস্ট পাঠানো যায়নি। আবার চেষ্টা করুন।',
+      });
+      handleFirestoreError(err, OperationType.WRITE, `bioRequests/${profile.uid}`);
+    } finally {
+      setBioBusy(false);
+    }
+  };
 
   const winRate =
     profile.matchesPlayed > 0
@@ -449,6 +542,17 @@ export function ProfileView({
               </button>
             </div>
 
+            {profile.bio && profile.bio.trim().length > 0 && (
+              <div className="px-4 py-2.5 rounded-xl bg-[#040807]/55 border border-white/15">
+                <p
+                  className={`text-sm sm:text-base leading-snug break-words ${getBioColorClass(profile.bioColor)} ${getBioFontStyle(profile.bioFont).extraClass}`}
+                  style={{ fontFamily: getBioFontStyle(profile.bioFont).fontFamily }}
+                >
+                  {profile.bio}
+                </p>
+              </div>
+            )}
+
             {editingPhoto && (
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/15 text-xs">
                 <input
@@ -558,6 +662,158 @@ export function ProfileView({
               </div>
             </div>
           </div>
+
+          {/* Stylish Profile Bio Request Card (Max 50 chars, Admin Approval) */}
+          <form
+            onSubmit={handleSubmitBioRequest}
+            className="p-5 rounded-2xl glass-panel border border-emerald-500/25 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>Customize Bio</span>
+              </div>
+              {bioRequest?.status === 'pending' && (
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold">
+                  Pending Approval
+                </span>
+              )}
+              {bioRequest?.status === 'approved' && (
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-extrabold">
+                  Approved
+                </span>
+              )}
+              {bioRequest?.status === 'rejected' && (
+                <span className="px-2.5 py-0.5 rounded-full bg-red-500/20 border border-red-400/40 text-red-300 text-[10px] font-extrabold">
+                  Rejected
+                </span>
+              )}
+            </div>
+
+            <p className="text-[11px] text-emerald-200/70 leading-relaxed">
+              সর্বোচ্চ ৫০ অক্ষরের রঙিন ও স্টাইলিশ বায়ো সেট করুন। নতুন বায়ো বা আপডেট Admin Approve করলেই প্রোফাইলে দেখাবে।
+            </p>
+
+            {bioRequest?.status === 'rejected' && bioRequest.rejectReason && (
+              <div className="p-3 rounded-xl bg-red-950/55 border border-red-500/40 text-xs text-red-200 space-y-0.5">
+                <div className="font-bold text-red-300">Rejection Reason:</div>
+                <div>{bioRequest.rejectReason}</div>
+              </div>
+            )}
+
+            {bioRequest?.status === 'pending' && (
+              <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-400/35 text-[11px] text-amber-200">
+                আপনার পাঠানো বায়ো (<span className="font-bold">&ldquo;{bioRequest.bio}&rdquo;</span>) এখন Admin রিভিউতে আছে। চাইলে নতুন করে এডিট করে আবার পাঠাতে পারেন।
+              </div>
+            )}
+
+            {bioFeedback && (
+              <div
+                className={`p-3 rounded-xl border text-xs ${
+                  bioFeedback.type === 'ok'
+                    ? 'bg-emerald-950/55 border-emerald-400/40 text-emerald-200'
+                    : 'bg-red-950/55 border-red-500/40 text-red-300'
+                }`}
+              >
+                {bioFeedback.text}
+              </div>
+            )}
+
+            {/* Live Styled Preview */}
+            <div className="p-4 rounded-xl bg-[#040807]/90 border border-white/10 text-center space-y-1">
+              <div className="text-[10px] uppercase tracking-wider text-emerald-200/50 font-semibold">
+                Live Bio Preview
+              </div>
+              <p
+                className={`text-base sm:text-lg leading-snug break-words min-h-[28px] ${getBioColorClass(bioColor)} ${getBioFontStyle(bioFont).extraClass}`}
+                style={{ fontFamily: getBioFontStyle(bioFont).fontFamily }}
+              >
+                {bioText.trim() || 'Your stylish bio preview...'}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-emerald-100/80 font-semibold">Bio Text</span>
+                <span className="text-emerald-300/80 tabular-nums font-bold">
+                  {bioText.length}/50
+                </span>
+              </div>
+              <input
+                type="text"
+                maxLength={50}
+                value={bioText}
+                onChange={(e) => {
+                  setBioText(e.target.value.slice(0, 50));
+                  setBioFeedback(null);
+                }}
+                placeholder="Write your cool FF bio (max 50 chars)..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-xs sm:text-sm text-white placeholder:text-emerald-200/40 focus:outline-none focus:border-emerald-400"
+              />
+            </div>
+
+            {/* 8 Color Swatches */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-emerald-100/80">Bio Color</div>
+              <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                {BIO_COLORS.map((c) => {
+                  const selected = bioColor === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setBioColor(c.id)}
+                      title={c.label}
+                      className={`h-9 rounded-xl border-2 flex items-center justify-center transition-all cursor-pointer ${
+                        selected
+                          ? 'border-white scale-105 shadow-[0_0_12px_rgba(255,255,255,0.35)]'
+                          : 'border-white/15 opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <span className={`w-5 h-5 rounded-full ${c.swatchClass}`} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 6 Stylish Fonts */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-emerald-100/80">Bio Font Style</div>
+              <div className="grid grid-cols-3 gap-2">
+                {BIO_FONTS.map((f) => {
+                  const selected = bioFont === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setBioFont(f.id)}
+                      className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs transition-all cursor-pointer truncate ${
+                        selected
+                          ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                          : 'glass-subpanel border-white/10 text-emerald-100/75 hover:text-white'
+                      }`}
+                      style={{ fontFamily: f.fontFamily }}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={bioBusy || !bioText.trim() || profile.isBlocked}
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-extrabold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 shadow-[0_8px_22px_rgba(16,185,129,0.28)]"
+            >
+              {bioBusy
+                ? 'Sending Request...'
+                : profile.bio
+                  ? 'Request Bio Update'
+                  : 'Send Bio for Approval'}
+            </button>
+          </form>
         </div>
 
         {/* Right Column: YOUR LEVEL Progression Card + Referral Card + Editable Free Fire Identity */}

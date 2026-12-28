@@ -24,6 +24,7 @@ import {
 } from 'firebase/firestore';
 import {
   AlertTriangle,
+  ArrowLeft,
   Award,
   Ban,
   BellPlus,
@@ -171,6 +172,7 @@ export function AdminPanel({
   const [authBusy, setAuthBusy] = useState(false);
 
   const [section, setSection] = useState<
+    | 'home'
     | 'users'
     | 'admins'
     | 'matches'
@@ -179,12 +181,12 @@ export function AdminPanel({
     | 'finance'
     | 'alerts'
     | 'settings'
-  >('users');
+  >('home');
   const [showGuide, setShowGuide] = useState(false);
   const [allTransactions, setAllTransactions] = useState<TransactionRecord[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  useBackHandler(section !== 'users', () => setSection('users'), 20);
+  useBackHandler(section !== 'home', () => setSection('home'), 20);
   useBackHandler(showGuide, () => setShowGuide(false), 45);
 
   useEffect(() => {
@@ -403,183 +405,347 @@ export function AdminPanel({
     );
   }
 
+  const sectionTitleMap: Record<Exclude<typeof section, 'home'>, string> = {
+    users: 'Users & UID',
+    admins: 'Sub-Admins',
+    matches: 'Add Matches',
+    match_payouts: 'Match Payment',
+    gateway: 'Gateway',
+    finance: 'Finance',
+    alerts: 'Broadcast',
+    settings: 'Theme, Banner & Support',
+  };
+
   return (
     <div className="space-y-6">
-      <div className="p-5 rounded-2xl glass-panel space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs text-emerald-400 font-semibold">
-              <ShieldCheck className="w-4 h-4" />
-              <span>Admin Command Center · Session Verified</span>
+      {section === 'home' ? (
+        <div className="max-w-3xl mx-auto space-y-6 py-2">
+          {/* Centered Admin Panel Hero Icon + Title (Matches Reference Screenshot) */}
+          <div className="flex flex-col items-center justify-center text-center space-y-3 pt-1">
+            <div className="w-20 h-20 flex items-center justify-center" aria-hidden="true">
+              <svg viewBox="0 0 80 80" className="w-20 h-20 drop-shadow-md" fill="none">
+                <rect x="31" y="60" width="18" height="8" rx="2" fill="#475569" />
+                <rect x="20" y="66" width="40" height="5" rx="2.5" fill="#64748B" />
+                <rect x="8" y="10" width="64" height="52" rx="8" fill="#4F46E5" />
+                <rect x="13" y="15" width="54" height="42" rx="4" fill="#F1F5F9" />
+                <rect x="13" y="15" width="27" height="42" rx="4" fill="#E2E8F0" />
+                <circle cx="21" cy="24" r="2.6" fill="#EF4444" />
+                <rect x="27" y="22" width="9" height="4" rx="2" fill="#94A3B8" />
+                <circle cx="21" cy="34" r="2.6" fill="#3B82F6" />
+                <rect x="27" y="32" width="9" height="4" rx="2" fill="#94A3B8" />
+                <circle cx="21" cy="44" r="2.6" fill="#6366F1" />
+                <rect x="27" y="42" width="9" height="4" rx="2" fill="#94A3B8" />
+                <circle cx="53" cy="32" r="10" fill="#FB923C" />
+                <path d="M53 32 L53 22 A10 10 0 0 1 63 32 Z" fill="#10B981" />
+                <rect x="44" y="47" width="8" height="4" rx="2" fill="#FACC15" />
+                <rect x="55" y="47" width="8" height="4" rx="2" fill="#22C55E" />
+              </svg>
             </div>
-            <h1 className="text-xl font-bold text-white">
-              Tournament, User & Financial Operations
-            </h1>
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              <a
-                href="/admin/download"
-                download="index.html"
-                className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-cyan-500 text-[#040807] text-xs font-bold inline-flex items-center gap-1.5 hover:bg-cyan-400 transition-colors"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download index.html</span>
-              </a>
-              <a
-                href="/admin/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[36px] px-3.5 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-500/20 transition-colors"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open Web Console</span>
-              </a>
-            </div>
+            <h1 className="text-2xl font-extrabold text-white tracking-tight">Admin Panel</h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 p-1 glass-subpanel rounded-xl">
+          {/* 3-Column Rounded-Square Colorful Icon-Tile Grid (Preserves Every Admin Option) */}
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 sm:gap-4">
+            {/* 1. Users & UID */}
             <button
               type="button"
               onClick={() => setSection('users')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                section === 'users'
-                  ? 'bg-emerald-500 text-[#040807] font-semibold'
-                  : 'text-emerald-100/70 hover:text-white'
-              }`}
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              <Users className="w-3.5 h-3.5" />
-              <span>Users & UID</span>
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <circle cx="32" cy="32" r="26" fill="#FEF3C7" />
+                <circle cx="19" cy="27" r="6" fill="#FDBA74" />
+                <path d="M10 47c0-6 4-10 9-10s9 4 9 10" fill="#3B82F6" />
+                <circle cx="45" cy="27" r="6" fill="#D6A07A" />
+                <path d="M36 47c0-6 4-10 9-10s9 4 9 10" fill="#64748B" />
+                <circle cx="32" cy="24" r="7.5" fill="#FCD3A7" />
+                <path d="M24 23c0-5 4-8 8-8s8 3 8 8c-2-2-5-3-8-3s-6 1-8 3Z" fill="#475569" />
+                <path d="M19 52c0-7.5 5.5-12 13-12s13 4.5 13 12Z" fill="#1D4ED8" />
+                <path d="M30 40l2 8 2-8Z" fill="#EF4444" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Users
+              </span>
             </button>
+
+            {/* 2. Sub-Admins */}
             <button
               type="button"
               onClick={() => setSection('admins')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                section === 'admins'
-                  ? 'bg-emerald-500 text-[#040807] font-semibold'
-                  : 'text-emerald-100/70 hover:text-white'
-              }`}
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              <UserCog className="w-3.5 h-3.5" />
-              <span>Sub-Admins</span>
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <path d="M32 7L12 15v15c0 13 8.5 23 20 27 11.5-4 20-14 20-27V15L32 7Z" fill="#0EA5E9" />
+                <path d="M32 11L16 17.5V30c0 10.5 6.8 18.8 16 22.2V11Z" fill="#38BDF8" />
+                <path d="M32 20l3.2 6.8 7.5 1-5.4 5.2 1.3 7.4L32 36.8 25.4 40.4l1.3-7.4-5.4-5.2 7.5-1L32 20Z" fill="#FACC15" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Sub-Admins
+              </span>
             </button>
+
+            {/* 3. Add Matches */}
             <button
               type="button"
               onClick={() => setSection('matches')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                section === 'matches'
-                  ? 'bg-emerald-500 text-[#040807] font-semibold'
-                  : 'text-emerald-100/70 hover:text-white'
-              }`}
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              <Gamepad2 className="w-3.5 h-3.5" />
-              <span>Add Matches</span>
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <path d="M32 20c0-6 6-7 6-11H24" stroke="#475569" strokeWidth="3.5" strokeLinecap="round" />
+                <path d="M18 22h28c8 0 13 10 12 22-.7 7-6 9-10 5l-5-5H21l-5 5c-4 4-9.3 2-10-5-1-12 4-22 12-22Z" fill="#334155" />
+                <rect x="15" y="30" width="12" height="4" rx="1.5" fill="#F8FAFC" />
+                <rect x="19" y="26" width="4" height="12" rx="1.5" fill="#F8FAFC" />
+                <circle cx="43" cy="28" r="2.4" fill="#FACC15" />
+                <circle cx="49" cy="33" r="2.4" fill="#EF4444" />
+                <circle cx="38" cy="33" r="2.4" fill="#38BDF8" />
+                <circle cx="43" cy="38" r="2.4" fill="#10B981" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Matches
+              </span>
             </button>
+
+            {/* 4. Match Payment */}
             <button
               type="button"
               onClick={() => setSection('match_payouts')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                section === 'match_payouts'
-                  ? 'bg-emerald-500 text-[#040807] font-semibold'
-                  : 'text-emerald-100/70 hover:text-white'
-              }`}
+              className="relative aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              <Trophy className="w-3.5 h-3.5" />
-              <span>Match Payment ({startedMatchesCount})</span>
+              {startedMatchesCount > 0 && (
+                <span className="absolute top-2.5 right-2.5 min-w-[20px] h-5 px-1.5 rounded-full bg-amber-400 text-[#040807] text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                  {startedMatchesCount}
+                </span>
+              )}
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <path d="M18 16H11c0 10 4 16 11 16" stroke="#F59E0B" strokeWidth="4" strokeLinecap="round" />
+                <path d="M46 16h7c0 10-4 16-11 16" stroke="#F59E0B" strokeWidth="4" strokeLinecap="round" />
+                <path d="M18 12h28v17c0 8.5-6.3 15-14 15S18 37.5 18 29V12Z" fill="#FBBF24" />
+                <rect x="28" y="42" width="8" height="10" fill="#D97706" />
+                <rect x="19" y="51" width="26" height="6" rx="3" fill="#B45309" />
+                <circle cx="32" cy="25" r="7" fill="#FEF3C7" />
+                <path d="M32 20.5v9M29.5 23.2c0-1.1 1.1-1.7 2.5-1.7s2.5.6 2.5 1.7-1 1.6-2.5 1.8c-1.5.2-2.5.7-2.5 1.8s1.1 1.7 2.5 1.7 2.5-.6 2.5-1.7" stroke="#B45309" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Match Pay
+              </span>
             </button>
+
+            {/* 5. Gateway (Add Money / Auto Payment) */}
             <button
               type="button"
               onClick={() => setSection('gateway')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                section === 'gateway'
-                  ? 'bg-emerald-500 text-[#040807] font-semibold'
-                  : 'text-emerald-100/70 hover:text-white'
-              }`}
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Gateway</span>
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <rect x="12" y="13" width="38" height="14" rx="4" fill="#F59E0B" />
+                <rect x="10" y="20" width="44" height="30" rx="6" fill="#FB923C" />
+                <path d="M40 30h16v10H40a5 5 0 0 1 0-10Z" fill="#EA580C" />
+                <circle cx="43" cy="35" r="2.2" fill="#FEF3C7" />
+                <circle cx="17" cy="46" r="10.5" fill="#10B981" />
+                <path d="M17 41v10M12 46h10" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Gateway
+              </span>
             </button>
+
+            {/* 6. Finance (Withdraw / Deposits) */}
             <button
               type="button"
               onClick={() => setSection('finance')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                section === 'finance'
-                  ? 'bg-emerald-500 text-[#040807] font-semibold'
-                  : 'text-emerald-100/70 hover:text-white'
-              }`}
+              className="relative aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>Finance ({pendingFinances})</span>
+              {pendingFinances > 0 && (
+                <span className="absolute top-2.5 right-2.5 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                  {pendingFinances}
+                </span>
+              )}
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <rect x="10" y="9" width="28" height="46" rx="5" fill="#0EA5E9" />
+                <rect x="14" y="15" width="20" height="31" rx="2" fill="#E0F2FE" />
+                <circle cx="24" cy="50.5" r="1.8" fill="#E0F2FE" />
+                <circle cx="42" cy="30" r="13.5" fill="#0284C7" />
+                <circle cx="42" cy="30" r="10" fill="#38BDF8" />
+                <path d="M42 23.5v13M38.5 27.3c0-1.5 1.5-2.3 3.5-2.3s3.5.8 3.5 2.3-1.4 2.1-3.5 2.5c-2.1.4-3.5 1-3.5 2.5s1.5 2.3 3.5 2.3 3.5-.8 3.5-2.3" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Finance
+              </span>
             </button>
+
+            {/* 7. Broadcast (Notice) */}
             <button
               type="button"
               onClick={() => setSection('alerts')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                section === 'alerts'
-                  ? 'bg-emerald-500 text-[#040807] font-semibold'
-                  : 'text-emerald-100/70 hover:text-white'
-              }`}
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              <BellPlus className="w-3.5 h-3.5" />
-              <span>Broadcast</span>
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <path d="M22 39l4 13a2.5 2.5 0 0 0 4.8-1.4L27.5 39" fill="#FACC15" />
+                <path d="M13 30l28-14v32L13 36v-6Z" fill="#94A3B8" />
+                <path d="M38 16l6-3v38l-6-3V16Z" fill="#EF4444" />
+                <path d="M11 28h7v10h-7a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3Z" fill="#F97316" />
+                <path d="M49 24l6-4M51 32h7M49 40l6 4" stroke="#F97316" strokeWidth="3" strokeLinecap="round" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Notice
+              </span>
             </button>
+
+            {/* 8. Theme, Banner & Support (App Settings / Versions) */}
             <button
               type="button"
               onClick={() => setSection('settings')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                section === 'settings'
-                  ? 'bg-emerald-500 text-[#040807] font-semibold'
-                  : 'text-emerald-100/70 hover:text-white'
-              }`}
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              <Palette className="w-3.5 h-3.5" />
-              <span>Theme, Banner & Support</span>
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <rect x="11" y="11" width="19" height="19" rx="6" fill="#C084FC" />
+                <rect x="34" y="11" width="19" height="19" rx="9.5" fill="#F472B6" />
+                <rect x="11" y="34" width="19" height="19" rx="6" fill="#A855F7" />
+                <rect x="34" y="34" width="19" height="19" rx="6" fill="#F59E0B" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                App Setup
+              </span>
             </button>
+
+            {/* 9. Guide */}
             <button
               type="button"
               onClick={() => setShowGuide((v) => !v)}
-              className="min-h-[38px] px-3 py-1.5 text-xs text-emerald-100/80 hover:text-white flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              <HelpCircle className="w-3.5 h-3.5" />
-              <span>Guide</span>
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <circle cx="32" cy="32" r="24" fill="#EF4444" />
+                <path d="M27 22l16 10-16 10V22Z" fill="#FFFFFF" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Guide
+              </span>
             </button>
+
+            {/* 10. Open Web Console */}
+            <a
+              href="/admin/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
+            >
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <rect x="8" y="13" width="48" height="38" rx="7" fill="#06B6D4" />
+                <rect x="12" y="23" width="40" height="24" rx="3" fill="#ECFEFF" />
+                <circle cx="15" cy="18" r="2" fill="#FFFFFF" />
+                <circle cx="22" cy="18" r="2" fill="#FFFFFF" />
+                <circle cx="32" cy="35" r="8" stroke="#0891B2" strokeWidth="2.5" />
+                <path d="M24 35h16M32 27c2.5 2.5 2.5 13.5 0 16M32 27c-2.5 2.5-2.5 13.5 0 16" stroke="#0891B2" strokeWidth="2" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Web Panel
+              </span>
+            </a>
+
+            {/* 11. Download Standalone HTML */}
+            <a
+              href="/admin/download"
+              download="index.html"
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
+            >
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <rect x="10" y="12" width="44" height="36" rx="8" fill="#FDA4AF" />
+                <path d="M12 41l12-13 10 10 6-6 12 12v2a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4v-5Z" fill="#FB7185" />
+                <circle cx="42" cy="24" r="4" fill="#FFF1F2" />
+                <circle cx="45" cy="45" r="11" fill="#EC4899" />
+                <path d="M45 39v10M40.5 44.5L45 49l4.5-4.5" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Get HTML
+              </span>
+            </a>
+
+            {/* 12. Lock Session */}
             <button
               type="button"
               onClick={() => setAdminToken(null)}
-              className="min-h-[38px] px-3 py-1.5 text-xs text-red-400 hover:text-red-300 cursor-pointer whitespace-nowrap shrink-0"
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
             >
-              Lock
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <path d="M22 28v-8a10 10 0 0 1 20 0v8" stroke="#64748B" strokeWidth="5" strokeLinecap="round" />
+                <rect x="14" y="27" width="36" height="27" rx="7" fill="#EF4444" />
+                <circle cx="32" cy="39" r="4" fill="#FFFFFF" />
+                <path d="M32 42v6" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-red-400 leading-tight truncate max-w-full">
+                Lock
+              </span>
             </button>
           </div>
-        </div>
 
-        {showGuide && (
-          <div className="p-4 rounded-xl glass-subpanel grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-emerald-100/80">
-            <div>
-              <div className="text-emerald-400 font-semibold mb-1">1. Users & Sub-Admins</div>
-              <p className="leading-relaxed">
-                Search players by FF-XXXXXX ID, block/unban access, or create/promote Sub-Admin accounts that get full Admin Panel access on sign-in.
-              </p>
+          {showGuide && (
+            <div className="p-5 rounded-2xl glass-panel space-y-4 text-xs text-emerald-100/80">
+              <div className="flex items-center justify-between border-b border-emerald-500/20 pb-2">
+                <div className="font-bold text-white flex items-center gap-1.5">
+                  <HelpCircle className="w-4 h-4 text-emerald-400" />
+                  <span>Quick Admin Guide</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowGuide(false)}
+                  className="text-emerald-300 font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <div className="text-emerald-400 font-semibold mb-1">1. Users &amp; Sub-Admins</div>
+                  <p className="leading-relaxed">
+                    Search players by FF-XXXXXX ID, block/unban access, or create/promote Sub-Admin accounts that get full Admin Panel access on sign-in.
+                  </p>
+                </div>
+                <div>
+                  <div className="text-emerald-400 font-semibold mb-1">2. Add Matches &amp; Match Payment</div>
+                  <p className="leading-relaxed">
+                    Create or edit matches, set countdowns, and publish Room ID/Password in Matches. Once a match starts, send winner prizes and mark it Completed inside Match Pay.
+                  </p>
+                </div>
+                <div>
+                  <div className="text-emerald-400 font-semibold mb-1">3. Gateway &amp; 5% Referral Commission</div>
+                  <p className="leading-relaxed">
+                    Enable payment methods and sync TrxIDs. Only enabled channels appear in Deposit. Approved deposits credit 5% referral commission automatically.
+                  </p>
+                </div>
+                <div>
+                  <div className="text-emerald-400 font-semibold mb-1">4. App Theme, Banner &amp; Support</div>
+                  <p className="leading-relaxed">
+                    Switch the global app color theme, update the Arena banner photo, configure Telegram support, and manage the Welcome Popup live.
+                  </p>
+                </div>
+              </div>
             </div>
-            <div>
-              <div className="text-emerald-400 font-semibold mb-1">2. Add Matches &amp; Match Payment</div>
-              <p className="leading-relaxed">
-                Create or edit matches, set countdowns, and publish Room ID/Password in Add Matches. Once a match starts, send winner prizes and mark it Completed inside Match Payment.
-              </p>
-            </div>
-            <div>
-              <div className="text-emerald-400 font-semibold mb-1">3. Gateway & 5% Referral Commission</div>
-              <p className="leading-relaxed">
-                Enable payment methods and sync TrxIDs. Only enabled channels appear in Deposit. Approved deposits credit 5% referral commission automatically.
-              </p>
-            </div>
-            <div>
-              <div className="text-emerald-400 font-semibold mb-1">4. App Theme, Banner & Support</div>
-              <p className="leading-relaxed">
-                Switch the global app color theme, update the Arena banner photo, configure Telegram support, and manage the Welcome Popup live.
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl glass-panel">
+          <button
+            type="button"
+            onClick={() => setSection('home')}
+            className="min-h-[40px] px-3 py-1.5 rounded-xl glass-subpanel text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer hover:brightness-110 transition-all shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+          <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
+            {sectionTitleMap[section]}
+          </h2>
+          <button
+            type="button"
+            onClick={() => setAdminToken(null)}
+            className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold text-red-400 hover:bg-red-500/10 cursor-pointer shrink-0 inline-flex items-center gap-1"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>Lock</span>
+          </button>
+        </div>
+      )}
 
       {section === 'users' && (
         <AdminUsersSection players={players} allTransactions={allTransactions} />

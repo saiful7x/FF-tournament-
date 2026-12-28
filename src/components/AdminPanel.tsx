@@ -4113,17 +4113,17 @@ function AdminGatewaySection({
         {isLocalNativeOrigin && (
           <div className="p-3.5 rounded-xl bg-amber-950/50 border border-amber-400/40 space-y-2">
             <div className="text-[11px] font-bold text-amber-200">
-              আপনি APK থেকে দেখছেন — আপনার Published Server URL বসান (404 বন্ধ করতে)
+              আপনি APK থেকে দেখছেন — আপনার Cloudflare Worker বা Live Server URL বসান
             </div>
             <input
               type="url"
               value={customWebhookBase}
               onChange={(e) => handleCustomBaseChange(e.target.value)}
-              placeholder="https://your-published-app.run.app"
+              placeholder="https://ff-tour-sms.your-name.workers.dev"
               className="w-full px-3 py-2 rounded-lg bg-[#040807]/90 border border-amber-400/35 text-white text-[11px] focus:outline-none focus:border-amber-300"
             />
             <p className="text-[10px] text-amber-100/75 leading-relaxed">
-              <strong>HTTP 404</strong> মানে হলো <code className="text-amber-200">ais-pre-...</code> লিংকে সার্ভার এখনো <strong>Publish</strong> করা হয়নি, আর <code className="text-amber-200">ais-dev-...</code> লিংক বাইরের অ্যাপকে লগইন পেজে পাঠিয়ে দেয়। AI Studio থেকে অ্যাপটি <strong>Publish</strong> করে সেই পাবলিক URL এখানে দিন এবং SMS Forwarder-এ <strong>POST</strong> সিলেক্ট করুন।
+              ফ্রি ও কার্ড ছাড়া ২৪/৭ চালাতে <code className="text-amber-200">cloudflare-worker/sms-webhook-worker.js</code> ফাইলটি Cloudflare Workers-এ ডিপ্লয় করে আপনার <code className="text-amber-200">workers.dev</code> URL এখানে দিন এবং SMS Forwarder-এ <strong>POST</strong> সিলেক্ট করুন।
             </p>
           </div>
         )}

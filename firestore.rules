@@ -407,6 +407,31 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidFriendInvite(data) {
+      return data.keys().hasAll([
+          'id', 'fromUid', 'fromName', 'fromCode', 'toUid', 'toName',
+          'tournamentId', 'tournamentTitle', 'entryFee', 'prizePool',
+          'isRead', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fromUid', 'fromName', 'fromCode', 'toUid', 'toName',
+          'tournamentId', 'tournamentTitle', 'entryFee', 'prizePool',
+          'isRead', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.fromUid) &&
+        data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 50 &&
+        data.fromCode is string && data.fromCode.size() >= 4 && data.fromCode.size() <= 20 &&
+        isValidId(data.toUid) &&
+        data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 50 &&
+        isValidId(data.tournamentId) &&
+        data.tournamentTitle is string && data.tournamentTitle.size() >= 1 && data.tournamentTitle.size() <= 80 &&
+        data.entryFee is number && data.entryFee >= 0 && data.entryFee <= 100000 &&
+        data.prizePool is number && data.prizePool >= 0 && data.prizePool <= 10000000 &&
+        data.isRead is bool &&
+        data.createdAt is timestamp;
+    }
+
     function isValidAppConfig(data) {
       return data.keys().hasAll([
           'supportTelegram', 'welcomeTitle', 'welcomeBody',
@@ -429,6 +454,8 @@ service cloud.firestore {
           'appUpdateTitle', 'appUpdateBody', 'appUpdateUrl',
           'appMaintenanceEnabled', 'appMaintenanceTitle',
           'appMaintenanceReason', 'appMaintenanceReopenIso',
+          'devName', 'devRole', 'devPhotoUrl', 'devBio',
+          'devTelegram', 'devWhatsapp', 'devEmail', 'devWebsite', 'devYoutube',
           'updatedAt'
         ]) &&
         data.supportTelegram is string && data.supportTelegram.size() <= 64 &&
@@ -488,6 +515,15 @@ service cloud.firestore {
         (!('appMaintenanceTitle' in data) || (data.appMaintenanceTitle is string && data.appMaintenanceTitle.size() <= 120)) &&
         (!('appMaintenanceReason' in data) || (data.appMaintenanceReason is string && data.appMaintenanceReason.size() <= 1000)) &&
         (!('appMaintenanceReopenIso' in data) || (data.appMaintenanceReopenIso is string && data.appMaintenanceReopenIso.size() <= 40)) &&
+        (!('devName' in data) || (data.devName is string && data.devName.size() <= 60)) &&
+        (!('devRole' in data) || (data.devRole is string && data.devRole.size() <= 60)) &&
+        (!('devPhotoUrl' in data) || (data.devPhotoUrl is string && data.devPhotoUrl.size() <= 500)) &&
+        (!('devBio' in data) || (data.devBio is string && data.devBio.size() <= 400)) &&
+        (!('devTelegram' in data) || (data.devTelegram is string && data.devTelegram.size() <= 100)) &&
+        (!('devWhatsapp' in data) || (data.devWhatsapp is string && data.devWhatsapp.size() <= 40)) &&
+        (!('devEmail' in data) || (data.devEmail is string && data.devEmail.size() <= 120)) &&
+        (!('devWebsite' in data) || (data.devWebsite is string && data.devWebsite.size() <= 200)) &&
+        (!('devYoutube' in data) || (data.devYoutube is string && data.devYoutube.size() <= 200)) &&
         data.updatedAt is timestamp;
     }
 
@@ -1227,6 +1263,43 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(userId) && isVerified() && (isAdmin() || isOwner(userId));
+    }
+
+    // Mutual-friend Match Invites delivered strictly to Friend Inbox
+    match /friendInvites/{inviteId} {
+      allow get, list: if isVerified() && (
+        isAdmin() ||
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid == request.auth.uid
+      );
+
+      allow create: if isValidId(inviteId) &&
+        isNotBlocked() &&
+        isValidFriendInvite(incoming()) &&
+        incoming().id == inviteId &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().toUid != request.auth.uid &&
+        incoming().isRead == false &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/tournaments/$(incoming().tournamentId)) &&
+        exists(/databases/$(database)/documents/follows/$(incoming().fromUid + '_' + incoming().toUid)) &&
+        exists(/databases/$(database)/documents/follows/$(incoming().toUid + '_' + incoming().fromUid));
+
+      allow update: if isValidId(inviteId) &&
+        isVerified() &&
+        isValidFriendInvite(incoming()) &&
+        existing().toUid == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().fromUid == existing().fromUid &&
+        incoming().toUid == existing().toUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+
+      allow delete: if isValidId(inviteId) && isVerified() && (
+        isAdmin() ||
+        existing().fromUid == request.auth.uid ||
+        existing().toUid == request.auth.uid
+      );
     }
   }
 }

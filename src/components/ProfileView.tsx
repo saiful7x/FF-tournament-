@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   collection,
   doc,
@@ -16,21 +17,30 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Award,
+  BarChart3,
   Camera,
   Check,
+  ChevronRight,
+  Code2,
   Copy,
-  Crosshair,
+  Edit3,
+  ExternalLink,
   Gift,
+  Globe,
   Lock,
+  LogOut,
+  Mail,
+  MessageCircle,
   Save,
+  Send,
   ShieldAlert,
   Sparkles,
   Unlock,
   User as UserIcon,
-  UserCheck,
   Users,
   Wallet,
   X,
+  Youtube,
   Zap,
 } from 'lucide-react';
 import { pushNavHistory, useBackHandler } from '../lib/backNavigation';
@@ -49,11 +59,12 @@ import {
   BioRequest,
   getBioColorClass,
   getBioFontStyle,
+  normalizeExternalTelegramUrl,
   ReferralRecord,
+  sanitizeDisplayImageUrl,
   TransactionRecord,
   UserProfile,
 } from '../lib/types';
-import { TiltCard3D } from './TiltCard3D';
 
 interface ProfileViewProps {
   profile: UserProfile;
@@ -61,7 +72,19 @@ interface ProfileViewProps {
   transactions: TransactionRecord[];
   appConfig: AppConfig;
   onNavigateDeposit: () => void;
+  onNavigateLeaderboard?: () => void;
+  onSignOut?: () => void;
 }
+
+type ProfileModalKey =
+  | null
+  | 'edit'
+  | 'wallet'
+  | 'bio'
+  | 'level'
+  | 'referral'
+  | 'developer'
+  | 'withdraw';
 
 const LEVEL_TIERS = [
   { level: 1, title: 'Striker Level 1', threshold: 200, perk: 'Priority Solo Slot' },
@@ -94,13 +117,99 @@ function isTimestampToday(val: unknown): boolean {
   );
 }
 
+function normalizeSafeHttpUrl(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeWhatsappUrl(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return normalizeSafeHttpUrl(trimmed);
+  const digits = trimmed.replace(/[^0-9]/g, '');
+  if (digits.length >= 8 && digits.length <= 16) {
+    return `https://wa.me/${digits}`;
+  }
+  return null;
+}
+
+function ProfileSheet({
+  open,
+  title,
+  subtitle,
+  icon,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  subtitle?: string;
+  icon: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  if (!open || typeof document === 'undefined') return null;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#070b0a] border border-emerald-500/30 shadow-[0_24px_80px_rgba(0,0,0,0.92)] overflow-hidden max-h-[90dvh] flex flex-col"
+      >
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
+              {icon}
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-extrabold text-white truncate">{title}</h2>
+              {subtitle && (
+                <p className="text-[11px] text-emerald-200/60 truncate">{subtitle}</p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-emerald-200/70 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          {children}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 export function ProfileView({
   profile,
   email,
   transactions,
   appConfig,
   onNavigateDeposit,
+  onNavigateLeaderboard,
+  onSignOut,
 }: ProfileViewProps) {
+  const [activeModal, setActiveModal] = useState<ProfileModalKey>(null);
+
   const minWithdrawal = Math.max(10, Math.round(Number(appConfig.minWithdrawal ?? 50)));
   const dailyLimitCount = Math.max(0, Math.round(Number(appConfig.dailyWithdrawLimitCount ?? 0)));
   const dailyLimitAmount = Math.max(0, Math.round(Number(appConfig.dailyWithdrawLimitAmount ?? 0)));
@@ -124,11 +233,13 @@ export function ProfileView({
       : Infinity;
   const dailyAmountReached = dailyLimitAmount > 0 && dailyAmountRemaining < minWithdrawal;
   const dailyLimitBlocked = dailyCountReached || dailyAmountReached;
+
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [ffIgn, setFfIgn] = useState(profile.ffIgn || '');
   const [ffUid, setFfUid] = useState(profile.ffUid || '');
   const [photoUrlInput, setPhotoUrlInput] = useState(profile.photoURL || '');
-  const [editingPhoto, setEditingPhoto] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [devAvatarFailed, setDevAvatarFailed] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
@@ -144,7 +255,7 @@ export function ProfileView({
   } | null>(null);
   const [referredFriends, setReferredFriends] = useState<ReferralRecord[]>([]);
 
-  // Stylish Bio Request State (Admin approval required for initial bio & every update)
+  // Stylish Bio Request State (Admin approval required)
   const [bioRequest, setBioRequest] = useState<BioRequest | null>(null);
   const [bioText, setBioText] = useState((profile.bio || '').slice(0, 50));
   const [bioColor, setBioColor] = useState<BioColorId>(profile.bioColor || 'emerald');
@@ -153,17 +264,39 @@ export function ProfileView({
   const [bioFeedback, setBioFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const bioInitializedRef = useState(() => ({ done: false }))[0];
 
-  // Withdrawal Modal State
-  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  // Withdrawal State
   const [wMethod, setWMethod] = useState<'bkash' | 'nagad' | 'rocket'>('bkash');
   const [wAmount, setWAmount] = useState(String(minWithdrawal));
   const [wNumber, setWNumber] = useState('');
   const [wBusy, setWBusy] = useState(false);
-  const [wFeedback, setWFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
-    null
+  const [wFeedback, setWFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useBackHandler(
+    activeModal !== null && !wBusy && !saving && !bioBusy,
+    () => {
+      if (activeModal === 'withdraw') {
+        setActiveModal('wallet');
+      } else {
+        setActiveModal(null);
+      }
+    },
+    55
   );
 
-  useBackHandler(withdrawOpen && !wBusy, () => setWithdrawOpen(false), 45);
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [profile.photoURL]);
+
+  useEffect(() => {
+    setDevAvatarFailed(false);
+  }, [appConfig.devPhotoUrl]);
+
+  useEffect(() => {
+    setDisplayName(profile.displayName);
+    setFfIgn(profile.ffIgn || '');
+    setFfUid(profile.ffUid || '');
+    setPhotoUrlInput(profile.photoURL || '');
+  }, [profile.displayName, profile.ffIgn, profile.ffUid, profile.photoURL]);
 
   useEffect(() => {
     const q = query(
@@ -206,6 +339,86 @@ export function ProfileView({
     return () => unsub();
   }, [profile.uid, profile.bio, profile.bioColor, profile.bioFont, bioInitializedRef]);
 
+  const openModal = (key: ProfileModalKey) => {
+    if (key) {
+      pushNavHistory(`profile/${key}`);
+    }
+    setActiveModal(key);
+  };
+
+  const levelInfo = useMemo(() => {
+    const earned = Number(profile.totalEarned || 0);
+    let currentLabel = 'Starter';
+    let nextTier = LEVEL_TIERS[0];
+
+    for (const tier of LEVEL_TIERS) {
+      if (earned >= tier.threshold) {
+        currentLabel = tier.title;
+      } else {
+        nextTier = tier;
+        break;
+      }
+    }
+
+    const isMax = earned >= LEVEL_TIERS[LEVEL_TIERS.length - 1].threshold;
+    const targetAmount = isMax ? LEVEL_TIERS[LEVEL_TIERS.length - 1].threshold : nextTier.threshold;
+    const pct = Math.min(100, Math.round((earned / targetAmount) * 100));
+    const remaining = Math.max(0, targetAmount - earned);
+
+    return { currentLabel, nextTier, targetAmount, pct, remaining, isMax, earned };
+  }, [profile.totalEarned]);
+
+  const winRate =
+    profile.matchesPlayed > 0
+      ? Math.round((profile.wins / profile.matchesPlayed) * 100)
+      : 0;
+
+  const kdRatio =
+    profile.matchesPlayed > 0
+      ? (profile.kills / profile.matchesPlayed).toFixed(2)
+      : '0.00';
+
+  const copyPlayerCode = async () => {
+    try {
+      await navigator.clipboard.writeText(profile.playerCode);
+      setCopiedUid(true);
+      window.setTimeout(() => setCopiedUid(false), 1500);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const copyReferralCode = async () => {
+    try {
+      await navigator.clipboard.writeText(profile.playerCode);
+      setCopiedRefCode(true);
+      window.setTimeout(() => setCopiedRefCode(false), 1500);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!displayName.trim()) return;
+    setSaving(true);
+    try {
+      await updateDoc(doc(db, 'users', profile.uid), {
+        displayName: displayName.trim().slice(0, 50),
+        ffIgn: ffIgn.trim().slice(0, 40),
+        ffUid: ffUid.trim().slice(0, 30),
+        photoURL: photoUrlInput.trim().slice(0, 500),
+        updatedAt: serverTimestamp(),
+      });
+      setSavedToast(true);
+      window.setTimeout(() => setSavedToast(false), 2000);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSubmitBioRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     setBioFeedback(null);
@@ -230,14 +443,10 @@ export function ProfileView({
         status: 'pending',
         rejectReason: '',
         updatedAt: serverTimestamp(),
+        createdAt: bioRequest?.createdAt || serverTimestamp(),
       };
       if (profile.photoURL) {
         payload.photoURL = profile.photoURL.slice(0, 500);
-      }
-      if (!bioRequest) {
-        payload.createdAt = serverTimestamp();
-      } else {
-        payload.createdAt = bioRequest.createdAt || serverTimestamp();
       }
       await setDoc(doc(db, 'bioRequests', profile.uid), payload);
       setBioFeedback({
@@ -255,62 +464,9 @@ export function ProfileView({
     }
   };
 
-  const winRate =
-    profile.matchesPlayed > 0
-      ? Math.round((profile.wins / profile.matchesPlayed) * 100)
-      : 0;
-
-  const kdRatio =
-    profile.matchesPlayed > 0
-      ? (profile.kills / profile.matchesPlayed).toFixed(2)
-      : '0.00';
-
-  const levelInfo = useMemo(() => {
-    const earned = Number(profile.totalEarned || 0);
-    let currentLabel = 'Starter';
-    let nextTier = LEVEL_TIERS[0];
-
-    for (const tier of LEVEL_TIERS) {
-      if (earned >= tier.threshold) {
-        currentLabel = tier.title;
-      } else {
-        nextTier = tier;
-        break;
-      }
-    }
-
-    const isMax = earned >= LEVEL_TIERS[LEVEL_TIERS.length - 1].threshold;
-    const targetAmount = isMax ? LEVEL_TIERS[LEVEL_TIERS.length - 1].threshold : nextTier.threshold;
-    const pct = Math.min(100, Math.round((earned / targetAmount) * 100));
-    const remaining = Math.max(0, targetAmount - earned);
-
-    return { currentLabel, nextTier, targetAmount, pct, remaining, isMax, earned };
-  }, [profile.totalEarned]);
-
-  const copyPlayerCode = async () => {
-    try {
-      await navigator.clipboard.writeText(profile.playerCode);
-      setCopiedUid(true);
-      window.setTimeout(() => setCopiedUid(false), 1500);
-    } catch {
-      // Ignore
-    }
-  };
-
-  const copyReferralCode = async () => {
-    try {
-      await navigator.clipboard.writeText(profile.playerCode);
-      setCopiedRefCode(true);
-      window.setTimeout(() => setCopiedRefCode(false), 1500);
-    } catch {
-      // Ignore
-    }
-  };
-
   const handleRedeemReferralCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setRedeemFeedback(null);
-
     if (profile.isBlocked) {
       setRedeemFeedback({ type: 'err', text: 'Blocked accounts cannot redeem referral codes.' });
       return;
@@ -322,7 +478,6 @@ export function ProfileView({
       });
       return;
     }
-
     const normalizedCode = redeemCodeInput.trim().toUpperCase();
     if (!/^[A-Z0-9-]{4,20}$/.test(normalizedCode)) {
       setRedeemFeedback({
@@ -338,7 +493,6 @@ export function ProfileView({
       });
       return;
     }
-
     setRedeeming(true);
     try {
       const snap = await getDocs(
@@ -352,7 +506,6 @@ export function ProfileView({
         setRedeeming(false);
         return;
       }
-
       const referrerDoc = snap.docs[0].data() as UserProfile;
       if (referrerDoc.uid === profile.uid) {
         setRedeemFeedback({
@@ -362,7 +515,6 @@ export function ProfileView({
         setRedeeming(false);
         return;
       }
-
       const batch = writeBatch(db);
       batch.update(doc(db, 'users', profile.uid), {
         referredByUid: referrerDoc.uid,
@@ -380,38 +532,15 @@ export function ProfileView({
         updatedAt: serverTimestamp(),
       });
       await batch.commit();
-
       setRedeemCodeInput('');
       setRedeemFeedback({
         type: 'ok',
-        text: `Success! You are now linked to ${referrerDoc.displayName} (${referrerDoc.playerCode}). They will earn 5% commission on your deposits.`,
+        text: `Success! Linked to ${referrerDoc.displayName} (${referrerDoc.playerCode}). They earn 5% on your deposits.`,
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `referrals/${profile.uid}`);
     } finally {
       setRedeeming(false);
-    }
-  };
-
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!displayName.trim()) return;
-    setSaving(true);
-    try {
-      await updateDoc(doc(db, 'users', profile.uid), {
-        displayName: displayName.trim().slice(0, 50),
-        ffIgn: ffIgn.trim().slice(0, 40),
-        ffUid: ffUid.trim().slice(0, 30),
-        photoURL: photoUrlInput.trim().slice(0, 500),
-        updatedAt: serverTimestamp(),
-      });
-      setEditingPhoto(false);
-      setSavedToast(true);
-      window.setTimeout(() => setSavedToast(false), 2000);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -448,21 +577,16 @@ export function ProfileView({
       setWFeedback({ type: 'err', text: 'Enter a valid bKash, Nagad, or Rocket number.' });
       return;
     }
-
     setWBusy(true);
     const txId = generateSafeId('tx');
     try {
       const batch = writeBatch(db);
-      const userRef = doc(db, 'users', profile.uid);
-      const txRef = doc(db, 'transactions', txId);
-
-      batch.update(userRef, {
+      batch.update(doc(db, 'users', profile.uid), {
         walletBalance: Number((profile.walletBalance - amount).toFixed(2)),
         lastTxId: txId,
         updatedAt: serverTimestamp(),
       });
-
-      batch.set(txRef, {
+      batch.set(doc(db, 'transactions', txId), {
         id: txId,
         uid: profile.uid,
         playerCode: profile.playerCode,
@@ -476,7 +600,6 @@ export function ProfileView({
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-
       await batch.commit();
       setWFeedback({
         type: 'ok',
@@ -490,628 +613,402 @@ export function ProfileView({
     }
   };
 
+  // Developer profile links from Admin config
+  const devPhoto = sanitizeDisplayImageUrl(appConfig.devPhotoUrl, '');
+  const devTelegramHref = normalizeExternalTelegramUrl(appConfig.devTelegram);
+  const devWhatsappHref = normalizeWhatsappUrl(appConfig.devWhatsapp);
+  const devWebsiteHref = normalizeSafeHttpUrl(appConfig.devWebsite);
+  const devYoutubeHref = normalizeSafeHttpUrl(appConfig.devYoutube);
+  const devEmail = (appConfig.devEmail || '').trim();
+  const hasAnyDevInfo = Boolean(
+    (appConfig.devName || '').trim() ||
+      (appConfig.devBio || '').trim() ||
+      devPhoto ||
+      devTelegramHref ||
+      devWhatsappHref ||
+      devEmail ||
+      devWebsiteHref ||
+      devYoutubeHref
+  );
+
+  const menuRows: Array<{
+    key: string;
+    title: string;
+    subtitle: string;
+    icon: ReactNode;
+    badge?: string;
+    badgeTone?: 'amber' | 'rose' | 'emerald';
+    onClick: () => void;
+  }> = [
+    {
+      key: 'wallet',
+      title: 'Wallet & History',
+      subtitle: 'Manage withdrawals, deposits & history',
+      icon: <Wallet className="w-5 h-5" />,
+      onClick: () => openModal('wallet'),
+    },
+    {
+      key: 'bio',
+      title: 'Update Bio',
+      subtitle: '50-char stylish color & font profile bio',
+      icon: <Sparkles className="w-5 h-5" />,
+      badge:
+        bioRequest?.status === 'pending'
+          ? 'Pending'
+          : bioRequest?.status === 'rejected'
+            ? 'Rejected'
+            : undefined,
+      badgeTone:
+        bioRequest?.status === 'pending'
+          ? 'amber'
+          : bioRequest?.status === 'rejected'
+            ? 'rose'
+            : 'emerald',
+      onClick: () => {
+        setBioFeedback(null);
+        openModal('bio');
+      },
+    },
+    {
+      key: 'level',
+      title: 'View Level',
+      subtitle: `${levelInfo.currentLabel} · ${levelInfo.pct}% progress`,
+      icon: <Award className="w-5 h-5" />,
+      onClick: () => openModal('level'),
+    },
+    {
+      key: 'referral',
+      title: 'Refer & Earn 5%',
+      subtitle: `${referredFriends.length} referred · ৳${Number(profile.referralEarnings || 0).toLocaleString()} earned`,
+      icon: <Gift className="w-5 h-5" />,
+      onClick: () => openModal('referral'),
+    },
+    {
+      key: 'leaderboard',
+      title: 'Leaderboard',
+      subtitle: 'See top ranking players',
+      icon: <BarChart3 className="w-5 h-5" />,
+      onClick: () => onNavigateLeaderboard?.(),
+    },
+    {
+      key: 'developer',
+      title: 'Developer Profile',
+      subtitle: 'About the developer & contact links',
+      icon: <Code2 className="w-5 h-5" />,
+      onClick: () => openModal('developer'),
+    },
+  ];
+
   return (
-    <div className="space-y-8">
-      {/* Top Emerald Greeting Banner + Balance Card + Quick Stat Tiles (Screenshot 1 inspired) */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 space-y-5">
-          {/* Green Hero Account Card */}
-          <div className="p-6 rounded-2xl bg-gradient-to-br from-emerald-600/90 via-emerald-700/85 to-[#063a2a] border border-emerald-400/40 shadow-[0_20px_50px_-20px_rgba(16,185,129,0.45)] space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
-                <div className="relative">
-                  <div className="w-16 h-16 rounded-2xl bg-white/95 text-emerald-700 flex items-center justify-center overflow-hidden shadow-lg border-2 border-emerald-200/70">
-                    {profile.photoURL ? (
-                      <img
-                        src={profile.photoURL}
-                        alt={profile.displayName}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <UserIcon className="w-8 h-8" />
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setEditingPhoto((v) => !v)}
-                    aria-label="Edit avatar URL"
-                    className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-[#040807] border border-emerald-300 text-emerald-300 flex items-center justify-center hover:bg-emerald-500 hover:text-[#040807] transition-colors cursor-pointer"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="space-y-1">
-                  <h1 className="text-xl sm:text-2xl font-bold text-white leading-tight">
-                    Hello, {profile.displayName}
-                  </h1>
-                  <div className="text-xs text-emerald-50/90">
-                    {email} · ID: <span className="font-bold">{profile.playerCode}</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={copyPlayerCode}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#040807]/55 border border-white/25 text-xs text-white font-semibold hover:bg-[#040807]/80 transition-colors inline-flex items-center gap-2 cursor-pointer tabular-nums"
-              >
-                <span>UID: {profile.playerCode}</span>
-                {copiedUid ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-
-            {profile.bio && profile.bio.trim().length > 0 && (
-              <div className="px-4 py-2.5 rounded-xl bg-[#040807]/55 border border-white/15">
-                <p
-                  className={`text-sm sm:text-base leading-snug break-words ${getBioColorClass(profile.bioColor)} ${getBioFontStyle(profile.bioFont).extraClass}`}
-                  style={{ fontFamily: getBioFontStyle(profile.bioFont).fontFamily }}
-                >
-                  {profile.bio}
-                </p>
-              </div>
-            )}
-
-            {editingPhoto && (
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/15 text-xs">
-                <input
-                  type="url"
-                  maxLength={500}
-                  value={photoUrlInput}
-                  onChange={(e) => setPhotoUrlInput(e.target.value)}
-                  placeholder="Paste avatar image URL (https://...)"
-                  className="flex-1 min-w-[200px] px-3 py-2 rounded-lg bg-[#040807]/80 border border-white/25 text-white placeholder:text-emerald-100/50 focus:outline-none focus:border-white"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveProfile}
-                  className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-white text-emerald-900 font-bold cursor-pointer"
-                >
-                  Save Avatar
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* AVAILABLE BALANCE Card with Withdraw Button right beside Balance */}
-          <TiltCard3D className="p-5 rounded-2xl glass-panel border border-emerald-400/35">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 text-xs text-emerald-300/85 font-semibold">
-                  <Wallet className="w-4 h-4 text-emerald-400" />
-                  <span>AVAILABLE BALANCE</span>
-                </div>
-                <div className="text-3xl font-bold text-white tabular-nums">
-                  ৳{profile.walletBalance.toLocaleString()}{' '}
-                  <span className="text-xs font-medium text-emerald-200/75">BDT</span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWFeedback(null);
-                    setWAmount(String(Math.max(minWithdrawal, Number(wAmount) || minWithdrawal)));
-                    pushNavHistory('profile/withdraw');
-                    setWithdrawOpen(true);
-                  }}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 shadow-[0_0_24px_rgba(16,185,129,0.35)]"
-                >
-                  <ArrowUpRight className="w-4 h-4" />
-                  <span>Withdraw</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onNavigateDeposit}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl glass-subpanel text-emerald-100 text-xs font-semibold hover:border-emerald-400/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Add Fund
-                </button>
-              </div>
-            </div>
-          </TiltCard3D>
-
-          {/* 2-Column Highlight Cards (Screenshot 1) + Full Career Stats */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="p-5 rounded-2xl glass-panel text-center space-y-1">
-              <div className="text-3xl font-bold text-emerald-400 tabular-nums">
-                {profile.matchesPlayed}
-              </div>
-              <div className="text-xs text-emerald-100/70 font-semibold">TOTAL MATCHES</div>
-            </div>
-            <div className="p-5 rounded-2xl glass-panel text-center space-y-1">
-              <div className="text-3xl font-bold text-emerald-400 tabular-nums">
-                ৳{profile.totalEarned.toLocaleString()}
-              </div>
-              <div className="text-xs text-emerald-100/70 font-semibold">TOTAL EARNED</div>
-            </div>
-          </div>
-
-          {/* Complete Career Breakdown (Preserved) */}
-          <div className="p-5 rounded-2xl glass-panel space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-100/85">
-              <Crosshair className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Career Combat Statistics</span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-3 rounded-xl glass-subpanel">
-                <div className="text-xs text-emerald-200/60">Wins / Booyahs</div>
-                <div className="text-lg font-bold text-emerald-400 tabular-nums mt-0.5">
-                  {profile.wins}
-                </div>
-              </div>
-              <div className="p-3 rounded-xl glass-subpanel">
-                <div className="text-xs text-emerald-200/60">Total Kills</div>
-                <div className="text-lg font-bold text-white tabular-nums mt-0.5">
-                  {profile.kills}
-                </div>
-              </div>
-              <div className="p-3 rounded-xl glass-subpanel">
-                <div className="text-xs text-emerald-200/60">Win Rate</div>
-                <div className="text-lg font-bold text-white tabular-nums mt-0.5">
-                  {winRate}%
-                </div>
-              </div>
-              <div className="p-3 rounded-xl glass-subpanel">
-                <div className="text-xs text-emerald-200/60">Kills / Match</div>
-                <div className="text-lg font-bold text-white tabular-nums mt-0.5">
-                  {kdRatio}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Stylish Profile Bio Request Card (Max 50 chars, Admin Approval) */}
-          <form
-            onSubmit={handleSubmitBioRequest}
-            className="p-5 rounded-2xl glass-panel border border-emerald-500/25 space-y-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>Customize Bio</span>
-              </div>
-              {bioRequest?.status === 'pending' && (
-                <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold">
-                  Pending Approval
-                </span>
-              )}
-              {bioRequest?.status === 'approved' && (
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-extrabold">
-                  Approved
-                </span>
-              )}
-              {bioRequest?.status === 'rejected' && (
-                <span className="px-2.5 py-0.5 rounded-full bg-red-500/20 border border-red-400/40 text-red-300 text-[10px] font-extrabold">
-                  Rejected
-                </span>
-              )}
-            </div>
-
-            <p className="text-[11px] text-emerald-200/70 leading-relaxed">
-              সর্বোচ্চ ৫০ অক্ষরের রঙিন ও স্টাইলিশ বায়ো সেট করুন। নতুন বায়ো বা আপডেট Admin Approve করলেই প্রোফাইলে দেখাবে।
-            </p>
-
-            {bioRequest?.status === 'rejected' && bioRequest.rejectReason && (
-              <div className="p-3 rounded-xl bg-red-950/55 border border-red-500/40 text-xs text-red-200 space-y-0.5">
-                <div className="font-bold text-red-300">Rejection Reason:</div>
-                <div>{bioRequest.rejectReason}</div>
-              </div>
-            )}
-
-            {bioRequest?.status === 'pending' && (
-              <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-400/35 text-[11px] text-amber-200">
-                আপনার পাঠানো বায়ো (<span className="font-bold">&ldquo;{bioRequest.bio}&rdquo;</span>) এখন Admin রিভিউতে আছে। চাইলে নতুন করে এডিট করে আবার পাঠাতে পারেন।
-              </div>
-            )}
-
-            {bioFeedback && (
-              <div
-                className={`p-3 rounded-xl border text-xs ${
-                  bioFeedback.type === 'ok'
-                    ? 'bg-emerald-950/55 border-emerald-400/40 text-emerald-200'
-                    : 'bg-red-950/55 border-red-500/40 text-red-300'
-                }`}
-              >
-                {bioFeedback.text}
-              </div>
-            )}
-
-            {/* Live Styled Preview */}
-            <div className="p-4 rounded-xl bg-[#040807]/90 border border-white/10 text-center space-y-1">
-              <div className="text-[10px] uppercase tracking-wider text-emerald-200/50 font-semibold">
-                Live Bio Preview
-              </div>
-              <p
-                className={`text-base sm:text-lg leading-snug break-words min-h-[28px] ${getBioColorClass(bioColor)} ${getBioFontStyle(bioFont).extraClass}`}
-                style={{ fontFamily: getBioFontStyle(bioFont).fontFamily }}
-              >
-                {bioText.trim() || 'Your stylish bio preview...'}
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-emerald-100/80 font-semibold">Bio Text</span>
-                <span className="text-emerald-300/80 tabular-nums font-bold">
-                  {bioText.length}/50
-                </span>
-              </div>
-              <input
-                type="text"
-                maxLength={50}
-                value={bioText}
-                onChange={(e) => {
-                  setBioText(e.target.value.slice(0, 50));
-                  setBioFeedback(null);
-                }}
-                placeholder="Write your cool FF bio (max 50 chars)..."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-xs sm:text-sm text-white placeholder:text-emerald-200/40 focus:outline-none focus:border-emerald-400"
+    <div className="max-w-lg mx-auto space-y-5 pb-6">
+      {/* Centered Clean Profile Hero */}
+      <section className="flex flex-col items-center text-center pt-2 space-y-3">
+        <div className="relative">
+          <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-emerald-400/55 bg-[#0a1210] flex items-center justify-center shadow-[0_0_32px_rgba(16,185,129,0.2)]">
+            {profile.photoURL && !avatarFailed ? (
+              <img
+                src={profile.photoURL}
+                alt={profile.displayName}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
+                className="w-full h-full object-cover"
               />
-            </div>
-
-            {/* 8 Color Swatches */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-emerald-100/80">Bio Color</div>
-              <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-                {BIO_COLORS.map((c) => {
-                  const selected = bioColor === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setBioColor(c.id)}
-                      title={c.label}
-                      className={`h-9 rounded-xl border-2 flex items-center justify-center transition-all cursor-pointer ${
-                        selected
-                          ? 'border-white scale-105 shadow-[0_0_12px_rgba(255,255,255,0.35)]'
-                          : 'border-white/15 opacity-80 hover:opacity-100'
-                      }`}
-                    >
-                      <span className={`w-5 h-5 rounded-full ${c.swatchClass}`} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 6 Stylish Fonts */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-emerald-100/80">Bio Font Style</div>
-              <div className="grid grid-cols-3 gap-2">
-                {BIO_FONTS.map((f) => {
-                  const selected = bioFont === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setBioFont(f.id)}
-                      className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs transition-all cursor-pointer truncate ${
-                        selected
-                          ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                          : 'glass-subpanel border-white/10 text-emerald-100/75 hover:text-white'
-                      }`}
-                      style={{ fontFamily: f.fontFamily }}
-                    >
-                      {f.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={bioBusy || !bioText.trim() || profile.isBlocked}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-extrabold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 shadow-[0_8px_22px_rgba(16,185,129,0.28)]"
-            >
-              {bioBusy
-                ? 'Sending Request...'
-                : profile.bio
-                  ? 'Request Bio Update'
-                  : 'Send Bio for Approval'}
-            </button>
-          </form>
+            ) : (
+              <UserIcon className="w-10 h-10 text-emerald-400/80" />
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => openModal('edit')}
+            aria-label="Edit profile and photo"
+            className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-emerald-500 border-2 border-[#040807] text-[#040807] flex items-center justify-center hover:bg-emerald-400 transition-colors cursor-pointer shadow-lg"
+          >
+            <Camera className="w-3.5 h-3.5" />
+          </button>
         </div>
 
-        {/* Right Column: YOUR LEVEL Progression Card + Referral Card + Editable Free Fire Identity */}
-        <div className="lg:col-span-5 space-y-5">
-          {/* YOUR LEVEL Card (Screenshot 4 inspired) */}
-          <div className="p-6 rounded-2xl bg-gradient-to-br from-[#1f2937]/90 via-[#122620]/90 to-[#081512]/95 border border-emerald-400/25 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-emerald-300">
-                  <Award className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-[11px] text-emerald-200/65 font-semibold">YOUR LEVEL</div>
-                  <div className="text-base font-bold text-white">{levelInfo.currentLabel}</div>
-                </div>
-              </div>
-              <span className="px-3 py-1 rounded-full bg-white text-[#040807] text-[11px] font-bold">
-                UNLOCKED
-              </span>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs text-emerald-100/80 tabular-nums">
-                <span>Total Earned ৳{levelInfo.earned.toLocaleString()}</span>
-                <span>Target: ৳{levelInfo.targetAmount.toLocaleString()}</span>
-              </div>
-              <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-300 to-white transition-all duration-500"
-                  style={{ width: `${Math.max(4, levelInfo.pct)}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-emerald-100/85 flex items-start gap-2 leading-relaxed">
-              <Zap className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-              <span>
-                {levelInfo.isMax
-                  ? 'Maximum Grandmaster tier reached! All arena perks unlocked.'
-                  : `Earn ৳${levelInfo.remaining.toLocaleString()} more in prizes to unlock ${levelInfo.nextTier.title} (${levelInfo.nextTier.perk}).`}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {LEVEL_TIERS.map((tier) => {
-                const unlocked = levelInfo.earned >= tier.threshold;
-                return (
-                  <div
-                    key={tier.level}
-                    className={`p-3 rounded-xl border text-xs ${
-                      unlocked
-                        ? 'bg-emerald-500/15 border-emerald-400/45 text-white'
-                        : 'bg-white/5 border-white/10 text-emerald-100/75'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 font-semibold">
-                      {unlocked ? (
-                        <Unlock className="w-3.5 h-3.5 text-emerald-400" />
-                      ) : (
-                        <Lock className="w-3.5 h-3.5 text-emerald-200/50" />
-                      )}
-                      <span>{tier.title}</span>
-                    </div>
-                    <div className="text-[11px] text-emerald-200/60 mt-0.5 tabular-nums">
-                      ৳{tier.threshold}+ earned
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Code-Based Referral Hub (5% Deposit Commission) */}
-          <div className="p-5 rounded-2xl glass-panel space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
-                  <Gift className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-white">Refer & Earn 5%</div>
-                  <div className="text-[11px] text-emerald-200/65">
-                    Share your code. Earn 5% when friends deposit!
-                  </div>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-[10px] text-emerald-200/60 font-semibold">COMMISSION</div>
-                <div className="text-sm font-bold text-emerald-400 tabular-nums">
-                  ৳{Number(profile.referralEarnings || 0).toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            {/* My Referral Code */}
-            <div className="p-3.5 rounded-xl glass-subpanel space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-emerald-200/70">
-                <span className="font-semibold">Your Referral Code</span>
-                <span className="tabular-nums text-emerald-300 font-semibold">
-                  {referredFriends.length} Referred
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/30 text-sm font-bold tracking-wider text-emerald-300 tabular-nums">
-                  {profile.playerCode}
-                </div>
-                <button
-                  type="button"
-                  onClick={copyReferralCode}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  {copiedRefCode ? (
-                    <Check className="w-3.5 h-3.5" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>{copiedRefCode ? 'Copied' : 'Copy Code'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Redeem Someone Else's Referral Code */}
-            {profile.referredByUid ? (
-              <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-400/35 flex items-center justify-between gap-2 text-xs">
-                <span className="text-emerald-100/85 inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>Referral Code Redeemed</span>
-                </span>
-                <span className="px-2.5 py-1 rounded-lg bg-[#040807]/75 border border-emerald-400/40 text-emerald-300 font-bold tabular-nums">
-                  {profile.referredByCode}
-                </span>
-              </div>
-            ) : (
-              <form onSubmit={handleRedeemReferralCode} className="space-y-2">
-                <label className="block text-[11px] font-semibold text-emerald-100/85">
-                  Have a friend&apos;s Referral Code? Redeem it once:
-                </label>
-                {redeemFeedback && (
-                  <div
-                    className={`p-2.5 rounded-lg border text-[11px] leading-relaxed ${
-                      redeemFeedback.type === 'ok'
-                        ? 'bg-emerald-950/55 border-emerald-400/45 text-emerald-200'
-                        : 'bg-red-950/55 border-red-500/45 text-red-300'
-                    }`}
-                  >
-                    {redeemFeedback.text}
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    maxLength={20}
-                    value={redeemCodeInput}
-                    onChange={(e) => setRedeemCodeInput(e.target.value.toUpperCase())}
-                    placeholder="Enter code (e.g. FF-XXXXXX)"
-                    className="flex-1 px-3 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-xs text-white uppercase tracking-wider focus:outline-none focus:border-emerald-400"
-                  />
-                  <button
-                    type="submit"
-                    disabled={redeeming || !redeemCodeInput.trim()}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-bold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 shrink-0"
-                  >
-                    {redeeming ? 'Applying...' : 'Redeem'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* Referred Friends & Earned 5% Commission List */}
-            {referredFriends.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-emerald-500/20">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200/80">
-                  <Users className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Your Referred Players (5% Per Deposit)</span>
-                </div>
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {referredFriends.map((refItem) => (
-                    <div
-                      key={refItem.uid}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg glass-subpanel text-[11px]"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-white font-semibold truncate">
-                          {refItem.displayName}
-                        </div>
-                        <div className="text-emerald-300/75 tabular-nums">
-                          {refItem.playerCode}
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="text-emerald-400 font-bold tabular-nums">
-                          +৳{Number(refItem.totalCommissionEarned || 0).toLocaleString()}
-                        </div>
-                        <div className="text-[10px] text-emerald-200/55">5% earned</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Editable Free Fire Identity Card (Preserved) */}
-          <form
-            onSubmit={handleSaveProfile}
-            className="p-6 rounded-2xl glass-panel flex flex-col justify-between space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <UserCheck className="w-4 h-4 text-emerald-400" />
-                <span>Free Fire Identity</span>
-              </div>
-              <span className="text-xs text-emerald-200/65 tabular-nums">{profile.playerCode}</span>
-            </div>
-
-            <label className="block space-y-1">
-              <span className="text-xs text-emerald-100/80">Account Name</span>
-              <input
-                type="text"
-                required
-                maxLength={50}
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs text-emerald-100/80">Default FF In-Game Name (IGN)</span>
-              <input
-                type="text"
-                maxLength={40}
-                value={ffIgn}
-                onChange={(e) => setFfIgn(e.target.value)}
-                placeholder="Exact in-game name"
-                className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs text-emerald-100/80">Default FF UID</span>
-              <input
-                type="text"
-                maxLength={30}
-                value={ffUid}
-                onChange={(e) => setFfUid(e.target.value)}
-                placeholder="Numeric Free Fire UID"
-                className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_0_20px_rgba(16,185,129,0.28)]"
+        <div className="space-y-1 max-w-full px-2">
+          <h1 className="text-2xl font-extrabold text-white tracking-tight truncate">
+            {profile.displayName}
+          </h1>
+          {profile.bio && profile.bio.trim().length > 0 && (
+            <p
+              className={`text-sm sm:text-base leading-snug break-words ${getBioColorClass(profile.bioColor)} ${getBioFontStyle(profile.bioFont).extraClass}`}
+              style={{ fontFamily: getBioFontStyle(profile.bioFont).fontFamily }}
             >
-              {savedToast ? (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>Profile Saved</span>
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4" />
-                  <span>{saving ? 'Updating...' : 'Save Identity'}</span>
-                </>
-              )}
-            </button>
-          </form>
+              {profile.bio}
+            </p>
+          )}
+        </div>
+
+        {/* Side-by-side ID + Edit Profile Action Pills */}
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={copyPlayerCode}
+            className="min-h-[40px] px-4 py-2 rounded-full bg-[#0c1110] border border-white/15 hover:border-emerald-400/50 text-xs font-bold text-white/90 inline-flex items-center gap-2 transition-colors cursor-pointer tabular-nums"
+          >
+            <span>ID #{profile.playerCode}</span>
+            {copiedUid ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 text-emerald-400" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openModal('edit')}
+            className="min-h-[40px] px-4 py-2 rounded-full bg-emerald-500/12 border border-emerald-400/45 hover:bg-emerald-500/20 text-xs font-bold text-emerald-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>Edit Profile</span>
+          </button>
         </div>
       </section>
 
-      {/* Complete Transaction History (Preserved) */}
-      <section className="rounded-2xl glass-panel overflow-hidden">
-        <div className="px-6 py-4 border-b border-emerald-500/20 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-white">Wallet & Match Ledger</h2>
-          <span className="text-xs text-emerald-200/65 tabular-nums">
-            {transactions.length} Entries
-          </span>
+      {/* 2x2 Stat Grid (matching attached clean screenshot) */}
+      <section className="grid grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => openModal('wallet')}
+          className="p-4 rounded-2xl bg-[#090d0c]/95 border border-emerald-400/70 shadow-[0_0_24px_-8px_rgba(16,185,129,0.5)] text-left space-y-2 hover:bg-[#0d1412] transition-colors cursor-pointer"
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/70 leading-tight">
+            BDT BALANCE
+          </div>
+          <div className="text-2xl font-extrabold text-emerald-400 tabular-nums">
+            ৳{profile.walletBalance.toLocaleString()}
+          </div>
+        </button>
+
+        <div className="p-4 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-left space-y-2">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50 leading-tight">
+            WINS &amp; KILLS
+          </div>
+          <div className="text-xl font-extrabold text-white tabular-nums">
+            {profile.wins}W · {profile.kills}K
+          </div>
         </div>
 
-        {transactions.length === 0 ? (
-          <div className="p-8 text-center text-xs text-emerald-200/65">
-            No withdrawals, deposits, entry fees, or prize payouts recorded yet.
+        <div className="p-4 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-left space-y-2">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50 leading-tight">
+            TOTAL MATCHES
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Type</th>
-                  <th className="py-3 px-4 font-medium">Method</th>
-                  <th className="py-3 px-4 font-medium">Reference</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-emerald-500/15">
+          <div className="text-2xl font-extrabold text-white tabular-nums">
+            {profile.matchesPlayed}
+          </div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-left space-y-2">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50 leading-tight">
+            TOTAL WON
+          </div>
+          <div className="text-2xl font-extrabold text-white tabular-nums">
+            ৳{profile.totalEarned.toLocaleString()}
+          </div>
+        </div>
+      </section>
+
+      {/* Grouped Menu List Card (matching screenshot) */}
+      <section className="rounded-3xl bg-[#090d0c]/90 border border-white/10 overflow-hidden divide-y divide-white/[0.07]">
+        {menuRows.map((row) => (
+          <button
+            key={row.key}
+            type="button"
+            onClick={row.onClick}
+            className="w-full px-4 py-4 flex items-center gap-3.5 text-left hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors cursor-pointer"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-emerald-300 shrink-0">
+              {row.icon}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[15px] font-bold text-white truncate">
+                  {row.title}
+                </span>
+                {row.badge && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold shrink-0 ${
+                      row.badgeTone === 'amber'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-400/35'
+                        : row.badgeTone === 'rose'
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-400/35'
+                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
+                    }`}
+                  >
+                    {row.badge}
+                  </span>
+                )}
+              </div>
+              <div className="text-xs text-white/50 truncate mt-0.5">
+                {row.subtitle}
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-white/35 shrink-0" />
+          </button>
+        ))}
+      </section>
+
+      {/* Bottom Full-Width Logout Button (matching screenshot) */}
+      {onSignOut && (
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="w-full min-h-[54px] rounded-2xl bg-rose-950/30 border border-rose-500/35 hover:bg-rose-900/40 hover:border-rose-400/60 text-rose-300 text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>Logout</span>
+        </button>
+      )}
+
+      {/* --- MODALS --- */}
+
+      {/* 1. Edit Profile Modal */}
+      <ProfileSheet
+        open={activeModal === 'edit'}
+        title="Edit Profile"
+        subtitle={email}
+        icon={<Edit3 className="w-5 h-5" />}
+        onClose={() => setActiveModal(null)}
+      >
+        <form onSubmit={handleSaveProfile} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 text-center">
+            <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10">
+              <div className="text-[10px] text-white/55">Win Rate</div>
+              <div className="text-lg font-extrabold text-emerald-400 tabular-nums">{winRate}%</div>
+            </div>
+            <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10">
+              <div className="text-[10px] text-white/55">Kills / Match</div>
+              <div className="text-lg font-extrabold text-white tabular-nums">{kdRatio}</div>
+            </div>
+          </div>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-emerald-100/80">Account Name</span>
+            <input
+              type="text"
+              required
+              maxLength={50}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807] border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-emerald-100/80">Avatar Image URL</span>
+            <input
+              type="url"
+              maxLength={500}
+              value={photoUrlInput}
+              onChange={(e) => setPhotoUrlInput(e.target.value)}
+              placeholder="https://example.com/photo.jpg"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807] border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-emerald-100/80">Default FF In-Game Name (IGN)</span>
+            <input
+              type="text"
+              maxLength={40}
+              value={ffIgn}
+              onChange={(e) => setFfIgn(e.target.value)}
+              placeholder="Exact in-game name"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807] border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-emerald-100/80">Default FF UID</span>
+            <input
+              type="text"
+              maxLength={30}
+              value={ffUid}
+              onChange={(e) => setFfUid(e.target.value)}
+              placeholder="Numeric Free Fire UID"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807] border border-emerald-500/25 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          >
+            {savedToast ? (
+              <>
+                <Check className="w-4 h-4" />
+                <span>Profile Saved!</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />
+                <span>{saving ? 'Saving...' : 'Save Changes'}</span>
+              </>
+            )}
+          </button>
+        </form>
+      </ProfileSheet>
+
+      {/* 2. Wallet & History Modal */}
+      <ProfileSheet
+        open={activeModal === 'wallet'}
+        title="Wallet & History"
+        subtitle={`Available balance: ৳${profile.walletBalance.toLocaleString()}`}
+        icon={<Wallet className="w-5 h-5" />}
+        onClose={() => setActiveModal(null)}
+      >
+        <div className="space-y-5">
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/70 to-[#060e0b] border border-emerald-400/40 space-y-4">
+            <div>
+              <div className="text-[11px] font-bold text-emerald-300/80 uppercase tracking-wider">
+                Available Balance
+              </div>
+              <div className="text-3xl font-extrabold text-white tabular-nums mt-0.5">
+                ৳{profile.walletBalance.toLocaleString()}{' '}
+                <span className="text-xs font-semibold text-emerald-200/70">BDT</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setWFeedback(null);
+                  setWAmount(String(Math.max(minWithdrawal, Number(wAmount) || minWithdrawal)));
+                  openModal('withdraw');
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ArrowUpRight className="w-4 h-4" />
+                <span>Withdraw</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveModal(null);
+                  onNavigateDeposit();
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-white text-xs font-bold hover:bg-white/15 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ArrowDownLeft className="w-4 h-4" />
+                <span>Add Fund</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-white">Transaction History</span>
+              <span className="text-emerald-200/60 tabular-nums">{transactions.length} records</span>
+            </div>
+            {transactions.length === 0 ? (
+              <div className="py-10 text-center text-xs text-white/50 rounded-2xl bg-white/[0.03] border border-white/10">
+                No transactions yet.
+              </div>
+            ) : (
+              <div className="space-y-2">
                 {transactions.map((tx) => {
                   const isCredit =
                     tx.type === 'deposit' ||
@@ -1119,193 +1016,600 @@ export function ProfileView({
                     tx.type === 'refund' ||
                     tx.type === 'referral_commission';
                   return (
-                    <tr key={tx.id} className="hover:bg-emerald-500/10">
-                      <td className="py-3 px-4 font-medium text-white flex items-center gap-2">
-                        {isCredit ? (
-                          <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        ) : (
-                          <ArrowUpRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                        )}
-                        <span className="capitalize">{tx.type.replace('_', ' ')}</span>
-                      </td>
-                      <td className="py-3 px-4 text-emerald-100/80 uppercase">{tx.method}</td>
-                      <td className="py-3 px-4 text-emerald-100/75">
-                        <div>{tx.trxReference || tx.accountNumber || '—'}</div>
-                        {tx.adminNote && (
-                          <div className="text-[11px] text-emerald-200/50">{tx.adminNote}</div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={
-                            tx.status === 'approved'
-                              ? 'text-emerald-400 font-semibold'
-                              : tx.status === 'rejected'
-                                ? 'text-red-400 font-semibold'
-                                : 'text-amber-300 font-semibold'
-                          }
+                    <div
+                      key={tx.id}
+                      className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                            isCredit
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : 'bg-white/10 text-white/75'
+                          }`}
                         >
-                          {tx.status.charAt(0).toUpperCase() + tx.status.slice(1)}
+                          {isCredit ? (
+                            <ArrowDownLeft className="w-4 h-4" />
+                          ) : (
+                            <ArrowUpRight className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-white capitalize truncate">
+                            {tx.type.replace(/_/g, ' ')}
+                          </div>
+                          <div className="text-[10px] text-white/50 truncate">
+                            {tx.method.toUpperCase()}
+                            {tx.trxReference ? ` · ${tx.trxReference}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div
+                          className={`font-extrabold tabular-nums ${
+                            isCredit ? 'text-emerald-400' : 'text-white'
+                          }`}
+                        >
+                          {isCredit ? '+' : '-'}৳{tx.amount.toLocaleString()}
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold uppercase ${
+                            tx.status === 'approved'
+                              ? 'text-emerald-400'
+                              : tx.status === 'rejected'
+                                ? 'text-rose-400'
+                                : 'text-amber-300'
+                          }`}
+                        >
+                          {tx.status}
                         </span>
-                      </td>
-                      <td
-                        className={`py-3 px-4 text-right font-bold tabular-nums ${
-                          isCredit ? 'text-emerald-400' : 'text-white'
-                        }`}
-                      >
-                        {isCredit ? '+' : '-'}৳{tx.amount.toLocaleString()}
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+            )}
           </div>
-        )}
-      </section>
+        </div>
+      </ProfileSheet>
 
-      {/* Withdrawal Modal Triggered Beside Balance */}
-      {withdrawOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-md glass-panel rounded-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-emerald-500/20 bg-[#040807]/85 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <ArrowUpRight className="w-4 h-4 text-emerald-400" />
-                <span>Withdraw Winnings</span>
+      {/* 3. Withdraw Modal */}
+      <ProfileSheet
+        open={activeModal === 'withdraw'}
+        title="Withdraw Winnings"
+        subtitle={`Min ৳${minWithdrawal} · Available ৳${profile.walletBalance.toLocaleString()}`}
+        icon={<ArrowUpRight className="w-5 h-5" />}
+        onClose={() => !wBusy && setActiveModal('wallet')}
+      >
+        <form onSubmit={handleSubmitWithdraw} className="space-y-4">
+          {dailyLimitCount > 0 || dailyLimitAmount > 0 ? (
+            <div
+              className={`p-3 rounded-xl border text-[11px] space-y-1 ${
+                dailyLimitBlocked
+                  ? 'bg-red-950/55 border-red-500/40 text-red-200'
+                  : 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200'
+              }`}
+            >
+              <div className="font-bold">Today&apos;s Withdrawal Limit</div>
+              <div className="tabular-nums">
+                {dailyLimitCount > 0 && `Count: ${todayWithdrawCount}/${dailyLimitCount} `}
+                {dailyLimitAmount > 0 &&
+                  `· Amount: ৳${todayWithdrawTotal.toLocaleString()}/৳${dailyLimitAmount.toLocaleString()}`}
+              </div>
+            </div>
+          ) : null}
+
+          {wFeedback && (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                wFeedback.type === 'ok'
+                  ? 'bg-emerald-950/55 border-emerald-400/45 text-emerald-200'
+                  : 'bg-red-950/55 border-red-500/45 text-red-300'
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{wFeedback.text}</span>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <span className="text-xs font-semibold text-emerald-100/80">Method</span>
+            <div className="grid grid-cols-3 gap-2">
+              {(['bkash', 'nagad', 'rocket'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setWMethod(m)}
+                  className={`min-h-[42px] rounded-xl text-xs font-bold uppercase border cursor-pointer transition-colors ${
+                    wMethod === m
+                      ? 'bg-emerald-500 text-[#040807] border-emerald-400'
+                      : 'bg-white/5 border-white/10 text-emerald-100 hover:border-emerald-400/40'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-emerald-100/80">Amount (BDT)</span>
+            <input
+              type="number"
+              required
+              min={minWithdrawal}
+              max={profile.walletBalance}
+              value={wAmount}
+              onChange={(e) => setWAmount(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807] border border-emerald-500/25 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-emerald-100/80">
+              {wMethod.toUpperCase()} Personal Number
+            </span>
+            <input
+              type="tel"
+              required
+              maxLength={20}
+              value={wNumber}
+              onChange={(e) => setWNumber(e.target.value)}
+              placeholder="01XXXXXXXXX"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807] border border-emerald-500/25 text-sm text-white tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+
+          <button
+            type="submit"
+            disabled={wBusy || dailyLimitBlocked || profile.isBlocked}
+            className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {wBusy ? 'Submitting...' : 'Confirm Withdrawal Request'}
+          </button>
+        </form>
+      </ProfileSheet>
+
+      {/* 4. Update Bio Modal (50-char color/font request for Admin approval) */}
+      <ProfileSheet
+        open={activeModal === 'bio'}
+        title="Update Bio"
+        subtitle="Max 50 characters · Admin approval required"
+        icon={<Sparkles className="w-5 h-5" />}
+        onClose={() => setActiveModal(null)}
+      >
+        <form onSubmit={handleSubmitBioRequest} className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-emerald-200/75">
+              নতুন বায়ো বা পরিবর্তন Admin Approve করলেই প্রোফাইলে দেখাবে।
+            </span>
+            {bioRequest?.status === 'pending' && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold">
+                Pending
+              </span>
+            )}
+            {bioRequest?.status === 'approved' && (
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-extrabold">
+                Approved
+              </span>
+            )}
+            {bioRequest?.status === 'rejected' && (
+              <span className="px-2.5 py-0.5 rounded-full bg-red-500/20 border border-red-400/40 text-red-300 text-[10px] font-extrabold">
+                Rejected
+              </span>
+            )}
+          </div>
+
+          {bioRequest?.status === 'rejected' && bioRequest.rejectReason && (
+            <div className="p-3 rounded-xl bg-red-950/55 border border-red-500/40 text-xs text-red-200 space-y-0.5">
+              <div className="font-bold text-red-300">Rejection Reason:</div>
+              <div>{bioRequest.rejectReason}</div>
+            </div>
+          )}
+
+          {bioRequest?.status === 'pending' && (
+            <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-400/35 text-[11px] text-amber-200">
+              রিভিউতে আছে: <span className="font-bold">&ldquo;{bioRequest.bio}&rdquo;</span>
+            </div>
+          )}
+
+          {bioFeedback && (
+            <div
+              className={`p-3 rounded-xl border text-xs ${
+                bioFeedback.type === 'ok'
+                  ? 'bg-emerald-950/55 border-emerald-400/40 text-emerald-200'
+                  : 'bg-red-950/55 border-red-500/40 text-red-300'
+              }`}
+            >
+              {bioFeedback.text}
+            </div>
+          )}
+
+          <div className="p-4 rounded-xl bg-[#040807] border border-white/10 text-center space-y-1">
+            <div className="text-[10px] uppercase tracking-wider text-emerald-200/50 font-semibold">
+              Live Bio Preview
+            </div>
+            <p
+              className={`text-base sm:text-lg leading-snug break-words min-h-[28px] ${getBioColorClass(bioColor)} ${getBioFontStyle(bioFont).extraClass}`}
+              style={{ fontFamily: getBioFontStyle(bioFont).fontFamily }}
+            >
+              {bioText.trim() || 'Your stylish bio preview...'}
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-emerald-100/80 font-semibold">Bio Text</span>
+              <span className="text-emerald-300/80 tabular-nums font-bold">{bioText.length}/50</span>
+            </div>
+            <input
+              type="text"
+              maxLength={50}
+              value={bioText}
+              onChange={(e) => {
+                setBioText(e.target.value.slice(0, 50));
+                setBioFeedback(null);
+              }}
+              placeholder="Write your cool FF bio (max 50 chars)..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807] border border-emerald-500/25 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-emerald-100/80">Bio Color</div>
+            <div className="grid grid-cols-4 gap-2">
+              {BIO_COLORS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setBioColor(c.id)}
+                  title={c.label}
+                  className={`h-9 rounded-xl border-2 flex items-center justify-center transition-all cursor-pointer ${
+                    bioColor === c.id
+                      ? 'border-white scale-105'
+                      : 'border-white/15 opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  <span className={`w-5 h-5 rounded-full ${c.swatchClass}`} />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-emerald-100/80">Bio Font Style</div>
+            <div className="grid grid-cols-3 gap-2">
+              {BIO_FONTS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setBioFont(f.id)}
+                  className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs transition-all cursor-pointer truncate ${
+                    bioFont === f.id
+                      ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                      : 'bg-white/5 border-white/10 text-emerald-100/75 hover:text-white'
+                  }`}
+                  style={{ fontFamily: f.fontFamily }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={bioBusy || !bioText.trim() || profile.isBlocked}
+            className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-extrabold hover:brightness-110 transition-all cursor-pointer disabled:opacity-50"
+          >
+            {bioBusy
+              ? 'Sending Request...'
+              : profile.bio
+                ? 'Request Bio Update'
+                : 'Send Bio for Approval'}
+          </button>
+        </form>
+      </ProfileSheet>
+
+      {/* 5. View Level Modal */}
+      <ProfileSheet
+        open={activeModal === 'level'}
+        title="Your Level & Perks"
+        subtitle={levelInfo.currentLabel}
+        icon={<Award className="w-5 h-5" />}
+        onClose={() => setActiveModal(null)}
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs text-emerald-100/80 tabular-nums">
+              <span>Total Earned ৳{levelInfo.earned.toLocaleString()}</span>
+              <span>Target: ৳{levelInfo.targetAmount.toLocaleString()}</span>
+            </div>
+            <div className="h-3 w-full rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-300 to-white transition-all duration-500"
+                style={{ width: `${Math.max(4, levelInfo.pct)}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-emerald-100/85 flex items-start gap-2 leading-relaxed">
+            <Zap className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <span>
+              {levelInfo.isMax
+                ? 'Maximum Grandmaster tier reached! All arena perks unlocked.'
+                : `Earn ৳${levelInfo.remaining.toLocaleString()} more in prizes to unlock ${levelInfo.nextTier.title} (${levelInfo.nextTier.perk}).`}
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {LEVEL_TIERS.map((tier) => {
+              const unlocked = levelInfo.earned >= tier.threshold;
+              return (
+                <div
+                  key={tier.level}
+                  className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+                    unlocked
+                      ? 'bg-emerald-500/15 border-emerald-400/45 text-white'
+                      : 'bg-white/[0.03] border-white/10 text-white/65'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5 font-bold">
+                      {unlocked ? (
+                        <Unlock className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 text-white/40" />
+                      )}
+                      <span>{tier.title}</span>
+                    </div>
+                    <div className="text-[11px] text-white/55 mt-0.5">{tier.perk}</div>
+                  </div>
+                  <span className="text-[11px] font-bold tabular-nums shrink-0">
+                    ৳{tier.threshold}+
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </ProfileSheet>
+
+      {/* 6. Refer & Earn 5% Modal */}
+      <ProfileSheet
+        open={activeModal === 'referral'}
+        title="Refer & Earn 5%"
+        subtitle={`Commission earned: ৳${Number(profile.referralEarnings || 0).toLocaleString()}`}
+        icon={<Gift className="w-5 h-5" />}
+        onClose={() => setActiveModal(null)}
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-emerald-200/75">
+              <span className="font-semibold">Your Referral Code</span>
+              <span className="tabular-nums text-emerald-300 font-bold">
+                {referredFriends.length} Referred
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#040807] border border-emerald-500/30 text-sm font-bold tracking-wider text-emerald-300 tabular-nums">
+                {profile.playerCode}
               </div>
               <button
                 type="button"
-                onClick={() => setWithdrawOpen(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-emerald-200/70 hover:text-white hover:bg-emerald-500/15 cursor-pointer"
-                aria-label="Close withdrawal modal"
+                onClick={copyReferralCode}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4" />
+                {copiedRefCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedRefCode ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
+          </div>
 
-            <div className="p-6 space-y-4">
-              <div className="p-3.5 rounded-xl glass-subpanel flex items-center justify-between text-xs">
-                <span className="text-emerald-200/65">Available Balance</span>
-                <span className="text-base font-bold text-white tabular-nums">
-                  ৳{profile.walletBalance.toLocaleString()}
-                </span>
-              </div>
-
-              {(dailyLimitCount > 0 || dailyLimitAmount > 0) && (
+          {profile.referredByUid ? (
+            <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-400/35 flex items-center justify-between gap-2 text-xs">
+              <span className="text-emerald-100/85 inline-flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Referral Code Redeemed</span>
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-[#040807] border border-emerald-400/40 text-emerald-300 font-bold tabular-nums">
+                {profile.referredByCode}
+              </span>
+            </div>
+          ) : (
+            <form onSubmit={handleRedeemReferralCode} className="space-y-2">
+              <label className="block text-[11px] font-semibold text-emerald-100/85">
+                Have a friend&apos;s Referral Code? Redeem it once:
+              </label>
+              {redeemFeedback && (
                 <div
-                  className={`p-3 rounded-xl border text-xs space-y-1 tabular-nums ${
-                    dailyLimitBlocked
-                      ? 'bg-amber-950/50 border-amber-400/45 text-amber-200'
-                      : 'glass-subpanel border-emerald-500/25 text-emerald-100/85'
+                  className={`p-2.5 rounded-lg border text-[11px] leading-relaxed ${
+                    redeemFeedback.type === 'ok'
+                      ? 'bg-emerald-950/55 border-emerald-400/45 text-emerald-200'
+                      : 'bg-red-950/55 border-red-500/45 text-red-300'
                   }`}
                 >
-                  <div className="font-semibold text-[11px] uppercase tracking-wider opacity-80">
-                    Daily Withdrawal Limit
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {dailyLimitCount > 0 && (
-                      <span>
-                        Requests: <strong>{todayWithdrawCount}</strong> / {dailyLimitCount}
-                      </span>
-                    )}
-                    {dailyLimitAmount > 0 && (
-                      <span>
-                        Amount: <strong>৳{todayWithdrawTotal.toLocaleString()}</strong> / ৳
-                        {dailyLimitAmount.toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                  {dailyLimitBlocked && (
-                    <div className="text-[11px] text-amber-300 font-medium pt-0.5">
-                      আজকের দৈনিক উইথড্রয়াল সীমা শেষ। আগামীকাল আবার চেষ্টা করুন।
-                    </div>
-                  )}
+                  {redeemFeedback.text}
                 </div>
               )}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={20}
+                  value={redeemCodeInput}
+                  onChange={(e) => setRedeemCodeInput(e.target.value.toUpperCase())}
+                  placeholder="Enter code (e.g. FF-XXXXXX)"
+                  className="flex-1 px-3 py-2.5 rounded-xl bg-[#040807] border border-emerald-500/25 text-xs text-white uppercase tracking-wider focus:outline-none focus:border-emerald-400"
+                />
+                <button
+                  type="submit"
+                  disabled={redeeming || !redeemCodeInput.trim()}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-extrabold cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {redeeming ? '...' : 'Redeem'}
+                </button>
+              </div>
+            </form>
+          )}
 
-              {profile.isBlocked ? (
-                <div className="p-3 rounded-lg bg-red-950/50 border border-red-500/40 text-xs text-red-300 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Withdrawals disabled: {profile.blockReason || 'Account blocked.'}</span>
-                </div>
-              ) : (
-                <form onSubmit={handleSubmitWithdraw} className="space-y-4">
-                  {wFeedback && (
-                    <div
-                      className={`p-3 rounded-lg border text-xs ${
-                        wFeedback.type === 'ok'
-                          ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
-                          : 'bg-red-950/50 border-red-500/40 text-red-300'
-                      }`}
-                    >
-                      {wFeedback.text}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['bkash', 'nagad', 'rocket'] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setWMethod(m)}
-                        className={`min-h-[44px] py-2 rounded-lg border text-xs font-semibold uppercase cursor-pointer ${
-                          wMethod === m
-                            ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                            : 'glass-subpanel text-emerald-100/70 hover:text-white'
-                        }`}
-                      >
-                        {m}
-                      </button>
-                    ))}
-                  </div>
-
-                  <label className="block space-y-1">
-                    <span className="text-xs text-emerald-100/80">
-                      Amount (Min ৳{minWithdrawal})
-                    </span>
-                    <input
-                      type="number"
-                      min={minWithdrawal}
-                      max={Math.max(minWithdrawal, profile.walletBalance)}
-                      required
-                      value={wAmount}
-                      onChange={(e) => setWAmount(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
-                    />
-                  </label>
-
-                  <label className="block space-y-1">
-                    <span className="text-xs text-emerald-100/80">Receiver Account Number</span>
-                    <input
-                      type="text"
-                      required
-                      maxLength={30}
-                      value={wNumber}
-                      onChange={(e) => setWNumber(e.target.value)}
-                      placeholder="01XXXXXXXXX"
-                      className="w-full px-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
-                    />
-                  </label>
-
-                  <button
-                    type="submit"
-                    disabled={wBusy || profile.walletBalance < minWithdrawal || dailyLimitBlocked}
-                    className="w-full min-h-[44px] py-2.5 px-4 rounded-lg bg-emerald-500 text-[#040807] text-xs font-semibold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50"
+          {referredFriends.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-white/10">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200/80">
+                <Users className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Your Referred Players</span>
+              </div>
+              <div className="space-y-1.5">
+                {referredFriends.map((refItem) => (
+                  <div
+                    key={refItem.uid}
+                    className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs"
                   >
-                    {wBusy
-                      ? 'Submitting Request...'
-                      : dailyLimitBlocked
-                        ? 'Daily Withdrawal Limit Reached'
-                        : profile.walletBalance < minWithdrawal
-                          ? `Minimum ৳${minWithdrawal} Required`
-                          : 'Confirm Withdrawal'}
-                  </button>
-                </form>
-              )}
+                    <div className="min-w-0">
+                      <div className="text-white font-bold truncate">{refItem.displayName}</div>
+                      <div className="text-[10px] text-emerald-300/75 tabular-nums">
+                        {refItem.playerCode}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-emerald-400 font-extrabold tabular-nums">
+                        +৳{Number(refItem.totalCommissionEarned || 0).toLocaleString()}
+                      </div>
+                      <div className="text-[10px] text-white/50">5% earned</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
-      )}
+      </ProfileSheet>
+
+      {/* 7. Developer Profile Modal (Admin-configured) */}
+      <ProfileSheet
+        open={activeModal === 'developer'}
+        title="Developer Profile"
+        subtitle="About the development team"
+        icon={<Code2 className="w-5 h-5" />}
+        onClose={() => setActiveModal(null)}
+      >
+        <div className="space-y-5">
+          {!hasAnyDevInfo ? (
+            <div className="py-10 px-4 text-center space-y-2 rounded-2xl bg-white/[0.03] border border-white/10">
+              <Code2 className="w-8 h-8 text-emerald-400/70 mx-auto" />
+              <div className="text-sm font-bold text-white">Developer info not set yet</div>
+              <p className="text-xs text-white/55">
+                Admin can configure developer name, photo, bio &amp; contact links inside Admin Panel → Settings.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col items-center text-center space-y-3">
+                <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-emerald-400/60 bg-[#0b1411] flex items-center justify-center shadow-[0_0_28px_rgba(16,185,129,0.25)]">
+                  {devPhoto && !devAvatarFailed ? (
+                    <img
+                      src={devPhoto}
+                      alt={appConfig.devName || 'Developer'}
+                      referrerPolicy="no-referrer"
+                      onError={() => setDevAvatarFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Code2 className="w-10 h-10 text-emerald-400" />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-xl font-extrabold text-white">
+                    {appConfig.devName || 'FF TOUR Developer'}
+                  </h3>
+                  <div className="text-xs font-semibold text-emerald-300">
+                    {appConfig.devRole || 'App Developer & Founder'}
+                  </div>
+                </div>
+                {appConfig.devBio && appConfig.devBio.trim() && (
+                  <p className="text-xs text-white/75 leading-relaxed max-w-sm whitespace-pre-line">
+                    {appConfig.devBio}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                {devTelegramHref && (
+                  <a
+                    href={devTelegramHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-sky-500/15 border border-sky-400/35 text-sky-200 text-xs font-bold flex items-center justify-between gap-3 hover:bg-sky-500/25 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Send className="w-4 h-4 text-sky-300" />
+                      <span>Telegram</span>
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5 opacity-75" />
+                  </a>
+                )}
+
+                {devWhatsappHref && (
+                  <a
+                    href={devWhatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-xs font-bold flex items-center justify-between gap-3 hover:bg-emerald-500/25 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <MessageCircle className="w-4 h-4 text-emerald-300" />
+                      <span>WhatsApp</span>
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5 opacity-75" />
+                  </a>
+                )}
+
+                {devEmail && (
+                  <a
+                    href={`mailto:${devEmail}`}
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-white/5 border border-white/15 text-white text-xs font-bold flex items-center justify-between gap-3 hover:bg-white/10 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2.5 truncate">
+                      <Mail className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span className="truncate">{devEmail}</span>
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                  </a>
+                )}
+
+                {devWebsiteHref && (
+                  <a
+                    href={devWebsiteHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 text-xs font-bold flex items-center justify-between gap-3 hover:bg-cyan-500/25 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Globe className="w-4 h-4 text-cyan-300" />
+                      <span>Website</span>
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5 opacity-75" />
+                  </a>
+                )}
+
+                {devYoutubeHref && (
+                  <a
+                    href={devYoutubeHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-rose-200 text-xs font-bold flex items-center justify-between gap-3 hover:bg-rose-500/25 transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Youtube className="w-4 h-4 text-rose-300" />
+                      <span>YouTube</span>
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5 opacity-75" />
+                  </a>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </ProfileSheet>
     </div>
   );
 }

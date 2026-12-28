@@ -31,6 +31,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Code2,
   Copy,
   CreditCard,
   Download,
@@ -4976,6 +4977,17 @@ function AdminSettingsSection({
   const [appMaintenanceReopenLocal, setAppMaintenanceReopenLocal] = useState(
     isoToLocalDatetimeInput(appConfig.appMaintenanceReopenIso)
   );
+  const [devName, setDevName] = useState(appConfig.devName || '');
+  const [devRole, setDevRole] = useState(
+    appConfig.devRole || DEFAULT_APP_CONFIG.devRole || 'App Developer & Founder'
+  );
+  const [devPhotoUrl, setDevPhotoUrl] = useState(appConfig.devPhotoUrl || '');
+  const [devBio, setDevBio] = useState(appConfig.devBio || '');
+  const [devTelegram, setDevTelegram] = useState(appConfig.devTelegram || '');
+  const [devWhatsapp, setDevWhatsapp] = useState(appConfig.devWhatsapp || '');
+  const [devEmail, setDevEmail] = useState(appConfig.devEmail || '');
+  const [devWebsite, setDevWebsite] = useState(appConfig.devWebsite || '');
+  const [devYoutube, setDevYoutube] = useState(appConfig.devYoutube || '');
 
   const [saving, setSaving] = useState(false);
   const [applyingThemeId, setApplyingThemeId] = useState<AppThemeId | null>(null);
@@ -5054,6 +5066,15 @@ function AdminSettingsSection({
       appConfig.appMaintenanceReason || DEFAULT_APP_CONFIG.appMaintenanceReason || ''
     );
     setAppMaintenanceReopenLocal(isoToLocalDatetimeInput(appConfig.appMaintenanceReopenIso));
+    setDevName(appConfig.devName || '');
+    setDevRole(appConfig.devRole || DEFAULT_APP_CONFIG.devRole || 'App Developer & Founder');
+    setDevPhotoUrl(appConfig.devPhotoUrl || '');
+    setDevBio(appConfig.devBio || '');
+    setDevTelegram(appConfig.devTelegram || '');
+    setDevWhatsapp(appConfig.devWhatsapp || '');
+    setDevEmail(appConfig.devEmail || '');
+    setDevWebsite(appConfig.devWebsite || '');
+    setDevYoutube(appConfig.devYoutube || '');
   }, [appConfig, defaultBannerImg, defaultAppLogo]);
 
   const resolvedSupportLink = normalizeExternalTelegramUrl(supportTelegram);
@@ -5298,6 +5319,15 @@ function AdminSettingsSection({
       appMaintenanceTitle: cleanMaintTitle,
       appMaintenanceReason: cleanMaintReason,
       appMaintenanceReopenIso: cleanReopenIso,
+      devName: devName.trim().slice(0, 60),
+      devRole: devRole.trim().slice(0, 60),
+      devPhotoUrl: devPhotoUrl.trim().slice(0, 500),
+      devBio: devBio.trim().slice(0, 400),
+      devTelegram: devTelegram.trim().slice(0, 100),
+      devWhatsapp: devWhatsapp.trim().slice(0, 40),
+      devEmail: devEmail.trim().slice(0, 120),
+      devWebsite: devWebsite.trim().slice(0, 200),
+      devYoutube: devYoutube.trim().slice(0, 200),
       updatedAt: serverTimestamp(),
     };
   };
@@ -6498,6 +6528,127 @@ function AdminSettingsSection({
             onChange={(e) => setAppMaintenanceReason(e.target.value)}
             placeholder="সার্ভার আপডেটের কাজ চলছে। নির্ধারিত সময় পর অ্যাপটি চালু হবে।"
             className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
+          />
+        </label>
+      </section>
+
+      {/* Developer Profile Info (Shown on Profile → Developer Profile) */}
+      <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">
+        <div className="border-b border-emerald-500/20 pb-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-white">
+            <Code2 className="w-4 h-4 text-emerald-400" />
+            <span>Developer Profile Info</span>
+          </div>
+          <p className="text-emerald-200/65 mt-0.5">
+            Shown when players tap <span className="font-semibold text-white">Developer Profile</span> inside their Profile menu.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Developer Name</span>
+            <input
+              type="text"
+              maxLength={60}
+              value={devName}
+              onChange={(e) => setDevName(e.target.value)}
+              placeholder="e.g. Saiful Islam"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Role / Title</span>
+            <input
+              type="text"
+              maxLength={60}
+              value={devRole}
+              onChange={(e) => setDevRole(e.target.value)}
+              placeholder="App Developer & Founder"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1.5">
+          <span className="text-emerald-100/80 font-medium">Developer Photo URL</span>
+          <input
+            type="url"
+            maxLength={500}
+            value={devPhotoUrl}
+            onChange={(e) => setDevPhotoUrl(e.target.value)}
+            placeholder="https://example.com/dev-avatar.jpg"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+          />
+        </label>
+
+        <label className="block space-y-1.5">
+          <span className="text-emerald-100/80 font-medium">About Developer (Bio)</span>
+          <textarea
+            rows={3}
+            maxLength={400}
+            value={devBio}
+            onChange={(e) => setDevBio(e.target.value)}
+            placeholder="Short introduction about the developer or team..."
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white leading-relaxed focus:outline-none focus:border-emerald-400"
+          />
+        </label>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Telegram (@username or URL)</span>
+            <input
+              type="text"
+              maxLength={100}
+              value={devTelegram}
+              onChange={(e) => setDevTelegram(e.target.value)}
+              placeholder="@dev_handle"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">WhatsApp (number or URL)</span>
+            <input
+              type="text"
+              maxLength={40}
+              value={devWhatsapp}
+              onChange={(e) => setDevWhatsapp(e.target.value)}
+              placeholder="8801XXXXXXXXX"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Email Address</span>
+            <input
+              type="email"
+              maxLength={120}
+              value={devEmail}
+              onChange={(e) => setDevEmail(e.target.value)}
+              placeholder="developer@example.com"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-emerald-100/80 font-medium">Website URL</span>
+            <input
+              type="text"
+              maxLength={200}
+              value={devWebsite}
+              onChange={(e) => setDevWebsite(e.target.value)}
+              placeholder="https://yoursite.com"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+        </div>
+
+        <label className="block space-y-1.5">
+          <span className="text-emerald-100/80 font-medium">YouTube Channel URL</span>
+          <input
+            type="text"
+            maxLength={200}
+            value={devYoutube}
+            onChange={(e) => setDevYoutube(e.target.value)}
+            placeholder="https://youtube.com/@channel"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
           />
         </label>
       </section>

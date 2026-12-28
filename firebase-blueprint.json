@@ -381,6 +381,26 @@
       },
       "required": ["uid", "playerCode", "displayName", "bio", "bioColor", "bioFont", "status", "createdAt", "updatedAt"]
     },
+    "FriendInvite": {
+      "title": "FriendInvite",
+      "description": "Dedicated mutual-friend match invite delivered to the Friend Inbox (never general notifications).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "fromCode": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "tournamentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tournamentTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entryFee": { "type": "number" },
+        "prizePool": { "type": "number" },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUid", "fromName", "fromCode", "toUid", "toName", "tournamentId", "tournamentTitle", "entryFee", "prizePool", "isRead", "createdAt"]
+    },
     "AppConfig": {
       "title": "AppConfig",
       "description": "Admin-managed Arena banner, floating Telegram support handle, and post-login welcome popup settings.",
@@ -439,6 +459,15 @@
         "appMaintenanceTitle": { "type": "string", "maxLength": 120 },
         "appMaintenanceReason": { "type": "string", "maxLength": 1000 },
         "appMaintenanceReopenIso": { "type": "string", "maxLength": 40 },
+        "devName": { "type": "string", "maxLength": 60 },
+        "devRole": { "type": "string", "maxLength": 60 },
+        "devPhotoUrl": { "type": "string", "maxLength": 500 },
+        "devBio": { "type": "string", "maxLength": 400 },
+        "devTelegram": { "type": "string", "maxLength": 100 },
+        "devWhatsapp": { "type": "string", "maxLength": 40 },
+        "devEmail": { "type": "string", "maxLength": 120 },
+        "devWebsite": { "type": "string", "maxLength": 200 },
+        "devYoutube": { "type": "string", "maxLength": 200 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -531,9 +560,13 @@
       "schema": { "$ref": "#/entities/BioRequest" },
       "description": "Pending and reviewed styled profile bio requests moderated by Admin."
     },
+    "/friendInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/FriendInvite" },
+      "description": "Mutual-friend match invites shown strictly in Friend Inbox."
+    },
     "/appSettings/{settingId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
-      "description": "Public admin-configured support Telegram, theme, banner, and post-login popup links."
+      "description": "Public admin-configured support Telegram, theme, banner, developer profile, and post-login popup links."
     }
   }
 }

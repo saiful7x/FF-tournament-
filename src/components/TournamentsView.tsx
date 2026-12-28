@@ -1673,24 +1673,26 @@ function MatchInteractionOverlay({
     if (invitingUid || invitedFriendIds[friend.uid]) return;
     setInvitingUid(friend.uid);
     try {
-      const notifId = generateSafeId('inv');
+      const inviteId = generateSafeId('inv');
       const batch = writeBatch(db);
-      batch.set(doc(db, 'notifications', notifId), {
-        id: notifId,
-        targetUid: friend.uid,
-        title: `Match Invite from ${profile.displayName}`.slice(0, 80),
-        body: `${profile.displayName} invited you to join "${tournament.title}" (Entry ৳${tournament.entryFee}, Prize ৳${tournament.prizePool}). Open to grab a slot!`.slice(0, 300),
-        category: 'match',
+      batch.set(doc(db, 'friendInvites', inviteId), {
+        id: inviteId,
+        fromUid: profile.uid,
+        fromName: profile.displayName.slice(0, 50),
+        fromCode: profile.playerCode.slice(0, 20),
+        toUid: friend.uid,
+        toName: friend.displayName.slice(0, 50),
         tournamentId: tournament.id,
-        senderUid: profile.uid,
-        senderName: profile.displayName.slice(0, 50),
+        tournamentTitle: tournament.title.slice(0, 80),
+        entryFee: Math.max(0, Number(tournament.entryFee || 0)),
+        prizePool: Math.max(0, Number(tournament.prizePool || 0)),
         isRead: false,
         createdAt: serverTimestamp(),
       });
       await batch.commit();
       setInvitedFriendIds((prev) => ({ ...prev, [friend.uid]: true }));
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `notifications/invite_${friend.uid}`);
+      handleFirestoreError(err, OperationType.WRITE, `friendInvites/invite_${friend.uid}`);
     } finally {
       setInvitingUid(null);
     }

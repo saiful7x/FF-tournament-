@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  MessageSquare,
   Search,
   User as UserIcon,
   UserCheck,
-  UserMinus,
   UserPlus,
   Users,
 } from 'lucide-react';
-import { isPlayerOnline, UserProfile } from '../lib/types';
+import { formatLastSeen, isPlayerOnline, UserProfile } from '../lib/types';
 import { SocialActions } from './PlayerProfileModal';
 
 interface FriendsViewProps {
   profile: UserProfile;
   players: UserProfile[];
   social: SocialActions;
+  unreadInviteCounts?: Record<string, number>;
+  onOpenInbox: (player: UserProfile) => void;
   onSelectPlayer: (player: UserProfile) => void;
 }
 
@@ -63,6 +65,8 @@ export function FriendsView({
   profile,
   players,
   social,
+  unreadInviteCounts,
+  onOpenInbox,
   onSelectPlayer,
 }: FriendsViewProps) {
   const [tab, setTab] = useState<FriendsTab>('friends');
@@ -266,19 +270,25 @@ export function FriendsView({
         <div className="space-y-2.5">
           {activeList.map((p) => {
             const online = isPlayerOnline(p.lastActiveAt, nowMs);
+            const lastSeenLabel = formatLastSeen(p.lastActiveAt, nowMs);
             const isFollowing = social.followingSet.has(p.uid);
             const isFollower = social.followerSet.has(p.uid);
             const isMutual = social.mutualFriendSet.has(p.uid);
             const isBusy = busyUid === p.uid;
+            const unreadCount = unreadInviteCounts?.[p.uid] || 0;
 
             return (
               <div
                 key={p.uid}
-                className="p-3.5 rounded-2xl glass-panel border border-emerald-500/20 hover:border-emerald-400/45 transition-colors flex items-center justify-between gap-3"
+                className={`p-3.5 rounded-2xl glass-panel border transition-colors flex items-center justify-between gap-2.5 ${
+                  unreadCount > 0
+                    ? 'border-cyan-400/55 shadow-[0_0_20px_rgba(34,211,238,0.12)]'
+                    : 'border-emerald-500/20 hover:border-emerald-400/45'
+                }`}
               >
                 <button
                   type="button"
-                  onClick={() => onSelectPlayer(p)}
+                  onClick={() => onOpenInbox(p)}
                   className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                 >
                   <MiniAvatar photoURL={p.photoURL} name={p.displayName} online={online} />
@@ -287,7 +297,12 @@ export function FriendsView({
                       <span className="text-sm font-extrabold text-white truncate">
                         {p.displayName}
                       </span>
-                      {isMutual && (
+                      {unreadCount > 0 && (
+                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center shrink-0 tabular-nums">
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      )}
+                      {isMutual && unreadCount === 0 && (
                         <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[9px] font-extrabold shrink-0">
                           Friend
                         </span>
@@ -296,22 +311,32 @@ export function FriendsView({
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-emerald-200/70 tabular-nums">
                       <span>{p.playerCode}</span>
                       <span className={online ? 'text-emerald-400 font-semibold' : 'text-slate-400'}>
-                        • {online ? 'Online' : 'Offline'}
+                        • {lastSeenLabel}
                       </span>
                     </div>
                   </div>
                 </button>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onSelectPlayer(p)}
+                    aria-label={`View ${p.displayName}'s profile`}
+                    title="View Profile"
+                    className="min-h-[38px] min-w-[38px] rounded-xl glass-subpanel border border-white/15 text-emerald-200 hover:text-white hover:border-emerald-400/50 transition-colors flex items-center justify-center cursor-pointer"
+                  >
+                    <UserIcon className="w-3.5 h-3.5" />
+                  </button>
                   {isMutual ? (
                     <button
                       type="button"
-                      disabled={isBusy}
-                      onClick={() => void runAction(p.uid, () => social.onUnfriend(p.uid))}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-red-600/15 border border-red-500/35 text-red-300 text-[11px] font-bold hover:bg-red-600/30 transition-colors inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      onClick={() => onOpenInbox(p)}
+                      aria-label={`Open inbox with ${p.displayName}`}
+                      title="Open Inbox"
+                      className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-400/40 text-cyan-300 text-[11px] font-bold hover:bg-cyan-500/25 transition-colors inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <UserMinus className="w-3.5 h-3.5" />
-                      <span>{isBusy ? '...' : 'Unfriend'}</span>
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Inbox</span>
                     </button>
                   ) : isFollowing ? (
                     <button

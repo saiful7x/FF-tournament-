@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Crosshair,
   Gamepad2,
+  MessageSquare,
   Skull,
   Sparkles,
   Trophy,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useBackHandler } from '../lib/backNavigation';
 import {
+  formatLastSeen,
   getBioColorClass,
   getBioFontStyle,
   isPlayerOnline,
@@ -40,6 +42,7 @@ interface PlayerProfileModalProps {
   social: SocialActions;
   onClose: () => void;
   onOpenMatch: (tournamentId: string) => void;
+  onOpenInbox?: (player: UserProfile) => void;
 }
 
 export function PlayerProfileModal({
@@ -49,6 +52,7 @@ export function PlayerProfileModal({
   social,
   onClose,
   onOpenMatch,
+  onOpenInbox,
 }: PlayerProfileModalProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -86,6 +90,7 @@ export function PlayerProfileModal({
   const isFollower = social.followerSet.has(player.uid);
   const isMutual = social.mutualFriendSet.has(player.uid);
   const online = isMe ? true : isPlayerOnline(player.lastActiveAt, nowMs);
+  const lastSeenText = isMe ? 'Online' : formatLastSeen(player.lastActiveAt, nowMs);
 
   const bioColorClass = getBioColorClass(player.bioColor);
   const bioFontStyle = getBioFontStyle(player.bioFont);
@@ -174,7 +179,7 @@ export function PlayerProfileModal({
                       online ? 'bg-emerald-400' : 'bg-slate-500'
                     }`}
                   />
-                  <span>{online ? 'Online' : 'Offline'}</span>
+                  <span>{lastSeenText}</span>
                 </span>
                 {isMutual && !isMe && (
                   <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">
@@ -210,10 +215,24 @@ export function PlayerProfileModal({
               <div className="w-full flex items-center gap-2.5 pt-1">
                 {isMutual ? (
                   <>
-                    <div className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 text-xs font-extrabold inline-flex items-center justify-center gap-1.5">
-                      <UserCheck className="w-4 h-4" />
-                      <span>Friends</span>
-                    </div>
+                    {onOpenInbox ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenInbox(player);
+                        }}
+                        className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] text-xs font-extrabold hover:brightness-110 transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_18px_rgba(16,185,129,0.28)]"
+                      >
+                        <MessageSquare className="w-4 h-4" />
+                        <span>Open Inbox</span>
+                      </button>
+                    ) : (
+                      <div className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 text-xs font-extrabold inline-flex items-center justify-center gap-1.5">
+                        <UserCheck className="w-4 h-4" />
+                        <span>Friends</span>
+                      </div>
+                    )}
                     <button
                       type="button"
                       disabled={busy}

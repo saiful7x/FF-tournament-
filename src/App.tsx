@@ -46,6 +46,7 @@ import { AuthGate } from './components/AuthGate';
 import { BinaryRain } from './components/BinaryRain';
 import { AmbientLighting } from './components/CyberScene3D';
 import { DepositView } from './components/DepositView';
+import { FriendInboxModal } from './components/FriendInboxModal';
 import { FriendsView } from './components/FriendsView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
@@ -81,6 +82,7 @@ import {
   DEFAULT_APP_CONFIG,
   DEFAULT_APP_LOGO_URL,
   FollowRecord,
+  FriendInvite,
   normalizeExternalTelegramUrl,
   NotificationItem,
   PaymentMethodConfig,
@@ -231,6 +233,13 @@ export default function App() {
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>([]);
   const [followingRecords, setFollowingRecords] = useState<FollowRecord[]>([]);
   const [followerRecords, setFollowerRecords] = useState<FollowRecord[]>([]);
+  const [receivedInvites, setReceivedInvites] = useState<FriendInvite[]>([]);
+  const [sentInvites, setSentInvites] = useState<FriendInvite[]>([]);
+  const [activeInboxFriend, setActiveInboxFriend] = useState<UserProfile | null>(null);
+  const [inviteToast, setInviteToast] = useState<FriendInvite | null>(null);
+  const inviteInitDoneRef = useRef<boolean>(false);
+  const seenInviteIdsRef = useRef<Set<string>>(new Set());
+  const inviteToastTimerRef = useRef<number>(0);
   const [selectedPlayerProfile, setSelectedPlayerProfile] = useState<UserProfile | null>(null);
   const [openMatchRequest, setOpenMatchRequest] = useState<{
     tournamentId: string;
@@ -682,10 +691,62 @@ export default function App() {
       }
     );
 
+    inviteInitDoneRef.current = false;
+    seenInviteIdsRef.current = new Set();
+
+    const unsubReceivedInvites = onSnapshot(
+      query(collection(db, 'friendInvites'), where('toUid', '==', uid), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ ...(d.data() as FriendInvite), id: d.id }));
+        setReceivedInvites(list);
+
+        if (!inviteInitDoneRef.current) {
+          inviteInitDoneRef.current = true;
+          list.forEach((inv) => seenInviteIdsRef.current.add(inv.id));
+          return;
+        }
+
+        const freshUnread = list.filter(
+          (inv) => !inv.isRead && !seenInviteIdsRef.current.has(inv.id)
+        );
+        list.forEach((inv) => seenInviteIdsRef.current.add(inv.id));
+
+        if (freshUnread.length > 0) {
+          const newest = freshUnread[0];
+          void dispatchPhoneNotification({
+            id: newest.id,
+            title: `Match Invite from ${newest.fromName}`,
+            body: `${newest.fromName} invited you to "${newest.tournamentTitle}" (Entry ৳${newest.entryFee}, Prize ৳${newest.prizePool}). Open Friends Inbox!`,
+          });
+          setInviteToast(newest);
+          window.clearTimeout(inviteToastTimerRef.current);
+          inviteToastTimerRef.current = window.setTimeout(() => {
+            setInviteToast(null);
+          }, 7000);
+        }
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'friendInvites/received');
+      }
+    );
+
+    const unsubSentInvites = onSnapshot(
+      query(collection(db, 'friendInvites'), where('fromUid', '==', uid), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ ...(d.data() as FriendInvite), id: d.id }));
+        setSentInvites(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'friendInvites/sent');
+      }
+    );
+
     return () => {
       unsubAdminDoc();
       unsubFollowing();
       unsubFollowers();
+      unsubReceivedInvites();
+      unsubSentInvites();
       unsubProfile();
       unsubTournaments();
       unsubPlayers();
@@ -693,6 +754,7 @@ export default function App() {
       unsubNotifications();
       unsubPaymentMethods();
       unsubAppSettings();
+      window.clearTimeout(inviteToastTimerRef.current);
     };
   }, [authReady, firebaseUser?.uid]);
 
@@ -728,6 +790,42 @@ export default function App() {
     () => new Set(followerRecords.map((f) => f.followerUid)),
     [followerRecords]
   );
+
+  const allFriendInvites = useMemo(() => {
+    const byId = new Map<string, FriendInvite>();
+    for (const inv of receivedInvites) byId.set(inv.id, inv);
+    for (const inv of sentInvites) byId.set(inv.id, inv);
+    return Array.from(byId.values());
+  }, [receivedInvites, sentInvites]);
+
+  const unreadInviteCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const inv of receivedInvites) {
+      if (!inv.isRead) {
+        map[inv.fromUid] = (map[inv.fromUid] || 0) + 1;
+      }
+    }
+    return map;
+  }, [receivedInvites]);
+
+  const totalUnreadInvites = useMemo(
+    () => receivedInvites.filter((inv) => !inv.isRead).length,
+    [receivedInvites]
+  );
+
+  const handleOpenInboxForUid = (targetUid: string) => {
+    const found = players.find((p) => p.uid === targetUid);
+    if (found) {
+      setActiveInboxFriend(found);
+    }
+  };
+
+  const handleGlobalSignOut = async () => {
+    if (Capacitor.isNativePlatform()) {
+      await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+    }
+    await signOut(auth);
+  };
 
   const mutualFriendSet = useMemo(() => {
     const out = new Set<string>();
@@ -984,13 +1082,18 @@ export default function App() {
                 key={key}
                 type="button"
                 onClick={() => navigateTab(key)}
-                className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+                className={`relative py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 inline-flex items-center gap-1.5 ${
                   activeTab === key
                     ? 'text-emerald-400 border-emerald-400 font-semibold'
                     : 'border-transparent hover:text-white'
                 }`}
               >
-                {label}
+                <span>{label}</span>
+                {key === 'friends' && totalUnreadInvites > 0 && (
+                  <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold inline-flex items-center justify-center tabular-nums">
+                    {totalUnreadInvites > 99 ? '99+' : totalUnreadInvites}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
@@ -1124,6 +1227,8 @@ export default function App() {
             profile={profile}
             players={players}
             social={socialActions}
+            unreadInviteCounts={unreadInviteCounts}
+            onOpenInbox={setActiveInboxFriend}
             onSelectPlayer={setSelectedPlayerProfile}
           />
         )}
@@ -1143,6 +1248,8 @@ export default function App() {
             transactions={transactions}
             appConfig={appConfig}
             onNavigateDeposit={() => navigateTab('deposit')}
+            onNavigateLeaderboard={() => navigateTab('leaderboard')}
+            onSignOut={() => void handleGlobalSignOut()}
           />
         )}
 
@@ -1253,7 +1360,14 @@ export default function App() {
                     className="absolute top-0 left-1/2 -translate-x-1/2 w-9 h-0.5 bg-emerald-400 rounded-full shadow-[0_0_12px_rgba(52,211,153,0.9)]"
                   />
                 )}
-                <Icon className="w-5 h-5 shrink-0" />
+                <div className="relative">
+                  <Icon className="w-5 h-5 shrink-0" />
+                  {key === 'friends' && totalUnreadInvites > 0 && (
+                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold leading-none flex items-center justify-center border border-[#040807] tabular-nums">
+                      {totalUnreadInvites > 99 ? '99+' : totalUnreadInvites}
+                    </span>
+                  )}
+                </div>
                 <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap leading-none">
                   {label}
                 </span>
@@ -1666,6 +1780,58 @@ export default function App() {
         onOpenMatch={handleOpenMatchById}
       />
 
+      {/* Incoming Match Invite Live Toast */}
+      {inviteToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[90] w-[calc(100%-24px)] max-w-md px-4 py-3 rounded-2xl bg-[#071512]/95 border border-cyan-400/55 shadow-[0_14px_40px_rgba(0,0,0,0.75)] backdrop-blur-md flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-cyan-300 truncate">
+              Match Invite from {inviteToast.fromName}
+            </div>
+            <div className="text-[11px] text-emerald-100/80 truncate">
+              {inviteToast.tournamentTitle} · Entry ৳{inviteToast.entryFee}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const targetUid = inviteToast.fromUid;
+                setInviteToast(null);
+                handleOpenInboxForUid(targetUid);
+              }}
+              className="min-h-[34px] px-3 py-1.5 rounded-xl bg-cyan-400 text-[#040807] text-xs font-extrabold hover:bg-cyan-300 cursor-pointer whitespace-nowrap"
+            >
+              Open Inbox
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss invite notification"
+              onClick={() => setInviteToast(null)}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-emerald-200/70 hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Messenger/WhatsApp-style Friend Inbox Modal (Match Invites Only, Chat Disabled) */}
+      <FriendInboxModal
+        friend={activeInboxFriend}
+        currentUid={profile.uid}
+        invites={allFriendInvites}
+        onClose={() => setActiveInboxFriend(null)}
+        onViewProfile={(p) => {
+          setActiveInboxFriend(null);
+          setSelectedPlayerProfile(p);
+        }}
+        onOpenMatch={handleOpenMatchById}
+      />
+
       {/* Public Player Profile Modal */}
       <PlayerProfileModal
         player={selectedPlayerProfile}
@@ -1674,6 +1840,10 @@ export default function App() {
         social={socialActions}
         onClose={() => setSelectedPlayerProfile(null)}
         onOpenMatch={handleOpenMatchById}
+        onOpenInbox={(p) => {
+          setSelectedPlayerProfile(null);
+          setActiveInboxFriend(p);
+        }}
       />
     </div>
   );

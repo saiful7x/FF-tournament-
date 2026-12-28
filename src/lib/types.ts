@@ -204,6 +204,15 @@ export interface AppConfig {
   appMaintenanceTitle?: string;
   appMaintenanceReason?: string;
   appMaintenanceReopenIso?: string;
+  devName?: string;
+  devRole?: string;
+  devPhotoUrl?: string;
+  devBio?: string;
+  devTelegram?: string;
+  devWhatsapp?: string;
+  devEmail?: string;
+  devWebsite?: string;
+  devYoutube?: string;
   updatedAt?: unknown;
 }
 
@@ -255,6 +264,15 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   appMaintenanceReason:
     'সার্ভার আপডেট এবং নতুন টুর্নামেন্ট সেটআপের কাজ চলছে। নির্ধারিত সময় পর অ্যাপটি আবার সবার জন্য চালু করা হবে।',
   appMaintenanceReopenIso: '',
+  devName: '',
+  devRole: 'App Developer & Founder',
+  devPhotoUrl: '',
+  devBio: '',
+  devTelegram: '',
+  devWhatsapp: '',
+  devEmail: '',
+  devWebsite: '',
+  devYoutube: '',
 };
 
 export function sanitizeDisplayImageUrl(raw: string | undefined, fallback: string): string {
@@ -424,23 +442,41 @@ export function getBioFontStyle(fontId?: string): { fontFamily: string; extraCla
   return { fontFamily: found.fontFamily, extraClass: found.extraClass };
 }
 
-export function isPlayerOnline(lastActiveAt: unknown, nowMs: number = Date.now()): boolean {
-  if (!lastActiveAt) return false;
-  let ms = 0;
-  if (typeof lastActiveAt === 'number') {
-    ms = lastActiveAt;
-  } else if (typeof lastActiveAt === 'string') {
-    ms = Date.parse(lastActiveAt) || 0;
-  } else if (typeof lastActiveAt === 'object' && lastActiveAt !== null) {
-    const maybe = lastActiveAt as { toMillis?: () => number; seconds?: number };
+export function toTimestampMs(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  if (typeof val === 'string') return Date.parse(val) || 0;
+  if (typeof val === 'object' && val !== null) {
+    const maybe = val as { toMillis?: () => number; seconds?: number };
     if (typeof maybe.toMillis === 'function') {
-      ms = maybe.toMillis();
-    } else if (typeof maybe.seconds === 'number') {
-      ms = maybe.seconds * 1000;
+      return maybe.toMillis();
+    }
+    if (typeof maybe.seconds === 'number') {
+      return maybe.seconds * 1000;
     }
   }
+  return 0;
+}
+
+export function isPlayerOnline(lastActiveAt: unknown, nowMs: number = Date.now()): boolean {
+  const ms = toTimestampMs(lastActiveAt);
   if (!ms) return false;
   return nowMs - ms <= 5 * 60 * 1000;
+}
+
+export function formatLastSeen(lastActiveAt: unknown, nowMs: number = Date.now()): string {
+  const ms = toTimestampMs(lastActiveAt);
+  if (!ms) return 'Offline';
+  const diffSec = Math.max(0, Math.floor((nowMs - ms) / 1000));
+  if (diffSec <= 5 * 60) return 'Online';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `Offline · ${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `Offline · ${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `Offline · ${days}d ago`;
+  const months = Math.floor(days / 30);
+  return `Offline · ${months}mo ago`;
 }
 
 export type BioRequestStatus = 'pending' | 'approved' | 'rejected';
@@ -467,6 +503,21 @@ export interface FollowRecord {
   followerName: string;
   targetCode: string;
   targetName: string;
+  createdAt?: unknown;
+}
+
+export interface FriendInvite {
+  id: string;
+  fromUid: string;
+  fromName: string;
+  fromCode: string;
+  toUid: string;
+  toName: string;
+  tournamentId: string;
+  tournamentTitle: string;
+  entryFee: number;
+  prizePool: number;
+  isRead: boolean;
   createdAt?: unknown;
 }
 

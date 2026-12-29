@@ -906,12 +906,21 @@ function AdminUsersSection({
 }) {
   const [searchUid, setSearchUid] = useState('');
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
-  const [banReason, setBanReason] = useState('Rule violation / Suspicious activity');
+  const [banReason, setBanReason] = useState('');
+  const [balanceMode, setBalanceMode] = useState<'add' | 'deduct' | 'set'>('add');
+  const [balanceAmount, setBalanceAmount] = useState('');
+  const [balanceNote, setBalanceNote] = useState('');
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const hasQuery = searchUid.trim().length > 0;
 
   const filtered = useMemo(() => {
     const q = searchUid.trim().toLowerCase();
-    if (!q) return players;
+    if (!q) return [];
     return players.filter(
       (p) =>
         p.playerCode.toLowerCase().includes(q) ||
@@ -922,24 +931,153 @@ function AdminUsersSection({
     );
   }, [players, searchUid]);
 
-  const inspectedUser = useMemo(
-    () => players.find((p) => p.uid === selectedUid) || filtered[0] || null,
-    [players, selectedUid, filtered]
-  );
+  const inspectedUser = useMemo(() => {
+    if (!hasQuery) return null;
+    if (selectedUid) {
+      const match = filtered.find((p) => p.uid === selectedUid);
+      if (match) return match;
+    }
+    return filtered[0] || null;
+  }, [hasQuery, filtered, selectedUid]);
+
+  useEffect(() => {
+    if (!inspectedUser) {
+      setBanReason('');
+      return;
+    }
+    setBanReason(inspectedUser.isBlocked ? inspectedUser.blockReason || '' : '');
+    setBalanceAmount('');
+    setBalanceNote('');
+    setActionFeedback(null);
+  }, [inspectedUser?.uid]);
 
   const userTransactions = useMemo(() => {
     if (!inspectedUser) return [];
     return allTransactions.filter((t) => t.uid === inspectedUser.uid).slice(0, 10);
   }, [allTransactions, inspectedUser]);
 
-  const handleToggleBlock = async (target: UserProfile) => {
+  const previewNewBalance = useMemo(() => {
+    if (!inspectedUser) return null;
+    const raw = Number(balanceAmount);
+    if (!Number.isFinite(raw) || balanceAmount.trim() === '') return null;
+    const rounded = Math.round(raw * 100) / 100;
+    if (rounded < 0) return null;
+    const current = Number(inspectedUser.walletBalance || 0);
+    if (balanceMode === 'add') return Math.round((current + rounded) * 100) / 100;
+    if (balanceMode === 'deduct') return Math.round((current - rounded) * 100) / 100;
+    return rounded;
+  }, [inspectedUser, balanceAmount, balanceMode]);
+
+  const handleUpdateBalance = async (target: UserProfile) => {
+    setActionFeedback(null);
+    const current = Number(target.walletBalance || 0);
+    const parsed = Number(balanceAmount);
+    if (!Number.isFinite(parsed) || balanceAmount.trim() === '' || parsed < 0) {
+      setActionFeedback({ type: 'err', text: 'সঠিক টাকার পরিমাণ লিখুন।' });
+      return;
+    }
+    const amt = Math.round(parsed * 100) / 100;
+    const nextBalance =
+      balanceMode === 'add'
+        ? Math.round((current + amt) * 100) / 100
+        : balanceMode === 'deduct'
+          ? Math.round((current - amt) * 100) / 100
+          : amt;
+
+    if (nextBalance < 0) {
+      setActionFeedback({ type: 'err', text: 'ব্যালেন্স ০ এর নিচে নামতে পারবে না।' });
+      return;
+    }
+    if (nextBalance > 10000000) {
+      setActionFeedback({ type: 'err', text: 'সর্বোচ্চ সীমা ৳১,০০,০০,০০০।' });
+      return;
+    }
+    const delta = Math.round((nextBalance - current) * 100) / 100;
+    if (delta === 0) {
+      setActionFeedback({ type: 'err', text: 'ব্যালেন্সে কোনো পরিবর্তন নেই।' });
+      return;
+    }
+
     setBusy(true);
     try {
-      const nextBlocked = !target.isBlocked;
+      const txId = generateSafeId('adm');
+      const notifId = generateSafeId('notif');
+      const cleanNote = (
+        balanceNote.trim() ||
+        (delta > 0 ? 'Admin wallet credit adjustment' : 'Admin wallet debit adjustment')
+      ).slice(0, 200);
+      const safeCode =
+        (target.playerCode || 'FF-0000')
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9-]/g, '')
+          .slice(0, 20) || 'FF-0000';
+      const safeName = (target.displayName || 'Player').trim().slice(0, 50) || 'Player';
+
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', target.uid), {
+        walletBalance: nextBalance,
+        lastTxId: txId,
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'transactions', txId), {
+        id: txId,
+        uid: target.uid,
+        playerCode: safeCode,
+        accountName: safeName,
+        type: delta > 0 ? 'deposit' : 'withdrawal',
+        amount: Math.min(1000000, Math.abs(delta)),
+        method: 'admin_payout',
+        trxReference: delta > 0 ? 'ADMIN_CREDIT' : 'ADMIN_DEBIT',
+        status: 'approved',
+        adminNote: cleanNote,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: target.uid,
+        title: (delta > 0 ? 'Wallet Credited' : 'Wallet Adjusted').slice(0, 80),
+        body: (
+          delta > 0
+            ? `Admin added ৳${Math.abs(delta).toLocaleString()} to your wallet. Note: ${cleanNote}`
+            : `Admin deducted ৳${Math.abs(delta).toLocaleString()} from your wallet. Note: ${cleanNote}`
+        ).slice(0, 300),
+        category: 'finance',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+      setBalanceAmount('');
+      setBalanceNote('');
+      setActionFeedback({
+        type: 'ok',
+        text: `ব্যালেন্স আপডেট হয়েছে: ৳${current.toLocaleString()} → ৳${nextBalance.toLocaleString()}`,
+      });
+    } catch (err) {
+      setActionFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'ব্যালেন্স আপডেট করা যায়নি।',
+      });
+      handleFirestoreError(err, OperationType.UPDATE, `users/${target.uid}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleBlock = async (target: UserProfile) => {
+    setActionFeedback(null);
+    const nextBlocked = !target.isBlocked;
+    const finalReason = banReason.trim() || 'Rule violation / Suspicious activity';
+    setBusy(true);
+    try {
       const batch = writeBatch(db);
       batch.update(doc(db, 'users', target.uid), {
         isBlocked: nextBlocked,
-        blockReason: nextBlocked ? (banReason.trim() || 'Blocked by Admin').slice(0, 200) : '',
+        blockReason: nextBlocked ? finalReason.slice(0, 200) : '',
         updatedAt: serverTimestamp(),
       });
       const notifId = generateSafeId('notif');
@@ -948,7 +1086,7 @@ function AdminUsersSection({
         targetUid: target.uid,
         title: (nextBlocked ? 'Account Suspended' : 'Account Reinstated').slice(0, 80),
         body: (nextBlocked
-          ? `Your account was blocked: ${banReason.trim() || 'Policy violation'}`
+          ? `Your account was blocked: ${finalReason}`
           : 'Your operator access has been restored by the administrator.'
         ).slice(0, 300),
         category: 'security',
@@ -956,7 +1094,17 @@ function AdminUsersSection({
         createdAt: serverTimestamp(),
       });
       await batch.commit();
+      setActionFeedback({
+        type: 'ok',
+        text: nextBlocked
+          ? `প্লেয়ারকে Ban করা হয়েছে (${finalReason})।`
+          : 'প্লেয়ারের অ্যাকাউন্ট Unblock করা হয়েছে।',
+      });
     } catch (err) {
+      setActionFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'স্ট্যাটাস আপডেট করা যায়নি।',
+      });
       handleFirestoreError(err, OperationType.UPDATE, `users/${target.uid}`);
     } finally {
       setBusy(false);
@@ -965,85 +1113,115 @@ function AdminUsersSection({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div className="lg:col-span-7 rounded-2xl glass-panel overflow-hidden">
+      <div className="lg:col-span-7 rounded-2xl glass-panel overflow-hidden flex flex-col">
         <div className="p-4 border-b border-emerald-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-emerald-300/60 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={searchUid}
-              onChange={(e) => setSearchUid(e.target.value)}
-              placeholder="Search Unique ID (FF-XXXXXX), Firebase UID, IGN, or Name..."
-              className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white placeholder:text-emerald-200/35 focus:outline-none focus:border-emerald-400"
+              onChange={(e) => {
+                setSearchUid(e.target.value);
+                if (!e.target.value.trim()) setSelectedUid(null);
+              }}
+              placeholder="Search Player ID (FF-XXXXXX), Name, IGN, or UID..."
+              className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white placeholder:text-emerald-200/40 focus:outline-none focus:border-emerald-400"
             />
           </div>
-          <span className="text-xs text-emerald-200/65 tabular-nums shrink-0">
-            {filtered.length} Operators
-          </span>
+          {hasQuery && (
+            <span className="text-xs text-emerald-200/70 tabular-nums shrink-0">
+              {filtered.length} Match{filtered.length === 1 ? '' : 'es'}
+            </span>
+          )}
         </div>
 
-        <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20 sticky top-0">
-              <tr>
-                <th className="py-2.5 px-3 font-medium">Unique ID</th>
-                <th className="py-2.5 px-3 font-medium">Name / IGN</th>
-                <th className="py-2.5 px-3 font-medium text-right">Balance</th>
-                <th className="py-2.5 px-3 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-emerald-500/15">
-              {filtered.map((user) => (
-                <tr
-                  key={user.uid}
-                  onClick={() => setSelectedUid(user.uid)}
-                  className={`cursor-pointer transition-colors ${
-                    inspectedUser?.uid === user.uid
-                      ? 'bg-emerald-500/20'
-                      : 'hover:bg-emerald-500/10'
-                  }`}
-                >
-                  <td className="py-2.5 px-3 tabular-nums font-semibold text-emerald-400">
-                    {user.playerCode}
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <div className="text-white font-medium">{user.displayName}</div>
-                    <div className="text-[11px] text-emerald-200/55">
-                      IGN: {user.ffIgn || '—'} · UID: {user.uid.slice(0, 8)}...
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-3 text-right tabular-nums text-white font-semibold">
-                    ৳{user.walletBalance}
-                  </td>
-                  <td className="py-2.5 px-3">
-                    {user.isBlocked ? (
-                      <span className="text-red-400 font-semibold">Blocked</span>
-                    ) : (
-                      <span className="text-emerald-400">Active</span>
-                    )}
-                  </td>
+        {!hasQuery ? (
+          <div className="p-10 text-center space-y-3 my-auto">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 flex items-center justify-center mx-auto">
+              <Search className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-sm font-bold text-white">Search a Player to Inspect</div>
+              <p className="text-xs text-emerald-200/60 max-w-sm mx-auto leading-relaxed">
+                আগে থেকে কোনো প্লেয়ারের আইডি দেখানো হয় না। উপরে Player ID (FF-XXXXXX), নাম, IGN বা
+                UID লিখে সার্চ করুন।
+              </p>
+            </div>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="p-10 text-center space-y-2 my-auto">
+            <Users className="w-8 h-8 text-emerald-300/35 mx-auto" />
+            <div className="text-xs font-semibold text-white">কোনো প্লেয়ার পাওয়া যায়নি</div>
+            <p className="text-[11px] text-emerald-200/55">
+              &ldquo;{searchUid.trim()}&rdquo; দিয়ে কোনো ম্যাচিং প্লেয়ার নেই।
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#040807]/90 text-emerald-200/65 border-b border-emerald-500/20 sticky top-0">
+                <tr>
+                  <th className="py-2.5 px-3 font-medium">Unique ID</th>
+                  <th className="py-2.5 px-3 font-medium">Name / IGN</th>
+                  <th className="py-2.5 px-3 font-medium text-right">Balance</th>
+                  <th className="py-2.5 px-3 font-medium">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-emerald-500/15">
+                {filtered.map((user) => (
+                  <tr
+                    key={user.uid}
+                    onClick={() => setSelectedUid(user.uid)}
+                    className={`cursor-pointer transition-colors ${
+                      inspectedUser?.uid === user.uid
+                        ? 'bg-emerald-500/20'
+                        : 'hover:bg-emerald-500/10'
+                    }`}
+                  >
+                    <td className="py-2.5 px-3 tabular-nums font-semibold text-emerald-400">
+                      {user.playerCode}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="text-white font-medium">{user.displayName}</div>
+                      <div className="text-[11px] text-emerald-200/55">
+                        IGN: {user.ffIgn || '—'} · UID: {user.uid.slice(0, 8)}...
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums text-white font-semibold">
+                      ৳{Number(user.walletBalance || 0).toLocaleString()}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {user.isBlocked ? (
+                        <span className="text-red-400 font-semibold">Banned</span>
+                      ) : (
+                        <span className="text-emerald-400">Active</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="lg:col-span-5 rounded-2xl glass-panel p-5 space-y-5">
         {inspectedUser ? (
           <>
             <div className="flex items-start justify-between gap-3 pb-4 border-b border-emerald-500/20">
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <div className="text-xs text-emerald-400 font-semibold tabular-nums">
                   {inspectedUser.playerCode}
                 </div>
-                <h3 className="text-base font-bold text-white">{inspectedUser.displayName}</h3>
+                <h3 className="text-base font-bold text-white truncate">
+                  {inspectedUser.displayName}
+                </h3>
                 <div className="text-[11px] text-emerald-200/60 break-all">
                   Firebase UID: {inspectedUser.uid}
                 </div>
               </div>
               <span
-                className={`text-xs font-semibold ${
+                className={`text-xs font-semibold shrink-0 ${
                   inspectedUser.isBlocked ? 'text-red-400' : 'text-emerald-400'
                 }`}
               >
@@ -1051,17 +1229,34 @@ function AdminUsersSection({
               </span>
             </div>
 
+            {actionFeedback && (
+              <div
+                className={`p-3 rounded-xl text-xs font-medium flex items-start gap-2 border ${
+                  actionFeedback.type === 'ok'
+                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                    : 'bg-red-950/60 border-red-500/40 text-red-200'
+                }`}
+              >
+                {actionFeedback.type === 'ok' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+                )}
+                <span>{actionFeedback.text}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-lg glass-subpanel">
-                <div className="text-emerald-200/55">Wallet</div>
-                <div className="text-white font-bold tabular-nums mt-0.5">
-                  ৳{inspectedUser.walletBalance}
+                <div className="text-emerald-200/55">Wallet Balance</div>
+                <div className="text-white font-bold tabular-nums mt-0.5 text-sm">
+                  ৳{Number(inspectedUser.walletBalance || 0).toLocaleString()}
                 </div>
               </div>
               <div className="p-3 rounded-lg glass-subpanel">
                 <div className="text-emerald-200/55">Total Earned</div>
-                <div className="text-emerald-400 font-bold tabular-nums mt-0.5">
-                  ৳{inspectedUser.totalEarned}
+                <div className="text-emerald-400 font-bold tabular-nums mt-0.5 text-sm">
+                  ৳{Number(inspectedUser.totalEarned || 0).toLocaleString()}
                 </div>
               </div>
               <div className="p-3 rounded-lg glass-subpanel">
@@ -1078,21 +1273,109 @@ function AdminUsersSection({
               </div>
             </div>
 
-            <div className="space-y-3 pt-2 border-t border-emerald-500/20">
+            {inspectedUser.isBlocked && inspectedUser.blockReason && (
+              <div className="p-3 rounded-lg bg-red-950/45 border border-red-500/35 text-xs text-red-200">
+                <span className="font-semibold text-red-300">Current Ban Reason:</span>{' '}
+                {inspectedUser.blockReason}
+              </div>
+            )}
+
+            {/* Balance Update Section */}
+            <div className="space-y-3 pt-3 border-t border-emerald-500/20">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <Wallet className="w-4 h-4 text-emerald-400" />
+                <span>Update Wallet Balance</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 bg-[#040807]/85 p-1 rounded-lg border border-emerald-500/20">
+                {(
+                  [
+                    { id: 'add', label: 'Add (+)' },
+                    { id: 'deduct', label: 'Deduct (−)' },
+                    { id: 'set', label: 'Set (=)' },
+                  ] as const
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => setBalanceMode(mode.id)}
+                    className={`py-2 px-2 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                      balanceMode === mode.id
+                        ? mode.id === 'deduct'
+                          ? 'bg-red-500 text-white'
+                          : 'bg-emerald-500 text-[#040807]'
+                        : 'text-emerald-200/70 hover:text-white'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={balanceAmount}
+                  onChange={(e) => setBalanceAmount(e.target.value)}
+                  placeholder="Amount (৳)"
+                  className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                />
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={balanceNote}
+                  onChange={(e) => setBalanceNote(e.target.value)}
+                  placeholder="Reason / Note (optional)"
+                  className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+
+              {previewNewBalance !== null && (
+                <div className="flex items-center justify-between text-[11px] px-3 py-1.5 rounded-lg bg-[#040807]/70 border border-white/10">
+                  <span className="text-emerald-200/70">Balance Preview</span>
+                  <span
+                    className={`font-bold tabular-nums ${
+                      previewNewBalance < 0 ? 'text-red-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    ৳{Number(inspectedUser.walletBalance || 0).toLocaleString()} → ৳
+                    {previewNewBalance.toLocaleString()}
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={busy || balanceAmount.trim() === ''}
+                onClick={() => void handleUpdateBalance(inspectedUser)}
+                className="w-full min-h-[42px] py-2 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#040807] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
+              >
+                <Wallet className="w-4 h-4" />
+                <span>Apply Balance Update</span>
+              </button>
+            </div>
+
+            {/* Ban / Unban Section */}
+            <div className="space-y-3 pt-3 border-t border-emerald-500/20">
               <label className="block space-y-1">
-                <span className="text-xs text-emerald-100/80">Block / Ban Reason</span>
+                <span className="text-xs text-emerald-100/85 font-semibold">
+                  Block / Ban Reason (কি কারণে ban করা হচ্ছে)
+                </span>
                 <input
                   type="text"
                   maxLength={180}
                   value={banReason}
                   onChange={(e) => setBanReason(e.target.value)}
+                  placeholder="e.g. Fake TrxID / Hacking / Rule violation..."
                   className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
                 />
               </label>
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => handleToggleBlock(inspectedUser)}
+                onClick={() => void handleToggleBlock(inspectedUser)}
                 className={`w-full min-h-[44px] py-2.5 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50 ${
                   inspectedUser.isBlocked
                     ? 'bg-emerald-500 text-[#040807] hover:bg-emerald-400'
@@ -1113,7 +1396,7 @@ function AdminUsersSection({
               </button>
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-emerald-500/20">
+            <div className="space-y-2 pt-3 border-t border-emerald-500/20">
               <div className="text-xs font-semibold text-emerald-100/85">
                 Recent User Transactions
               </div>
@@ -1139,7 +1422,10 @@ function AdminUsersSection({
             </div>
           </>
         ) : (
-          <div className="text-xs text-emerald-200/65">Select an operator from the directory.</div>
+          <div className="py-12 text-center space-y-2 text-xs text-emerald-200/65">
+            <Search className="w-6 h-6 text-emerald-400/50 mx-auto" />
+            <div>প্লেয়ারের তথ্য, ব্যালেন্স আপডেট ও ব্যান কন্ট্রোল দেখতে আগে সার্চ করুন।</div>
+          </div>
         )}
       </div>
     </div>

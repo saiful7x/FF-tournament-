@@ -9,6 +9,7 @@ import {
   getCurrentWeekKey,
   UserProfile,
 } from '../lib/types';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface LeaderboardViewProps {
   profile: UserProfile;
@@ -317,8 +318,11 @@ export function LeaderboardView({ profile, players, onSelectPlayer }: Leaderboar
                         />
                       </div>
                     </div>
-                    <div className="w-full truncate text-xs sm:text-sm font-extrabold text-white leading-snug">
-                      {top2.player.displayName}
+                    <div className="w-full flex items-center justify-center gap-1 min-w-0">
+                      <span className="truncate text-xs sm:text-sm font-extrabold text-white leading-snug">
+                        {top2.player.displayName}
+                      </span>
+                      <VerifiedBadge isVerified={top2.player.isVerified} verifiedType={top2.player.verifiedType} size="sm" />
                     </div>
                     <div className="text-[10px] sm:text-xs text-neutral-400 tabular-nums mt-0.5">
                       {top2.matches} Matches
@@ -359,8 +363,11 @@ export function LeaderboardView({ profile, players, onSelectPlayer }: Leaderboar
                         #1
                       </span>
                     </div>
-                    <div className="w-full truncate text-xs sm:text-base font-extrabold text-white leading-snug">
-                      {top1.player.displayName}
+                    <div className="w-full flex items-center justify-center gap-1 min-w-0">
+                      <span className="truncate text-xs sm:text-base font-extrabold text-white leading-snug">
+                        {top1.player.displayName}
+                      </span>
+                      <VerifiedBadge isVerified={top1.player.isVerified} verifiedType={top1.player.verifiedType} size="sm" />
                     </div>
                     <div className="text-[10px] sm:text-xs text-neutral-400 tabular-nums mt-0.5">
                       {top1.matches} Matches
@@ -398,8 +405,11 @@ export function LeaderboardView({ profile, players, onSelectPlayer }: Leaderboar
                         />
                       </div>
                     </div>
-                    <div className="w-full truncate text-xs sm:text-sm font-extrabold text-white leading-snug">
-                      {top3.player.displayName}
+                    <div className="w-full flex items-center justify-center gap-1 min-w-0">
+                      <span className="truncate text-xs sm:text-sm font-extrabold text-white leading-snug">
+                        {top3.player.displayName}
+                      </span>
+                      <VerifiedBadge isVerified={top3.player.isVerified} verifiedType={top3.player.verifiedType} size="sm" />
                     </div>
                     <div className="text-[10px] sm:text-xs text-neutral-400 tabular-nums mt-0.5">
                       {top3.matches} Matches
@@ -457,8 +467,11 @@ export function LeaderboardView({ profile, players, onSelectPlayer }: Leaderboar
                       />
 
                       <div className="min-w-0 flex-1">
-                        <div className="text-sm font-extrabold text-white truncate">
-                          {entry.player.displayName}
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="text-sm font-extrabold text-white truncate">
+                            {entry.player.displayName}
+                          </span>
+                          <VerifiedBadge isVerified={entry.player.isVerified} verifiedType={entry.player.verifiedType} size="sm" />
                         </div>
                         <div className="text-[11px] text-neutral-400 tabular-nums mt-0.5">
                           {entry.matches} Matches Played

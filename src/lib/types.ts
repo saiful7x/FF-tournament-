@@ -213,8 +213,13 @@ export interface AppConfig {
   devEmail?: string;
   devWebsite?: string;
   devYoutube?: string;
+  coinsPerKillDefault?: number;
+  verifiedBadgeBenefits?: string;
   updatedAt?: unknown;
 }
+
+export const DEFAULT_VERIFIED_BADGE_BENEFITS =
+  '• আপনার নামের পাশে প্রিমিয়াম নীল/গোল্ডেন ভেরিফাইড ব্যাজ থাকবে\n• লিডারবোর্ড, ফ্রেন্ড লিস্ট ও প্রোফাইলে বিশ্বস্ত প্লেয়ার/ক্রিয়েটর হিসেবে হাইলাইট হবে\n• VIP ও স্পেশাল টুর্নামেন্টে অগ্রাধিকার পাওয়ার সুযোগ\n• কন্টেন্ট ক্রিয়েটরদের YouTube ও TikTok প্রোফাইলে বিশ্বস্ততা বাড়বে\n• ভেরিফাইড সদস্যদের জন্য দ্রুত সাপোর্ট ও প্রাইজ প্রসেসিং';
 
 export const DEFAULT_APP_CONFIG: AppConfig = {
   supportTelegram: '',
@@ -273,6 +278,8 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   devEmail: '',
   devWebsite: '',
   devYoutube: '',
+  coinsPerKillDefault: 1,
+  verifiedBadgeBenefits: DEFAULT_VERIFIED_BADGE_BENEFITS,
 };
 
 export function sanitizeDisplayImageUrl(raw: string | undefined, fallback: string): string {
@@ -554,6 +561,130 @@ export interface UserProfile {
   monthKey?: string;
   lastMatchId?: string;
   lastTxId?: string;
+  coins?: number;
+  unlockedFrames?: string[];
+  equippedFrame?: AvatarFrameId;
+  isVerified?: boolean;
+  verifiedType?: VerifiedApplicantType;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type AvatarFrameId =
+  | 'rgb'
+  | 'gold'
+  | 'cyber'
+  | 'inferno'
+  | 'royal'
+  | 'diamond'
+  | 'crown';
+
+export interface ShopFrameItem {
+  id: AvatarFrameId;
+  name: string;
+  nameBn: string;
+  cost: number;
+  description: string;
+  ringClass: string;
+  glowClass: string;
+  previewBadge: string;
+  hasCrown?: boolean;
+}
+
+export const SHOP_FRAMES: ShopFrameItem[] = [
+  {
+    id: 'rgb',
+    name: 'RGB Pulse',
+    nameBn: 'আরজিবি পালস (ফ্রি)',
+    cost: 0,
+    description: 'Default animated RGB neon lighting ring.',
+    ringClass: 'rgb-avatar-ring',
+    glowClass: 'rgb-avatar-glow',
+    previewBadge: 'DEFAULT',
+  },
+  {
+    id: 'gold',
+    name: 'Solar Gold',
+    nameBn: 'সোলার গোল্ড',
+    cost: 15,
+    description: 'Metallic rotating gold champion aura.',
+    ringClass: 'frame-ring-gold',
+    glowClass: 'frame-glow-gold',
+    previewBadge: 'POPULAR',
+  },
+  {
+    id: 'cyber',
+    name: 'Cyber Cyan',
+    nameBn: 'সাইবার সায়ান',
+    cost: 25,
+    description: 'Electric cyan & cobalt plasma orbit.',
+    ringClass: 'frame-ring-cyber',
+    glowClass: 'frame-glow-cyber',
+    previewBadge: 'PRO',
+  },
+  {
+    id: 'inferno',
+    name: 'Inferno Blaze',
+    nameBn: 'ইনফার্নো ফায়ার',
+    cost: 40,
+    description: 'Fiery crimson & blazing amber ember ring.',
+    ringClass: 'frame-ring-inferno',
+    glowClass: 'frame-glow-inferno',
+    previewBadge: 'HOT',
+  },
+  {
+    id: 'royal',
+    name: 'Royal Violet',
+    nameBn: 'রয়্যাল ভায়োলেট',
+    cost: 60,
+    description: 'Regal amethyst & magenta pulse aura.',
+    ringClass: 'frame-ring-royal',
+    glowClass: 'frame-glow-royal',
+    previewBadge: 'EPIC',
+  },
+  {
+    id: 'diamond',
+    name: 'Diamond Frost',
+    nameBn: 'ডায়মন্ড ফ্রস্ট',
+    cost: 100,
+    description: 'Crystalline ice shimmer for top fraggers.',
+    ringClass: 'frame-ring-diamond',
+    glowClass: 'frame-glow-diamond',
+    previewBadge: 'MYTHIC',
+  },
+  {
+    id: 'crown',
+    name: 'Emperor Crown',
+    nameBn: 'এম্পেরর ক্রাউন',
+    cost: 150,
+    description: 'Floating golden crown with legend halo.',
+    ringClass: 'frame-ring-crown',
+    glowClass: 'frame-glow-crown',
+    previewBadge: 'LEGEND',
+    hasCrown: true,
+  },
+];
+
+export function getShopFrame(id?: string): ShopFrameItem {
+  return SHOP_FRAMES.find((f) => f.id === id) || SHOP_FRAMES[0];
+}
+
+export type VerifiedApplicantType = 'player' | 'creator';
+export type VerificationStatus = 'pending' | 'approved' | 'rejected';
+
+export interface VerificationRequest {
+  uid: string;
+  playerCode: string;
+  displayName: string;
+  photoURL?: string;
+  applicantType: VerifiedApplicantType;
+  reason: string;
+  youtubeUrl?: string;
+  tiktokUrl?: string;
+  otherLink?: string;
+  followersInfo?: string;
+  status: VerificationStatus;
+  rejectReason?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -598,6 +729,7 @@ export interface Tournament {
   entryFee: number;
   prizePool: number;
   perKillPrize: number;
+  coinsPerKill?: number;
   prize1st?: string;
   prize2nd?: string;
   prize3rd?: string;
@@ -642,6 +774,7 @@ export interface Registration {
   placement: number;
   kills: number;
   prizeWon: number;
+  coinsAwarded?: number;
   payoutCredited: boolean;
   joinedAt?: unknown;
   updatedAt?: unknown;

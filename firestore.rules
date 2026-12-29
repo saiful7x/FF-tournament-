@@ -66,7 +66,9 @@ service cloud.firestore {
           'referredByUid', 'referredByCode', 'referralEarnings',
           'pendingDepositTxId', 'weeklyEarned', 'weeklyMatches', 'weekKey',
           'monthlyEarned', 'monthlyMatches', 'monthKey',
-          'lastMatchId', 'lastTxId', 'createdAt', 'updatedAt'
+          'lastMatchId', 'lastTxId',
+          'coins', 'unlockedFrames', 'equippedFrame', 'isVerified', 'verifiedType',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 && data.playerCode.matches('^[A-Z0-9\\-]+$') &&
@@ -104,6 +106,15 @@ service cloud.firestore {
         (!('monthKey' in data) || (data.monthKey is string && data.monthKey.size() <= 10)) &&
         (!('lastMatchId' in data) || (data.lastMatchId is string && data.lastMatchId.size() <= 128)) &&
         (!('lastTxId' in data) || (data.lastTxId is string && data.lastTxId.size() <= 128)) &&
+        (!('coins' in data) || (data.coins is number && data.coins >= 0 && data.coins <= 10000000)) &&
+        (!('unlockedFrames' in data) || (
+          data.unlockedFrames is list &&
+          data.unlockedFrames.size() <= 20 &&
+          (data.unlockedFrames.size() == 0 || (data.unlockedFrames[0] is string && data.unlockedFrames[0].size() <= 30))
+        )) &&
+        (!('equippedFrame' in data) || data.equippedFrame in ['rgb', 'gold', 'cyber', 'inferno', 'royal', 'diamond', 'crown']) &&
+        (!('isVerified' in data) || data.isVerified is bool) &&
+        (!('verifiedType' in data) || data.verifiedType in ['player', 'creator']) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -194,7 +205,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'title', 'mode', 'subMode', 'pov', 'matchNumber', 'mapName', 'imageUrl',
-          'entryFee', 'prizePool', 'perKillPrize', 'prize1st', 'prize2nd', 'prize3rd',
+          'entryFee', 'prizePool', 'perKillPrize', 'coinsPerKill', 'prize1st', 'prize2nd', 'prize3rd',
           'prize4th', 'prize5th', 'maxSlots', 'joinedCount', 'status', 'scheduledAt',
           'startsAtIso', 'rulesText', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
@@ -209,6 +220,7 @@ service cloud.firestore {
         data.entryFee is number && data.entryFee >= 0 && data.entryFee <= 100000 &&
         data.prizePool is number && data.prizePool >= 0 && data.prizePool <= 10000000 &&
         data.perKillPrize is number && data.perKillPrize >= 0 && data.perKillPrize <= 10000 &&
+        (!('coinsPerKill' in data) || (data.coinsPerKill is number && data.coinsPerKill >= 0 && data.coinsPerKill <= 1000)) &&
         (!('prize1st' in data) || (data.prize1st is string && data.prize1st.size() <= 40)) &&
         (!('prize2nd' in data) || (data.prize2nd is string && data.prize2nd.size() <= 40)) &&
         (!('prize3rd' in data) || (data.prize3rd is string && data.prize3rd.size() <= 40)) &&
@@ -256,7 +268,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'tournamentId', 'uid', 'playerCode', 'accountName', 'ffIgn', 'ffUid',
-          'partnerIgn', 'slotNumber', 'entryPaid', 'placement', 'kills', 'prizeWon',
+          'partnerIgn', 'slotNumber', 'entryPaid', 'placement', 'kills', 'prizeWon', 'coinsAwarded',
           'payoutCredited', 'joinedAt', 'updatedAt'
         ]) &&
         isValidId(data.tournamentId) &&
@@ -271,6 +283,7 @@ service cloud.firestore {
         data.placement is number && data.placement >= 0 && data.placement <= 100 &&
         data.kills is number && data.kills >= 0 && data.kills <= 100 &&
         data.prizeWon is number && data.prizeWon >= 0 && data.prizeWon <= 1000000 &&
+        (!('coinsAwarded' in data) || (data.coinsAwarded is number && data.coinsAwarded >= 0 && data.coinsAwarded <= 100000)) &&
         data.payoutCredited is bool &&
         data.joinedAt is timestamp &&
         data.updatedAt is timestamp;
@@ -407,6 +420,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidVerificationRequest(data) {
+      return data.keys().hasAll([
+          'uid', 'playerCode', 'displayName', 'applicantType', 'reason',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'playerCode', 'displayName', 'photoURL', 'applicantType',
+          'reason', 'youtubeUrl', 'tiktokUrl', 'otherLink', 'followersInfo',
+          'status', 'rejectReason', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        data.applicantType in ['player', 'creator'] &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300 &&
+        (!('youtubeUrl' in data) || (data.youtubeUrl is string && data.youtubeUrl.size() <= 250)) &&
+        (!('tiktokUrl' in data) || (data.tiktokUrl is string && data.tiktokUrl.size() <= 250)) &&
+        (!('otherLink' in data) || (data.otherLink is string && data.otherLink.size() <= 250)) &&
+        (!('followersInfo' in data) || (data.followersInfo is string && data.followersInfo.size() <= 80)) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        (!('rejectReason' in data) || (data.rejectReason is string && data.rejectReason.size() <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidFriendInvite(data) {
       return data.keys().hasAll([
           'id', 'fromUid', 'fromName', 'fromCode', 'toUid', 'toName',
@@ -456,6 +495,7 @@ service cloud.firestore {
           'appMaintenanceReason', 'appMaintenanceReopenIso',
           'devName', 'devRole', 'devPhotoUrl', 'devBio',
           'devTelegram', 'devWhatsapp', 'devEmail', 'devWebsite', 'devYoutube',
+          'coinsPerKillDefault', 'verifiedBadgeBenefits',
           'updatedAt'
         ]) &&
         data.supportTelegram is string && data.supportTelegram.size() <= 64 &&
@@ -524,6 +564,8 @@ service cloud.firestore {
         (!('devEmail' in data) || (data.devEmail is string && data.devEmail.size() <= 120)) &&
         (!('devWebsite' in data) || (data.devWebsite is string && data.devWebsite.size() <= 200)) &&
         (!('devYoutube' in data) || (data.devYoutube is string && data.devYoutube.size() <= 200)) &&
+        (!('coinsPerKillDefault' in data) || (data.coinsPerKillDefault is number && data.coinsPerKillDefault >= 0 && data.coinsPerKillDefault <= 1000)) &&
+        (!('verifiedBadgeBenefits' in data) || (data.verifiedBadgeBenefits is string && data.verifiedBadgeBenefits.size() <= 1500)) &&
         data.updatedAt is timestamp;
     }
 
@@ -724,6 +766,32 @@ service cloud.firestore {
                 incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ffIgn', 'ffUid', 'photoURL', 'updatedAt']) &&
                 incoming().walletBalance == existing().walletBalance &&
                 incoming().matchesPlayed == existing().matchesPlayed
+              ) ||
+              // Action: Equip an owned avatar frame from the Profile Shop
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['equippedFrame', 'updatedAt']) &&
+                incoming().walletBalance == existing().walletBalance &&
+                incoming().matchesPlayed == existing().matchesPlayed &&
+                'equippedFrame' in incoming() &&
+                (
+                  incoming().equippedFrame == 'rgb' ||
+                  ('unlockedFrames' in existing() && incoming().equippedFrame in existing().unlockedFrames)
+                )
+              ) ||
+              // Action: Purchase & unlock an avatar frame using earned Coins
+              (
+                existing().isBlocked == false &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'unlockedFrames', 'equippedFrame', 'updatedAt']) &&
+                incoming().walletBalance == existing().walletBalance &&
+                incoming().matchesPlayed == existing().matchesPlayed &&
+                'coins' in existing() &&
+                'coins' in incoming() &&
+                'unlockedFrames' in incoming() &&
+                'equippedFrame' in incoming() &&
+                incoming().coins >= 0 &&
+                existing().coins - incoming().coins >= 15 &&
+                incoming().unlockedFrames.size() == (('unlockedFrames' in existing() ? existing().unlockedFrames.size() : 0) + 1) &&
+                incoming().equippedFrame in incoming().unlockedFrames
               ) ||
               // Action: Online status heartbeat
               (
@@ -1250,6 +1318,39 @@ service cloud.firestore {
       allow update: if isValidId(userId) &&
         isVerified() &&
         isValidBioRequest(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isNotBlocked() &&
+            isOwner(userId) &&
+            incoming().status == 'pending' &&
+            (!('rejectReason' in incoming()) || incoming().rejectReason == '')
+          )
+        );
+
+      allow delete: if isValidId(userId) && isVerified() && (isAdmin() || isOwner(userId));
+    }
+
+    // Verified Badge Applications (player & content creator links reviewed by Admin)
+    match /verificationRequests/{userId} {
+      allow get: if isValidId(userId) && isVerified() && (isAdmin() || isOwner(userId));
+      allow list: if isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(userId) &&
+        isNotBlocked() &&
+        isOwner(userId) &&
+        isValidVerificationRequest(incoming()) &&
+        incoming().uid == userId &&
+        incoming().status == 'pending' &&
+        (!('rejectReason' in incoming()) || incoming().rejectReason == '') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isVerified() &&
+        isValidVerificationRequest(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (

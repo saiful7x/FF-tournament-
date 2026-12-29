@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { formatLastSeen, isPlayerOnline, UserProfile } from '../lib/types';
 import { SocialActions } from './PlayerProfileModal';
+import { VerifiedBadge } from './VerifiedBadge';
 
 interface FriendsViewProps {
   profile: UserProfile;
@@ -297,6 +298,11 @@ export function FriendsView({
                       <span className="text-sm font-extrabold text-white truncate">
                         {p.displayName}
                       </span>
+                      <VerifiedBadge
+                        isVerified={p.isVerified}
+                        verifiedType={p.verifiedType}
+                        size="sm"
+                      />
                       {unreadCount > 0 && (
                         <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center shrink-0 tabular-nums">
                           {unreadCount > 99 ? '99+' : unreadCount}

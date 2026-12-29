@@ -42,6 +42,8 @@ import {
 import { pushNavHistory, useBackHandler } from '../lib/backNavigation';
 import { MatchChatModal } from './MatchChatModal';
 import { SocialActions } from './PlayerProfileModal';
+import { AvatarFrameWrap, CoinIcon, VerifiedBadge } from './VerifiedBadge';
+import { playSound } from '../lib/sound';
 import {
   db,
   generateSafeId,
@@ -185,7 +187,7 @@ export function TournamentsView({
   const setArenaNav = onChangeArenaNav ?? setLocalArenaNav;
   const { viewLevel, selectedCategoryId, selectedSubMode } = activeNav;
 
-  const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'live'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'live' | 'free'>('all');
   const [activeModal, setActiveModal] = useState<ActiveModalState>(null);
   const [tutorialModalOpen, setTutorialModalOpen] = useState(false);
 
@@ -346,6 +348,7 @@ export function TournamentsView({
       const started = hasMatchStarted(t, nowMs);
       if (statusFilter === 'upcoming' && started) return false;
       if (statusFilter === 'live' && !started) return false;
+      if (statusFilter === 'free' && t.entryFee > 0) return false;
       return true;
     });
   }, [tournaments, selectedSubMode, statusFilter, nowMs]);
@@ -594,10 +597,10 @@ export function TournamentsView({
               <button
                 type="button"
                 onClick={() => onNavigateProfile?.()}
-                className="w-12 h-12 rounded-full p-0.5 bg-gradient-to-tr from-emerald-500 to-cyan-400 shrink-0 cursor-pointer shadow-[0_0_16px_rgba(16,185,129,0.35)]"
+                className="shrink-0 cursor-pointer"
                 aria-label="Open player profile"
               >
-                <div className="w-full h-full rounded-full overflow-hidden bg-[#040807] flex items-center justify-center text-xs font-bold text-white">
+                <AvatarFrameWrap frameId={profile.equippedFrame} size="sm">
                   {profile.photoURL ? (
                     <img
                       src={profile.photoURL}
@@ -606,9 +609,9 @@ export function TournamentsView({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <span>{avatarInitials}</span>
+                    <span className="text-xs font-bold text-white">{avatarInitials}</span>
                   )}
-                </div>
+                </AvatarFrameWrap>
               </button>
 
               <div className="min-w-0">
@@ -619,6 +622,11 @@ export function TournamentsView({
                   <span className="text-sm sm:text-base font-extrabold text-white tracking-tight truncate tabular-nums">
                     FF ID: #{profile.playerCode}
                   </span>
+                  <VerifiedBadge
+                    isVerified={profile.isVerified}
+                    verifiedType={profile.verifiedType}
+                    size="sm"
+                  />
                   <button
                     type="button"
                     onClick={handleCopyPlayerId}
@@ -925,18 +933,25 @@ export function TournamentsView({
 
           {/* Status Filter Strip */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {(['all', 'upcoming', 'live'] as const).map((st) => (
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'free', label: 'Free Match' },
+                { id: 'upcoming', label: 'Upcoming' },
+                { id: 'live', label: 'Live' },
+              ] as const
+            ).map((st) => (
               <button
-                key={st}
+                key={st.id}
                 type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold capitalize border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  statusFilter === st
+                onClick={() => setStatusFilter(st.id)}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  statusFilter === st.id
                     ? 'bg-emerald-500 text-[#040807] border-emerald-400'
                     : 'glass-subpanel border-emerald-500/25 text-emerald-100/75 hover:text-white'
                 }`}
               >
-                {st}
+                {st.label}
               </button>
             ))}
           </div>
@@ -992,13 +1007,26 @@ export function TournamentsView({
                           <h3 className="text-sm sm:text-base font-bold text-white leading-snug line-clamp-3">
                             {t.title}
                           </h3>
-                          <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-semibold tabular-nums">
-                            <Clock className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              {isMatchStarted && countdownText === 'Match Started · Live'
-                                ? `${startTimeText} · Live`
-                                : `Time: ${startTimeText}`}
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-400 font-semibold tabular-nums">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {isMatchStarted && countdownText === 'Match Started · Live'
+                                  ? `${startTimeText} · Live`
+                                  : `Time: ${startTimeText}`}
+                              </span>
                             </span>
+                            {t.entryFee === 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-extrabold text-emerald-300 tracking-wide">
+                                FREE ENTRY
+                              </span>
+                            )}
+                            {(t.coinsPerKill ?? 1) > 0 && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[10px] font-bold text-amber-300">
+                                <CoinIcon className="w-3 h-3" />
+                                +{t.coinsPerKill ?? 1}/Kill
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1041,8 +1069,8 @@ export function TournamentsView({
                             <div className="text-[8px] sm:text-[9px] uppercase text-white/55 font-semibold leading-tight">
                               FEE
                             </div>
-                            <div className="text-[11px] sm:text-xs font-extrabold text-white tabular-nums leading-tight whitespace-nowrap">
-                              {t.entryFee} TK
+                            <div className={`text-[11px] sm:text-xs font-extrabold tabular-nums leading-tight whitespace-nowrap ${t.entryFee === 0 ? 'text-emerald-300' : 'text-white'}`}>
+                              {t.entryFee === 0 ? 'FREE' : `${t.entryFee} TK`}
                             </div>
                           </div>
                         </div>
@@ -1150,7 +1178,9 @@ export function TournamentsView({
                               className="w-full min-h-[46px] px-3 rounded-xl bg-emerald-500 text-[#040807] font-extrabold text-xs sm:text-sm hover:bg-emerald-400 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_8px_28px_rgba(16,185,129,0.45)] active:scale-[0.99]"
                             >
                               <Rocket className="w-4 h-4 shrink-0" />
-                              <span className="truncate">Join Now</span>
+                              <span className="truncate">
+                                {t.entryFee === 0 ? 'Join Free' : 'Join Now'}
+                              </span>
                             </button>
                           )}
                         </div>
@@ -1533,10 +1563,12 @@ function MatchInteractionOverlay({
       return;
     }
     if (profile.walletBalance < tournament.entryFee) {
+      playSound('error');
       setJoinError('Insufficient wallet balance. Please deposit funds first.');
       return;
     }
     if (tournament.joinedCount >= tournament.maxSlots) {
+      playSound('error');
       setJoinError('All slots for this tournament are full.');
       return;
     }
@@ -1646,8 +1678,10 @@ function MatchInteractionOverlay({
         }
       }
 
+      playSound('join');
       onSwitchMode('room');
     } catch (err) {
+      playSound('error');
       handleFirestoreError(
         err,
         OperationType.WRITE,
@@ -2646,7 +2680,9 @@ function MatchInteractionOverlay({
               {joining
                 ? 'LOCKING SLOT...'
                 : joinStep === 4
-                  ? `CONFIRM & JOIN (৳${tournament.entryFee})`
+                  ? tournament.entryFee === 0
+                    ? 'CONFIRM & JOIN FREE'
+                    : `CONFIRM & JOIN (৳${tournament.entryFee})`
                   : 'PROCEED'}
             </span>
             {!joining && joinStep < 4 && <ChevronRight className="w-4 h-4 stroke-[2.5]" />}

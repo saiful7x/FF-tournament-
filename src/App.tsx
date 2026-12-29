@@ -76,6 +76,7 @@ import {
   useBackHandler,
 } from './lib/backNavigation';
 import { applyOtaBundleNow, OTA_READY_EVENT, OtaReadyDetail } from './lib/otaUpdater';
+import { initSoundUnlock, playSound } from './lib/sound';
 import {
   AppConfig,
   ArenaCategoryId,
@@ -261,7 +262,11 @@ export default function App() {
       }
     };
     window.addEventListener(OTA_READY_EVENT, onOtaReady);
-    return () => window.removeEventListener(OTA_READY_EVENT, onOtaReady);
+    const cleanupAudio = initSoundUnlock();
+    return () => {
+      window.removeEventListener(OTA_READY_EVENT, onOtaReady);
+      cleanupAudio();
+    };
   }, []);
 
   const [isListedAdmin, setIsListedAdmin] = useState(false);
@@ -713,6 +718,7 @@ export default function App() {
 
         if (freshUnread.length > 0) {
           const newest = freshUnread[0];
+          playSound('invite');
           void dispatchPhoneNotification({
             id: newest.id,
             title: `Match Invite from ${newest.fromName}`,
@@ -938,6 +944,11 @@ export default function App() {
     }
     saveDeliveredNotifIds(uid, delivered);
     if (newest) {
+      if (/room|password|id:/i.test(newest.title + ' ' + newest.body)) {
+        playSound('room_alert');
+      } else if (/coin|prize|credited|win/i.test(newest.title + ' ' + newest.body)) {
+        playSound('coin');
+      }
       setLiveToast(newest);
       window.setTimeout(() => setLiveToast(null), 5000);
       void dispatchPhoneNotification({

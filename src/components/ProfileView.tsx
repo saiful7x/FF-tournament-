@@ -34,10 +34,15 @@ import {
   Save,
   Send,
   ShieldAlert,
+  ShieldCheck,
+  ShoppingBag,
   Sparkles,
+  Trophy,
   Unlock,
   User as UserIcon,
   Users,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
   Youtube,
@@ -52,11 +57,13 @@ import {
 } from '../lib/firebase';
 import {
   AppConfig,
+  AvatarFrameId,
   BIO_COLORS,
   BIO_FONTS,
   BioColorId,
   BioFontId,
   BioRequest,
+  DEFAULT_VERIFIED_BADGE_BENEFITS,
   GATEWAY_METHODS_META,
   GatewayMethodId,
   getBioColorClass,
@@ -65,10 +72,22 @@ import {
   PaymentMethodConfig,
   ReferralRecord,
   sanitizeDisplayImageUrl,
+  SHOP_FRAMES,
+  ShopFrameItem,
   TransactionRecord,
   UserProfile,
+  VerificationRequest,
+  VerifiedApplicantType,
 } from '../lib/types';
+import {
+  isSoundEnabled,
+  playSound,
+  setSoundEnabled,
+  subscribeSoundEnabled,
+} from '../lib/sound';
 import { PaymentLogo } from './DepositView';
+import { MvpPosterModal } from './MvpPosterModal';
+import { AvatarFrameWrap, CoinIcon, VerifiedBadge } from './VerifiedBadge';
 
 interface ProfileViewProps {
   profile: UserProfile;
@@ -89,6 +108,9 @@ type ProfileModalKey =
   | 'edit'
   | 'wallet'
   | 'bio'
+  | 'shop'
+  | 'poster'
+  | 'verify'
   | 'level'
   | 'referral'
   | 'developer'
@@ -291,8 +313,29 @@ export function ProfileView({
   const [wBusy, setWBusy] = useState(false);
   const [wFeedback, setWFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Sound Preference State
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
+
+  // Coin Shop & Avatar Frame State
+  const [shopBusyId, setShopBusyId] = useState<string | null>(null);
+  const [shopFeedback, setShopFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Verified Badge Application State
+  const [verifyRequest, setVerifyRequest] = useState<VerificationRequest | null>(null);
+  const [vType, setVType] = useState<VerifiedApplicantType>('creator');
+  const [vYoutube, setVYoutube] = useState('');
+  const [vTiktok, setVTiktok] = useState('');
+  const [vOtherLink, setVOtherLink] = useState('');
+  const [vFollowers, setVFollowers] = useState('');
+  const [vReason, setVReason] = useState('');
+  const [vBusy, setVBusy] = useState(false);
+  const [vFeedback, setVFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const verifyInitRef = useState(() => ({ done: false }))[0];
+
+  useEffect(() => subscribeSoundEnabled(setSoundOn), []);
+
   useBackHandler(
-    activeModal !== null && !wBusy && !saving && !bioBusy,
+    activeModal !== null && !wBusy && !saving && !bioBusy && !vBusy && !shopBusyId,
     () => {
       if (activeModal === 'withdraw') {
         setActiveModal('wallet');
@@ -358,6 +401,31 @@ export function ProfileView({
     );
     return () => unsub();
   }, [profile.uid, profile.bio, profile.bioColor, profile.bioFont, bioInitializedRef]);
+
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'verificationRequests', profile.uid),
+      (snap) => {
+        if (!snap.exists()) {
+          setVerifyRequest(null);
+          return;
+        }
+        const data = snap.data() as VerificationRequest;
+        setVerifyRequest(data);
+        if (!verifyInitRef.done) {
+          verifyInitRef.done = true;
+          setVType(data.applicantType || 'creator');
+          setVYoutube(data.youtubeUrl || '');
+          setVTiktok(data.tiktokUrl || '');
+          setVOtherLink(data.otherLink || '');
+          setVFollowers(data.followersInfo || '');
+          setVReason(data.reason || '');
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [profile.uid, verifyInitRef]);
 
   const openModal = (key: ProfileModalKey) => {
     if (key) {
@@ -633,6 +701,137 @@ export function ProfileView({
     }
   };
 
+  const userCoins = Math.max(0, Math.floor(Number(profile.coins || 0)));
+  const ownedFrameIds = useMemo(() => {
+    const arr = Array.isArray(profile.unlockedFrames) ? profile.unlockedFrames : [];
+    return new Set<string>(['rgb', ...arr]);
+  }, [profile.unlockedFrames]);
+  const equippedFrameId: AvatarFrameId = profile.equippedFrame || 'rgb';
+
+  const handleShopFrameAction = async (item: ShopFrameItem) => {
+    setShopFeedback(null);
+    if (profile.isBlocked) {
+      setShopFeedback({ type: 'err', text: 'Blocked accounts cannot update frames.' });
+      return;
+    }
+
+    // Equip already owned frame
+    if (ownedFrameIds.has(item.id)) {
+      if (equippedFrameId === item.id) return;
+      setShopBusyId(item.id);
+      try {
+        await updateDoc(doc(db, 'users', profile.uid), {
+          equippedFrame: item.id,
+          updatedAt: serverTimestamp(),
+        });
+        playSound('click');
+        setShopFeedback({ type: 'ok', text: `${item.name} ফ্রেম চালু করা হয়েছে!` });
+      } catch (err) {
+        playSound('error');
+        setShopFeedback({ type: 'err', text: 'ফ্রেম পরিবর্তন করা যায়নি।' });
+        handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
+      } finally {
+        setShopBusyId(null);
+      }
+      return;
+    }
+
+    // Purchase & unlock with Coins
+    if (userCoins < item.cost) {
+      playSound('error');
+      setShopFeedback({
+        type: 'err',
+        text: `পর্যাপ্ত কয়েন নেই! প্রয়োজন ${item.cost} কয়েন (আপনার আছে ${userCoins} কয়েন)। ম্যাচে কিল করে কয়েন অর্জন করুন!`,
+      });
+      return;
+    }
+
+    setShopBusyId(item.id);
+    try {
+      const prevUnlocked = Array.isArray(profile.unlockedFrames)
+        ? profile.unlockedFrames.filter((f) => f !== item.id)
+        : [];
+      await updateDoc(doc(db, 'users', profile.uid), {
+        coins: userCoins - item.cost,
+        unlockedFrames: [...prevUnlocked, item.id],
+        equippedFrame: item.id,
+        updatedAt: serverTimestamp(),
+      });
+      playSound('coin');
+      setShopFeedback({
+        type: 'ok',
+        text: `অভিনন্দন! ${item.name} আনলক ও চালু করা হয়েছে (−${item.cost} Coins)।`,
+      });
+    } catch (err) {
+      playSound('error');
+      setShopFeedback({ type: 'err', text: 'কয়েন দিয়ে আনলক করা যায়নি। আবার চেষ্টা করুন।' });
+      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
+    } finally {
+      setShopBusyId(null);
+    }
+  };
+
+  const handleSubmitVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVFeedback(null);
+    if (profile.isBlocked) {
+      setVFeedback({ type: 'err', text: 'Blocked accounts cannot apply for verification.' });
+      return;
+    }
+    const cleanReason = vReason.trim().slice(0, 300);
+    if (cleanReason.length < 5) {
+      setVFeedback({
+        type: 'err',
+        text: 'আপনি কেন Verified Badge নিতে চান তা কমপক্ষে ৫ অক্ষরে লিখুন।',
+      });
+      return;
+    }
+    if (vType === 'creator' && !vYoutube.trim() && !vTiktok.trim() && !vOtherLink.trim()) {
+      setVFeedback({
+        type: 'err',
+        text: 'কন্টেন্ট ক্রিয়েটর হলে YouTube বা TikTok চ্যানেলের অন্তত একটি লিংক দিন।',
+      });
+      return;
+    }
+
+    setVBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        uid: profile.uid,
+        playerCode: profile.playerCode,
+        displayName: (profile.displayName || 'Player').slice(0, 50),
+        applicantType: vType,
+        reason: cleanReason,
+        youtubeUrl: vYoutube.trim().slice(0, 250),
+        tiktokUrl: vTiktok.trim().slice(0, 250),
+        otherLink: vOtherLink.trim().slice(0, 250),
+        followersInfo: vFollowers.trim().slice(0, 80),
+        status: 'pending',
+        rejectReason: '',
+        createdAt: verifyRequest?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (profile.photoURL) {
+        payload.photoURL = profile.photoURL.slice(0, 500);
+      }
+      await setDoc(doc(db, 'verificationRequests', profile.uid), payload);
+      playSound('success');
+      setVFeedback({
+        type: 'ok',
+        text: 'আপনার Verified Badge আবেদন সফলভাবে Admin-এর কাছে পাঠানো হয়েছে! রিভিউ করে Approve হলেই আপনার নামের পাশে ব্যাজ যুক্ত হবে।',
+      });
+    } catch (err) {
+      playSound('error');
+      setVFeedback({
+        type: 'err',
+        text: 'আবেদন পাঠানো যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+      });
+      handleFirestoreError(err, OperationType.WRITE, `verificationRequests/${profile.uid}`);
+    } finally {
+      setVBusy(false);
+    }
+  };
+
   // Developer profile links from Admin config
   const devPhoto = sanitizeDisplayImageUrl(appConfig.devPhotoUrl, '');
   const devTelegramHref = normalizeExternalTelegramUrl(appConfig.devTelegram);
@@ -690,6 +889,49 @@ export function ProfileView({
       },
     },
     {
+      key: 'shop',
+      title: 'Shop & Frames',
+      subtitle: 'Unlock avatar frames & crowns using Coins',
+      icon: <ShoppingBag className="w-5 h-5" />,
+      badge: `${userCoins} Coins`,
+      badgeTone: 'amber',
+      onClick: () => {
+        setShopFeedback(null);
+        openModal('shop');
+      },
+    },
+    {
+      key: 'poster',
+      title: 'MVP Winner Poster',
+      subtitle: 'Create & share HD victory story poster',
+      icon: <Trophy className="w-5 h-5" />,
+      onClick: () => openModal('poster'),
+    },
+    {
+      key: 'verify',
+      title: 'Get Verified Badge',
+      subtitle: profile.isVerified
+        ? `Verified ${profile.verifiedType === 'creator' ? 'Creator' : 'Player'} active`
+        : 'Apply as Player or Content Creator (YT/TikTok)',
+      icon: <ShieldCheck className="w-5 h-5" />,
+      badge: profile.isVerified
+        ? 'Verified ✓'
+        : verifyRequest?.status === 'pending'
+          ? 'Pending'
+          : verifyRequest?.status === 'rejected'
+            ? 'Rejected'
+            : undefined,
+      badgeTone: profile.isVerified
+        ? 'emerald'
+        : verifyRequest?.status === 'pending'
+          ? 'amber'
+          : 'rose',
+      onClick: () => {
+        setVFeedback(null);
+        openModal('verify');
+      },
+    },
+    {
       key: 'level',
       title: 'View Level',
       subtitle: `${levelInfo.currentLabel} · ${levelInfo.pct}% progress`,
@@ -702,6 +944,15 @@ export function ProfileView({
       subtitle: `${referredFriends.length} referred · ৳${Number(profile.referralEarnings || 0).toLocaleString()} earned`,
       icon: <Gift className="w-5 h-5" />,
       onClick: () => openModal('referral'),
+    },
+    {
+      key: 'sound',
+      title: 'Sound Effects',
+      subtitle: soundOn ? 'UI, join, coin & room alert sounds ON' : 'All app sounds muted',
+      icon: soundOn ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />,
+      badge: soundOn ? 'ON' : 'OFF',
+      badgeTone: soundOn ? 'emerald' : 'rose',
+      onClick: () => setSoundEnabled(!soundOn),
     },
     {
       key: 'leaderboard',
@@ -724,8 +975,7 @@ export function ProfileView({
       {/* Centered Clean Profile Hero with RGB Lighting Ring */}
       <section className="flex flex-col items-center text-center pt-3 space-y-3">
         <div className="relative">
-          <div className="rgb-avatar-glow" aria-hidden="true" />
-          <div className="rgb-avatar-ring">
+          <AvatarFrameWrap frameId={equippedFrameId} size="lg">
             <div className="relative z-10 w-24 h-24 rounded-full overflow-hidden bg-[#0a1210] flex items-center justify-center ring-2 ring-[#040807]">
               {profile.photoURL && !avatarFailed ? (
                 <img
@@ -739,7 +989,7 @@ export function ProfileView({
                 <UserIcon className="w-10 h-10 text-emerald-400/80" />
               )}
             </div>
-          </div>
+          </AvatarFrameWrap>
           <button
             type="button"
             onClick={() => openModal('edit')}
@@ -751,8 +1001,13 @@ export function ProfileView({
         </div>
 
         <div className="space-y-1 max-w-full px-2">
-          <h1 className="text-2xl font-extrabold text-white tracking-tight truncate">
-            {profile.displayName}
+          <h1 className="text-2xl font-extrabold text-white tracking-tight inline-flex items-center justify-center gap-1.5 max-w-full">
+            <span className="truncate">{profile.displayName}</span>
+            <VerifiedBadge
+              isVerified={profile.isVerified}
+              verifiedType={profile.verifiedType}
+              size="md"
+            />
           </h1>
           {profile.bio && profile.bio.trim().length > 0 && (
             <p
@@ -1705,6 +1960,306 @@ export function ProfileView({
           )}
         </div>
       </ProfileSheet>
+
+      {/* Shop & Avatar Frames Modal */}
+      <ProfileSheet
+        open={activeModal === 'shop'}
+        title="Shop & Avatar Frames"
+        subtitle="Customize your profile ring using Kill Coins"
+        icon={<ShoppingBag className="w-5 h-5" />}
+        onClose={() => setActiveModal(null)}
+      >
+        <div className="space-y-4">
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 to-emerald-500/10 border border-amber-400/35 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <CoinIcon className="w-9 h-9" />
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-200/80">
+                  Your Coin Balance
+                </div>
+                <div className="text-2xl font-extrabold text-white tabular-nums">
+                  {userCoins.toLocaleString()} <span className="text-xs text-amber-300">Coins</span>
+                </div>
+              </div>
+            </div>
+            <div className="text-right text-[10px] text-emerald-100/70 max-w-[130px] leading-relaxed">
+              ম্যাচে প্রতিটি কিলে অটোমেটিক কয়েন পাবেন (Default: 1 Kill = 1 Coin)
+            </div>
+          </div>
+
+          {shopFeedback && (
+            <div
+              className={`p-3 rounded-xl text-xs font-semibold border ${
+                shopFeedback.type === 'ok'
+                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                  : 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+              }`}
+            >
+              {shopFeedback.text}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {SHOP_FRAMES.map((item) => {
+              const owned = ownedFrameIds.has(item.id);
+              const equipped = equippedFrameId === item.id;
+              const isBusy = shopBusyId === item.id;
+              const canAfford = userCoins >= item.cost;
+
+              return (
+                <div
+                  key={item.id}
+                  className={`p-3.5 rounded-2xl border space-y-3 transition-colors ${
+                    equipped
+                      ? 'bg-emerald-500/12 border-emerald-400/60'
+                      : 'bg-white/[0.03] border-white/10'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <AvatarFrameWrap frameId={item.id} size="md">
+                      <div className="relative z-10 w-12 h-12 rounded-full overflow-hidden bg-[#0a1210] flex items-center justify-center ring-2 ring-[#040807]">
+                        {profile.photoURL && !avatarFailed ? (
+                          <img
+                            src={profile.photoURL}
+                            alt={item.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <UserIcon className="w-5 h-5 text-emerald-400/80" />
+                        )}
+                      </div>
+                    </AvatarFrameWrap>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-extrabold text-white truncate">{item.name}</div>
+                      <div className="text-[11px] text-white/55 truncate">{item.nameBn}</div>
+                      <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 tabular-nums">
+                        {item.cost === 0 ? (
+                          <span className="text-emerald-300">Free</span>
+                        ) : (
+                          <>
+                            <CoinIcon className="w-3.5 h-3.5" />
+                            <span>{item.cost} Coins</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-white/55 leading-relaxed">{item.description}</p>
+
+                  <button
+                    type="button"
+                    disabled={isBusy || equipped}
+                    onClick={() => void handleShopFrameAction(item)}
+                    className={`w-full min-h-[38px] px-3 py-2 rounded-xl text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-65 inline-flex items-center justify-center gap-1.5 ${
+                      equipped
+                        ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                        : owned
+                          ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white'
+                          : canAfford
+                            ? 'bg-amber-400 hover:bg-amber-300 text-[#040807]'
+                            : 'bg-white/5 border border-white/10 text-white/45'
+                    }`}
+                  >
+                    {isBusy
+                      ? 'Saving...'
+                      : equipped
+                        ? 'Equipped ✓'
+                        : owned
+                          ? 'Equip Frame'
+                          : `Unlock (${item.cost} Coins)`}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </ProfileSheet>
+
+      {/* Verified Badge Application Modal (with YouTube / TikTok Links & Admin-Editable Benefits) */}
+      <ProfileSheet
+        open={activeModal === 'verify'}
+        title="Verified Badge Application"
+        subtitle="Apply as a Player or Content Creator"
+        icon={<ShieldCheck className="w-5 h-5" />}
+        onClose={() => setActiveModal(null)}
+      >
+        <div className="space-y-4">
+          {profile.isVerified && (
+            <div className="p-3.5 rounded-2xl bg-sky-500/15 border border-sky-400/45 flex items-center gap-3 text-xs text-sky-100">
+              <VerifiedBadge isVerified verifiedType={profile.verifiedType} size="md" />
+              <div>
+                <div className="font-extrabold text-white">
+                  আপনার অ্যাকাউন্ট ইতিমধ্যেই Verified!
+                </div>
+                <div className="text-[11px] text-sky-200/80">
+                  Badge Type: {profile.verifiedType === 'creator' ? 'Content Creator' : 'Verified Player'}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!profile.isVerified && verifyRequest?.status === 'pending' && (
+            <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100 font-semibold">
+              আপনার আবেদনটি বর্তমানে Pending আছে। Admin রিভিউ করে Approve করলেই ব্যাজ চালু হবে।
+            </div>
+          )}
+
+          {!profile.isVerified && verifyRequest?.status === 'rejected' && (
+            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200 space-y-1">
+              <div className="font-extrabold text-rose-300">আবেদন Reject করা হয়েছে</div>
+              <div>কারণ: {verifyRequest.rejectReason || 'তথ্য অসম্পূর্ণ ছিল।'}</div>
+              <div className="text-[11px] text-rose-100/75">
+                সঠিক তথ্য দিয়ে নিচ থেকে আবার আবেদন করতে পারবেন।
+              </div>
+            </div>
+          )}
+
+          {vFeedback && (
+            <div
+              className={`p-3 rounded-xl text-xs font-semibold border ${
+                vFeedback.type === 'ok'
+                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                  : 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+              }`}
+            >
+              {vFeedback.text}
+            </div>
+          )}
+
+          {!profile.isVerified && (
+            <form onSubmit={handleSubmitVerification} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-2 bg-[#040807] p-1 rounded-xl border border-white/10">
+                {(
+                  [
+                    { id: 'creator', label: 'Content Creator' },
+                    { id: 'player', label: 'Pro Player' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      playSound('click');
+                      setVType(opt.id);
+                    }}
+                    className={`py-2.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                      vType === opt.id
+                        ? 'bg-emerald-500 text-[#040807]'
+                        : 'text-white/65 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {vType === 'creator' && (
+                <div className="space-y-3 p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
+                  <div className="text-[11px] font-bold text-amber-300">
+                    Content Creator Links (YouTube / TikTok)
+                  </div>
+                  <label className="block space-y-1">
+                    <span className="text-xs text-white/80">YouTube Channel Link</span>
+                    <input
+                      type="url"
+                      maxLength={250}
+                      value={vYoutube}
+                      onChange={(e) => setVYoutube(e.target.value)}
+                      placeholder="https://youtube.com/@yourchannel"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#040807] border border-white/15 text-xs text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs text-white/80">TikTok Profile Link</span>
+                    <input
+                      type="url"
+                      maxLength={250}
+                      value={vTiktok}
+                      onChange={(e) => setVTiktok(e.target.value)}
+                      placeholder="https://tiktok.com/@yourusername"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#040807] border border-white/15 text-xs text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs text-white/80">Facebook / Other Link (Optional)</span>
+                    <input
+                      type="url"
+                      maxLength={250}
+                      value={vOtherLink}
+                      onChange={(e) => setVOtherLink(e.target.value)}
+                      placeholder="https://facebook.com/yourpage"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#040807] border border-white/15 text-xs text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs text-white/80">Subscribers / Followers Count</span>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={vFollowers}
+                      onChange={(e) => setVFollowers(e.target.value)}
+                      placeholder="e.g. YT 10K / TikTok 25K"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#040807] border border-white/15 text-xs text-white focus:outline-none focus:border-emerald-400"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <label className="block space-y-1">
+                <span className="text-xs text-white/85 font-semibold">
+                  আবেদনের কারণ / আপনার সম্পর্কে লিখুন *
+                </span>
+                <textarea
+                  rows={3}
+                  required
+                  maxLength={300}
+                  value={vReason}
+                  onChange={(e) => setVReason(e.target.value)}
+                  placeholder="কেন আপনি ভেরিফাইড ব্যাজ নিতে চান তা সংক্ষেপে লিখুন..."
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#040807] border border-white/15 text-xs text-white focus:outline-none focus:border-emerald-400"
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={vBusy}
+                className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#040807] text-xs font-extrabold cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>
+                  {vBusy
+                    ? 'Submitting...'
+                    : verifyRequest?.status === 'pending'
+                      ? 'Update Pending Request'
+                      : 'Submit Verified Badge Request'}
+                </span>
+              </button>
+            </form>
+          )}
+
+          {/* Admin-editable Verified Badge Benefits shown below the form */}
+          <div className="p-4 rounded-2xl bg-sky-950/30 border border-sky-400/30 space-y-2">
+            <div className="text-xs font-extrabold text-sky-300 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4" />
+              <span>Verified Badge এর সুবিধা সমূহ</span>
+            </div>
+            <div className="text-xs text-sky-100/85 whitespace-pre-line leading-relaxed">
+              {(appConfig.verifiedBadgeBenefits || DEFAULT_VERIFIED_BADGE_BENEFITS).trim()}
+            </div>
+          </div>
+        </div>
+      </ProfileSheet>
+
+      {/* MVP Winner Poster Generator Modal */}
+      <MvpPosterModal
+        open={activeModal === 'poster'}
+        profile={profile}
+        transactions={transactions}
+        appTitle={appConfig.splashTitle || 'FF TOUR'}
+        onClose={() => setActiveModal(null)}
+      />
     </div>
   );
 }

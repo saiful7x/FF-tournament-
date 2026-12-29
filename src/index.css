@@ -673,6 +673,103 @@
   animation: rgb-spin 3.2s linear infinite;
 }
 
+/* Unlockable Profile Shop Avatar Frames */
+.frame-ring-gold,
+.frame-ring-cyber,
+.frame-ring-inferno,
+.frame-ring-royal,
+.frame-ring-diamond,
+.frame-ring-crown {
+  position: relative;
+  border-radius: 9999px;
+  padding: 4px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.frame-ring-gold::before,
+.frame-ring-cyber::before,
+.frame-ring-inferno::before,
+.frame-ring-royal::before,
+.frame-ring-diamond::before,
+.frame-ring-crown::before {
+  content: '';
+  position: absolute;
+  inset: -45%;
+  animation: rgb-spin 3.4s linear infinite;
+  z-index: 0;
+}
+
+.frame-glow-gold,
+.frame-glow-cyber,
+.frame-glow-inferno,
+.frame-glow-royal,
+.frame-glow-diamond,
+.frame-glow-crown {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  overflow: hidden;
+  filter: blur(14px);
+  opacity: 0.7;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.frame-glow-gold::before,
+.frame-glow-cyber::before,
+.frame-glow-inferno::before,
+.frame-glow-royal::before,
+.frame-glow-diamond::before,
+.frame-glow-crown::before {
+  content: '';
+  position: absolute;
+  inset: -45%;
+  animation: rgb-spin 3.4s linear infinite;
+}
+
+.frame-ring-gold::before,
+.frame-glow-gold::before {
+  background: conic-gradient(from 0deg, #92400e, #f59e0b, #fef08a, #d97706, #fde047, #92400e);
+}
+
+.frame-ring-cyber::before,
+.frame-glow-cyber::before {
+  background: conic-gradient(from 0deg, #0284c7, #22d3ee, #e0f2fe, #2563eb, #06b6d4, #0284c7);
+}
+
+.frame-ring-inferno::before,
+.frame-glow-inferno::before {
+  background: conic-gradient(from 0deg, #7f1d1d, #ef4444, #f97316, #fde047, #dc2626, #7f1d1d);
+}
+
+.frame-ring-royal::before,
+.frame-glow-royal::before {
+  background: conic-gradient(from 0deg, #4c1d95, #a855f7, #f472b6, #e879f9, #7c3aed, #4c1d95);
+}
+
+.frame-ring-diamond::before,
+.frame-glow-diamond::before {
+  background: conic-gradient(from 0deg, #0ea5e9, #e0f2fe, #67e8f9, #ffffff, #38bdf8, #0ea5e9);
+}
+
+.frame-ring-crown::before,
+.frame-glow-crown::before {
+  background: conic-gradient(
+    from 0deg,
+    #f59e0b,
+    #fef08a,
+    #f43f5e,
+    #a855f7,
+    #22d3ee,
+    #facc15,
+    #f59e0b
+  );
+  animation-duration: 2.6s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cursor-blink,
   .ring-3d-a,
@@ -681,7 +778,19 @@
   .splash-orbit,
   .splash-shimmer,
   .rgb-avatar-ring::before,
-  .rgb-avatar-glow::before {
+  .rgb-avatar-glow::before,
+  .frame-ring-gold::before,
+  .frame-glow-gold::before,
+  .frame-ring-cyber::before,
+  .frame-glow-cyber::before,
+  .frame-ring-inferno::before,
+  .frame-glow-inferno::before,
+  .frame-ring-royal::before,
+  .frame-glow-royal::before,
+  .frame-ring-diamond::before,
+  .frame-glow-diamond::before,
+  .frame-ring-crown::before,
+  .frame-glow-crown::before {
     animation: none;
   }
 }

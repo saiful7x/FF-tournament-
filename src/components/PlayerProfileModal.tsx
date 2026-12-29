@@ -25,6 +25,7 @@ import {
   Tournament,
   UserProfile,
 } from '../lib/types';
+import { AvatarFrameWrap, VerifiedBadge } from './VerifiedBadge';
 
 export interface SocialActions {
   followingSet: Set<string>;
@@ -137,7 +138,7 @@ export function PlayerProfileModal({
           {/* Avatar + Identity */}
           <div className="flex flex-col items-center text-center space-y-3">
             <div className="relative">
-              <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-emerald-400/70 bg-[#0b1411] flex items-center justify-center shadow-[0_0_28px_rgba(16,185,129,0.28)]">
+              <AvatarFrameWrap frameId={player.equippedFrame} size="lg">
                 {player.photoURL && !imgFailed ? (
                   <img
                     src={player.photoURL}
@@ -149,19 +150,24 @@ export function PlayerProfileModal({
                 ) : (
                   <UserIcon className="w-10 h-10 text-emerald-400/80" />
                 )}
-              </div>
+              </AvatarFrameWrap>
               <span
                 title={online ? 'Online' : 'Offline'}
-                className={`absolute bottom-1 right-1 w-4 h-4 rounded-full border-2 border-[#040807] ${
+                className={`absolute bottom-1 right-1 z-20 w-4 h-4 rounded-full border-2 border-[#040807] ${
                   online ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]' : 'bg-slate-500'
                 }`}
               />
             </div>
 
             <div className="space-y-1 max-w-full">
-              <h2 className="text-xl font-extrabold text-white truncate px-2">
-                {player.displayName}
-                {isMe && <span className="ml-1.5 text-xs font-bold text-emerald-400">(You)</span>}
+              <h2 className="text-xl font-extrabold text-white inline-flex items-center justify-center gap-1.5 max-w-full px-2">
+                <span className="truncate">{player.displayName}</span>
+                <VerifiedBadge
+                  isVerified={player.isVerified}
+                  verifiedType={player.verifiedType}
+                  size="md"
+                />
+                {isMe && <span className="text-xs font-bold text-emerald-400 shrink-0">(You)</span>}
               </h2>
               <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-semibold">
                 <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-emerald-200 tabular-nums">

@@ -37,6 +37,11 @@
         "monthKey": { "type": "string", "maxLength": 10 },
         "lastMatchId": { "type": "string", "maxLength": 128 },
         "lastTxId": { "type": "string", "maxLength": 128 },
+        "coins": { "type": "number" },
+        "unlockedFrames": { "type": "array", "description": "Unlocked avatar frame IDs purchased with coins." },
+        "equippedFrame": { "type": "string", "enum": ["rgb", "gold", "cyber", "inferno", "royal", "diamond", "crown"] },
+        "isVerified": { "type": "boolean" },
+        "verifiedType": { "type": "string", "enum": ["player", "creator"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -114,6 +119,7 @@
         "entryFee": { "type": "number" },
         "prizePool": { "type": "number" },
         "perKillPrize": { "type": "number" },
+        "coinsPerKill": { "type": "number" },
         "prize1st": { "type": "string", "maxLength": 40 },
         "prize2nd": { "type": "string", "maxLength": 40 },
         "prize3rd": { "type": "string", "maxLength": 40 },
@@ -188,6 +194,7 @@
         "placement": { "type": "number" },
         "kills": { "type": "number" },
         "prizeWon": { "type": "number" },
+        "coinsAwarded": { "type": "number" },
         "payoutCredited": { "type": "boolean" },
         "joinedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -468,6 +475,8 @@
         "devEmail": { "type": "string", "maxLength": 120 },
         "devWebsite": { "type": "string", "maxLength": 200 },
         "devYoutube": { "type": "string", "maxLength": 200 },
+        "coinsPerKillDefault": { "type": "number" },
+        "verifiedBadgeBenefits": { "type": "string", "maxLength": 1500 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -481,6 +490,28 @@
         "popupEnabled",
         "updatedAt"
       ]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Player or Content Creator verified badge application reviewed by Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerCode": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "applicantType": { "type": "string", "enum": ["player", "creator"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "youtubeUrl": { "type": "string", "maxLength": 250 },
+        "tiktokUrl": { "type": "string", "maxLength": 250 },
+        "otherLink": { "type": "string", "maxLength": 250 },
+        "followersInfo": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "rejectReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "playerCode", "displayName", "applicantType", "reason", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -560,13 +591,17 @@
       "schema": { "$ref": "#/entities/BioRequest" },
       "description": "Pending and reviewed styled profile bio requests moderated by Admin."
     },
+    "/verificationRequests/{userId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Pending and reviewed verified badge applications (player & content creator)."
+    },
     "/friendInvites/{inviteId}": {
       "schema": { "$ref": "#/entities/FriendInvite" },
       "description": "Mutual-friend match invites shown strictly in Friend Inbox."
     },
     "/appSettings/{settingId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
-      "description": "Public admin-configured support Telegram, theme, banner, developer profile, and post-login popup links."
+      "description": "Public admin-configured support Telegram, theme, banner, developer profile, verified badge benefits, and post-login popup links."
     }
   }
 }

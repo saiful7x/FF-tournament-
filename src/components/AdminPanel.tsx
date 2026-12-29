@@ -26,12 +26,14 @@ import {
   AlertTriangle,
   ArrowLeft,
   Award,
+  BadgeCheck,
   Ban,
   BellPlus,
   Check,
   CheckCircle2,
   Clock,
   Code2,
+  Coins,
   Copy,
   CreditCard,
   Download,
@@ -81,6 +83,8 @@ import {
   OperationType,
 } from '../lib/firebase';
 import { parsePaymentSms } from '../lib/smsParser';
+import { playSound } from '../lib/sound';
+import { CoinIcon, VerifiedBadge } from './VerifiedBadge';
 import {
   AdminRecord,
   APP_THEMES,
@@ -92,6 +96,7 @@ import {
   DEFAULT_APP_LOGO_URL,
   DEFAULT_DEPOSIT_PRESETS,
   DEFAULT_FALLBACK_MATCH_RULES,
+  DEFAULT_VERIFIED_BADGE_BENEFITS,
   GATEWAY_METHODS_META,
   GatewayMethodId,
   GatewayReceipt,
@@ -119,6 +124,7 @@ import {
   TournamentSubMode,
   TransactionRecord,
   UserProfile,
+  VerificationRequest,
 } from '../lib/types';
 
 interface AdminPanelProps {
@@ -185,12 +191,14 @@ export function AdminPanel({
     | 'deposits'
     | 'withdrawals'
     | 'bio_requests'
+    | 'verify_requests'
     | 'alerts'
     | 'settings'
   >('home');
   const [showGuide, setShowGuide] = useState(false);
   const [allTransactions, setAllTransactions] = useState<TransactionRecord[]>([]);
   const [bioRequests, setBioRequests] = useState<BioRequest[]>([]);
+  const [verificationRequests, setVerificationRequests] = useState<VerificationRequest[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useBackHandler(section !== 'home', () => setSection('home'), 20);
@@ -280,6 +288,23 @@ export function AdminPanel({
     return () => unsub();
   }, [adminToken, isFirebaseAdmin]);
 
+  useEffect(() => {
+    if (!adminToken || !isFirebaseAdmin) return;
+    const unsub = onSnapshot(
+      collection(db, 'verificationRequests'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as VerificationRequest), uid: d.id }))
+          .sort((a, b) => toTsMillis(b.updatedAt) - toTsMillis(a.updatedAt));
+        setVerificationRequests(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'verificationRequests');
+      }
+    );
+    return () => unsub();
+  }, [adminToken, isFirebaseAdmin]);
+
   const pendingDeposits = allTransactions.filter(
     (t) => t.type === 'deposit' && t.status === 'pending'
   ).length;
@@ -287,6 +312,7 @@ export function AdminPanel({
     (t) => t.type === 'withdrawal' && t.status === 'pending'
   ).length;
   const pendingBioRequests = bioRequests.filter((r) => r.status === 'pending').length;
+  const pendingVerifyRequests = verificationRequests.filter((r) => r.status === 'pending').length;
 
   const startedMatchesCount = useMemo(() => {
     return tournaments.filter((t) => {
@@ -444,6 +470,7 @@ export function AdminPanel({
     deposits: 'Deposit Requests',
     withdrawals: 'Withdraw Requests',
     bio_requests: 'Bio Requests',
+    verify_requests: 'Verify Badge',
     alerts: 'Broadcast',
     settings: 'Theme, Banner & Support',
   };
@@ -652,6 +679,35 @@ export function AdminPanel({
               </span>
             </button>
 
+            {/* 9. Verify Badge Requests */}
+            <button
+              type="button"
+              onClick={() => setSection('verify_requests')}
+              className="relative aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
+            >
+              {pendingVerifyRequests > 0 && (
+                <span className="absolute top-2.5 right-2.5 min-w-[20px] h-5 px-1.5 rounded-full bg-sky-500 text-[#040807] text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                  {pendingVerifyRequests}
+                </span>
+              )}
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <path
+                  d="M32 7l6.2 5.4 8.2-.7 3.2 7.6 7.6 3.2-.7 8.2L62 32l-5.4 6.2.7 8.2-7.6 3.2-3.2 7.6-8.2-.7L32 62l-6.2-5.4-8.2.7-3.2-7.6-7.6-3.2.7-8.2L2 32l5.4-6.2-.7-8.2 7.6-3.2 3.2-7.6 8.2.7L32 7Z"
+                  fill="#0EA5E9"
+                />
+                <path
+                  d="M22.5 32.5l6.5 6.5 13-14"
+                  stroke="#FFFFFF"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Verify Badge
+              </span>
+            </button>
+
             {/* 7. Broadcast (Notice) */}
             <button
               type="button"
@@ -853,6 +909,7 @@ export function AdminPanel({
         <AdminMatchPaymentSection
           tournaments={tournaments}
           players={players}
+          appConfig={appConfig}
           nowMs={nowMs}
         />
       )}
@@ -879,6 +936,13 @@ export function AdminPanel({
 
       {section === 'bio_requests' && (
         <AdminBioRequestsSection bioRequests={bioRequests} players={players} />
+      )}
+
+      {section === 'verify_requests' && (
+        <AdminVerifyRequestsSection
+          verificationRequests={verificationRequests}
+          appConfig={appConfig}
+        />
       )}
 
       {section === 'alerts' && <AdminAlertsSection players={players} />}
@@ -1481,6 +1545,9 @@ function AdminMatchesSection({
   const [entryFee, setEntryFee] = useState('20');
   const [prizePool, setPrizePool] = useState('800');
   const [perKillPrize, setPerKillPrize] = useState('10');
+  const [coinsPerKill, setCoinsPerKill] = useState(() =>
+    String(appConfig.coinsPerKillDefault ?? 1)
+  );
   const [prize1st, setPrize1st] = useState('90');
   const [prize2nd, setPrize2nd] = useState('70');
   const [prize3rd, setPrize3rd] = useState('40');
@@ -1762,6 +1829,7 @@ function AdminMatchesSection({
         entryFee: Math.max(0, Number(entryFee) || 0),
         prizePool: Math.max(0, Number(prizePool) || 0),
         perKillPrize: Math.max(0, Number(perKillPrize) || 0),
+        coinsPerKill: Math.max(0, Math.min(1000, Math.round(Number(coinsPerKill) || 0))),
         maxSlots: Math.max(2, Math.min(100, Number(maxSlots) || subMeta.defaultSlots)),
         joinedCount: 0,
         status: 'upcoming',
@@ -2159,7 +2227,20 @@ function AdminMatchesSection({
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-emerald-100/80">Entry Fee (৳)</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-emerald-100/80">Entry Fee (৳)</span>
+              <button
+                type="button"
+                onClick={() => setEntryFee(entryFee === '0' ? '20' : '0')}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${
+                  Number(entryFee) === 0
+                    ? 'bg-emerald-500 text-[#040807] border-emerald-400'
+                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25'
+                }`}
+              >
+                {Number(entryFee) === 0 ? 'FREE ✓' : 'Free Match (৳0)'}
+              </button>
+            </div>
             <input
               type="number"
               min={0}
@@ -2189,6 +2270,19 @@ function AdminMatchesSection({
               value={perKillPrize}
               onChange={(e) => setPerKillPrize(e.target.value)}
               className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums focus:outline-none focus:border-emerald-400"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-amber-300 flex items-center gap-1">
+              <Coins className="w-3.5 h-3.5" /> Coins / Kill
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={1000}
+              value={coinsPerKill}
+              onChange={(e) => setCoinsPerKill(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-amber-400/35 text-amber-200 tabular-nums focus:outline-none focus:border-amber-400"
             />
           </label>
           <label className="block space-y-1">
@@ -3000,10 +3094,12 @@ function parsePrizeAmount(raw?: string): number {
 function AdminMatchPaymentSection({
   tournaments,
   players,
+  appConfig,
   nowMs,
 }: {
   tournaments: Tournament[];
   players: UserProfile[];
+  appConfig: AppConfig;
   nowMs: number;
 }) {
   const startedMatches = useMemo(() => {
@@ -3027,8 +3123,11 @@ function AdminMatchPaymentSection({
   );
 
   const [registrations, setRegistrations] = useState<Registration[]>([]);
+  const [coinsRate, setCoinsRate] = useState<string>(() =>
+    String(appConfig.coinsPerKillDefault ?? 1)
+  );
   const [payoutEdits, setPayoutEdits] = useState<
-    Record<string, { placement: string; kills: string; prizeWon: string }>
+    Record<string, { placement: string; kills: string; prizeWon: string; coins: string }>
   >({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [completingAll, setCompletingAll] = useState(false);
@@ -3044,6 +3143,11 @@ function AdminMatchPaymentSection({
       return;
     }
 
+    const matchCoinsRate = Math.max(
+      0,
+      Math.round(Number(selectedMatch.coinsPerKill ?? appConfig.coinsPerKillDefault ?? 1))
+    );
+    setCoinsRate(String(matchCoinsRate));
     setPayoutEdits({});
     const q = query(
       collection(db, 'tournaments', selectedMatch.id, 'registrations'),
@@ -3058,10 +3162,15 @@ function AdminMatchPaymentSection({
           const next = { ...prev };
           for (const r of list) {
             if (!next[r.uid]) {
+              const initCoins =
+                typeof r.coinsAwarded === 'number'
+                  ? r.coinsAwarded
+                  : Math.max(0, Math.round((r.kills || 0) * matchCoinsRate));
               next[r.uid] = {
                 placement: String(r.placement || 0),
                 kills: String(r.kills || 0),
                 prizeWon: String(r.prizeWon || 0),
+                coins: String(initCoins),
               };
             }
           }
@@ -3078,7 +3187,7 @@ function AdminMatchPaymentSection({
     );
 
     return () => unsub();
-  }, [selectedMatch?.id]);
+  }, [selectedMatch?.id, appConfig.coinsPerKillDefault]);
 
   const handleAutoCalcPrizes = () => {
     if (!selectedMatch) return;
@@ -3089,6 +3198,7 @@ function AdminMatchPaymentSection({
       4: parsePrizeAmount(selectedMatch.prize4th),
       5: parsePrizeAmount(selectedMatch.prize5th),
     };
+    const rate = Math.max(0, Number(coinsRate) || 0);
 
     setPayoutEdits((prev) => {
       const next = { ...prev };
@@ -3097,35 +3207,42 @@ function AdminMatchPaymentSection({
           placement: String(reg.placement || 0),
           kills: String(reg.kills || 0),
           prizeWon: String(reg.prizeWon || 0),
+          coins: String(reg.coinsAwarded || 0),
         };
         const rank = Math.max(0, Number(cur.placement) || 0);
         const kills = Math.max(0, Number(cur.kills) || 0);
         const total =
           kills * (selectedMatch.perKillPrize || 0) + (rankPrizes[rank] || 0);
+        const totalCoins = Math.max(0, Math.round(kills * rate));
         next[reg.uid] = {
           ...cur,
           prizeWon: String(Math.round(total)),
+          coins: String(totalCoins),
         };
       }
       return next;
     });
     setFeedback(
-      'Calculated prizes from kills & placement (1st–5th). Review amounts and click Complete Match & Send All Prizes.'
+      `Calculated prizes (৳) and coins (${rate} Coin/Kill) from kills & placement. Review amounts and click Complete Match & Send All Prizes.`
     );
   };
 
   const handleCreditPrize = async (reg: Registration) => {
     if (!selectedMatch) return;
+    const rate = Math.max(0, Number(coinsRate) || 0);
     const edit = payoutEdits[reg.uid] || {
       placement: String(reg.placement || 0),
       kills: String(reg.kills || 0),
       prizeWon: String(reg.prizeWon || 0),
+      coins: String(reg.coinsAwarded ?? Math.round((reg.kills || 0) * rate)),
     };
     const placement = Math.max(0, Number(edit.placement) || 0);
     const kills = Math.max(0, Number(edit.kills) || 0);
     const prizeWon = Math.max(0, Number(edit.prizeWon) || 0);
+    const coins = Math.max(0, Math.round(Number(edit.coins) || 0));
 
     const deltaPrize = Number((prizeWon - reg.prizeWon).toFixed(2));
+    const deltaCoins = coins - Number(reg.coinsAwarded || 0);
     const deltaKills = kills - reg.kills;
     const wasWinner = reg.placement === 1;
     const isNowWinner = placement === 1;
@@ -3147,12 +3264,14 @@ function AdminMatchPaymentSection({
         placement,
         kills,
         prizeWon,
-        payoutCredited: prizeWon > 0 || reg.payoutCredited,
+        coinsAwarded: coins,
+        payoutCredited: prizeWon > 0 || coins > 0 || reg.payoutCredited,
         updatedAt: serverTimestamp(),
       });
 
       const currentWallet = freshUser?.walletBalance ?? 0;
       const currentEarned = freshUser?.totalEarned ?? 0;
+      const currentCoins = Number(freshUser?.coins ?? 0);
 
       if (freshSnap.exists()) {
         const currentWeekKey = getCurrentWeekKey();
@@ -3166,11 +3285,12 @@ function AdminMatchPaymentSection({
         const prevMonthlyMatches =
           freshUser?.monthKey === currentMonthKey ? Number(freshUser.monthlyMatches || 0) : 0;
         const matchCountBump =
-          !reg.payoutCredited && (prizeWon > 0 || kills > 0 || placement === 1) ? 1 : 0;
+          !reg.payoutCredited && (prizeWon > 0 || kills > 0 || coins > 0 || placement === 1) ? 1 : 0;
 
         batch.update(userRef, {
           walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
           totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
+          coins: Math.max(0, Math.round(currentCoins + deltaCoins)),
           weeklyEarned: Math.max(0, Number((prevWeeklyEarned + deltaPrize).toFixed(2))),
           weeklyMatches: Math.max(0, prevWeeklyMatches + matchCountBump),
           weekKey: currentWeekKey,
@@ -3195,7 +3315,7 @@ function AdminMatchPaymentSection({
           method: 'admin_payout',
           tournamentId: selectedMatch.id,
           status: 'approved',
-          adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`.slice(0, 200),
+          adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills · +${coins} Coins`.slice(0, 200),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -3206,14 +3326,15 @@ function AdminMatchPaymentSection({
         id: notifId,
         targetUid: reg.uid,
         title: `Match Prize Credited: ${selectedMatch.title}`.slice(0, 80),
-        body: `Rank #${placement || '-'} · ${kills} Kills · Prize Won: ৳${prizeWon}`.slice(0, 300),
+        body: `Rank #${placement || '-'} · ${kills} Kills · Prize Won: ৳${prizeWon}${coins > 0 ? ` · +${coins} Coins` : ''}`.slice(0, 300),
         category: 'finance',
         isRead: false,
         createdAt: serverTimestamp(),
       });
 
       await batch.commit();
-      setFeedback(`Credited ৳${prizeWon} prize to ${reg.ffIgn} (${reg.playerCode}).`);
+      playSound('coin');
+      setFeedback(`Credited ৳${prizeWon} & ${coins} Coins to ${reg.ffIgn} (${reg.playerCode}).`);
     } catch (err) {
       handleFirestoreError(
         err,
@@ -3229,6 +3350,7 @@ function AdminMatchPaymentSection({
     if (!selectedMatch) return;
     setCompletingAll(true);
     setFeedback(null);
+    const rate = Math.max(0, Number(coinsRate) || 0);
     try {
       const freshSnaps = await Promise.all(
         registrations.map((reg) => getDoc(doc(db, 'users', reg.uid)))
@@ -3236,6 +3358,7 @@ function AdminMatchPaymentSection({
 
       const batch = writeBatch(db);
       let totalPaidOut = 0;
+      let totalCoinsOut = 0;
       let winnersCount = 0;
 
       registrations.forEach((reg, idx) => {
@@ -3243,12 +3366,15 @@ function AdminMatchPaymentSection({
           placement: String(reg.placement || 0),
           kills: String(reg.kills || 0),
           prizeWon: String(reg.prizeWon || 0),
+          coins: String(reg.coinsAwarded ?? Math.round((reg.kills || 0) * rate)),
         };
         const placement = Math.max(0, Number(edit.placement) || 0);
         const kills = Math.max(0, Number(edit.kills) || 0);
         const prizeWon = Math.max(0, Number(edit.prizeWon) || 0);
+        const coins = Math.max(0, Math.round(Number(edit.coins) || 0));
 
         const deltaPrize = Number((prizeWon - reg.prizeWon).toFixed(2));
+        const deltaCoins = coins - Number(reg.coinsAwarded || 0);
         const deltaKills = kills - reg.kills;
         const wasWinner = reg.placement === 1;
         const isNowWinner = placement === 1;
@@ -3256,13 +3382,15 @@ function AdminMatchPaymentSection({
 
         if (prizeWon > 0) winnersCount += 1;
         if (deltaPrize > 0) totalPaidOut += deltaPrize;
+        if (deltaCoins > 0) totalCoinsOut += deltaCoins;
 
         const regRef = doc(db, 'tournaments', selectedMatch.id, 'registrations', reg.uid);
         batch.update(regRef, {
           placement,
           kills,
           prizeWon,
-          payoutCredited: prizeWon > 0 || reg.payoutCredited,
+          coinsAwarded: coins,
+          payoutCredited: prizeWon > 0 || coins > 0 || reg.payoutCredited,
           updatedAt: serverTimestamp(),
         });
 
@@ -3274,6 +3402,7 @@ function AdminMatchPaymentSection({
           const userRef = doc(db, 'users', reg.uid);
           const currentWallet = Number(freshUser.walletBalance || 0);
           const currentEarned = Number(freshUser.totalEarned || 0);
+          const currentCoins = Number(freshUser.coins || 0);
           const currentWeekKey = getCurrentWeekKey();
           const currentMonthKey = getCurrentMonthKey();
           const prevWeeklyEarned =
@@ -3285,11 +3414,12 @@ function AdminMatchPaymentSection({
           const prevMonthlyMatches =
             freshUser.monthKey === currentMonthKey ? Number(freshUser.monthlyMatches || 0) : 0;
           const matchCountBump =
-            !reg.payoutCredited && (prizeWon > 0 || kills > 0 || placement === 1) ? 1 : 0;
+            !reg.payoutCredited && (prizeWon > 0 || kills > 0 || coins > 0 || placement === 1) ? 1 : 0;
 
           batch.update(userRef, {
             walletBalance: Math.max(0, Number((currentWallet + deltaPrize).toFixed(2))),
             totalEarned: Math.max(0, Number((currentEarned + deltaPrize).toFixed(2))),
+            coins: Math.max(0, Math.round(currentCoins + deltaCoins)),
             weeklyEarned: Math.max(0, Number((prevWeeklyEarned + deltaPrize).toFixed(2))),
             weeklyMatches: Math.max(0, prevWeeklyMatches + matchCountBump),
             weekKey: currentWeekKey,
@@ -3314,21 +3444,21 @@ function AdminMatchPaymentSection({
             method: 'admin_payout',
             tournamentId: selectedMatch.id,
             status: 'approved',
-            adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills`.slice(0, 200),
+            adminNote: `${selectedMatch.title} · Rank #${placement || '-'} · ${kills} Kills · +${coins} Coins`.slice(0, 200),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
         }
 
-        if (deltaPrize > 0 || placement > 0 || kills > 0) {
+        if (deltaPrize > 0 || deltaCoins > 0 || placement > 0 || kills > 0) {
           const notifId = generateSafeId('notif');
           batch.set(doc(db, 'notifications', notifId), {
             id: notifId,
             targetUid: reg.uid,
             title: `Match Completed: ${selectedMatch.title}`.slice(0, 80),
             body: (
-              prizeWon > 0
-                ? `Congratulations! Rank #${placement || '-'} · ${kills} Kills · ৳${prizeWon} credited to your wallet.`
+              prizeWon > 0 || coins > 0
+                ? `Congratulations! Rank #${placement || '-'} · ${kills} Kills · ৳${prizeWon}${coins > 0 ? ` & +${coins} Coins` : ''} credited.`
                 : `Match finalized. Rank #${placement || '-'} · ${kills} Kills.`
             ).slice(0, 300),
             category: 'finance',
@@ -3344,8 +3474,9 @@ function AdminMatchPaymentSection({
       });
 
       await batch.commit();
+      playSound('success');
       setFeedback(
-        `"${selectedMatch.title}" marked COMPLETED and removed from user Arena. Credited ৳${totalPaidOut.toLocaleString()} across ${winnersCount} prize winner(s).`
+        `"${selectedMatch.title}" marked COMPLETED. Credited ৳${totalPaidOut.toLocaleString()} & ${totalCoinsOut.toLocaleString()} Coins across ${winnersCount} prize winner(s).`
       );
     } catch (err) {
       handleFirestoreError(
@@ -3553,6 +3684,39 @@ function AdminMatchPaymentSection({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-400/35 text-[11px] font-bold text-amber-200">
+                    <CoinIcon className="w-3.5 h-3.5" />
+                    <span>Coins/Kill</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000}
+                      value={coinsRate}
+                      onChange={(e) => {
+                        const nextRateStr = e.target.value;
+                        setCoinsRate(nextRateStr);
+                        const nextRate = Math.max(0, Number(nextRateStr) || 0);
+                        setPayoutEdits((prev) => {
+                          const updated = { ...prev };
+                          for (const r of registrations) {
+                            const cur = updated[r.uid] || {
+                              placement: String(r.placement || 0),
+                              kills: String(r.kills || 0),
+                              prizeWon: String(r.prizeWon || 0),
+                              coins: String(r.coinsAwarded || 0),
+                            };
+                            const k = Math.max(0, Number(cur.kills) || 0);
+                            updated[r.uid] = {
+                              ...cur,
+                              coins: String(Math.round(k * nextRate)),
+                            };
+                          }
+                          return updated;
+                        });
+                      }}
+                      className="w-12 px-1.5 py-0.5 rounded bg-[#040807]/85 border border-amber-400/35 text-amber-200 text-xs tabular-nums focus:outline-none"
+                    />
+                  </label>
                   <button
                     type="button"
                     disabled={registrations.length === 0 || completingAll || refundingAll}
@@ -3633,15 +3797,18 @@ function AdminMatchPaymentSection({
                         <th className="py-2.5 px-3 font-medium w-20">Rank</th>
                         <th className="py-2.5 px-3 font-medium w-20">Kills</th>
                         <th className="py-2.5 px-3 font-medium w-24">Prize (৳)</th>
+                        <th className="py-2.5 px-3 font-medium w-20 text-amber-300">Coins</th>
                         <th className="py-2.5 px-3 font-medium text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-emerald-500/15">
                       {registrations.map((reg) => {
+                        const rateNum = Math.max(0, Number(coinsRate) || 0);
                         const edit = payoutEdits[reg.uid] || {
                           placement: String(reg.placement),
                           kills: String(reg.kills),
                           prizeWon: String(reg.prizeWon),
+                          coins: String(reg.coinsAwarded ?? Math.round((reg.kills || 0) * rateNum)),
                         };
                         return (
                           <tr key={reg.uid} className="hover:bg-emerald-500/10">
@@ -3681,12 +3848,19 @@ function AdminMatchPaymentSection({
                                 min={0}
                                 max={100}
                                 value={edit.kills}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const nextKills = e.target.value;
+                                  const kNum = Math.max(0, Number(nextKills) || 0);
+                                  const autoCoins = Math.round(kNum * rateNum);
                                   setPayoutEdits((prev) => ({
                                     ...prev,
-                                    [reg.uid]: { ...edit, kills: e.target.value },
-                                  }))
-                                }
+                                    [reg.uid]: {
+                                      ...edit,
+                                      kills: nextKills,
+                                      coins: String(autoCoins),
+                                    },
+                                  }));
+                                }}
                                 className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums"
                               />
                             </td>
@@ -3703,6 +3877,21 @@ function AdminMatchPaymentSection({
                                   }))
                                 }
                                 className="w-20 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-emerald-400 font-semibold tabular-nums"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100000}
+                                value={edit.coins}
+                                onChange={(e) =>
+                                  setPayoutEdits((prev) => ({
+                                    ...prev,
+                                    [reg.uid]: { ...edit, coins: e.target.value },
+                                  }))
+                                }
+                                className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-amber-400/35 text-amber-300 font-semibold tabular-nums"
                               />
                             </td>
                             <td className="py-2.5 px-3 text-right">
@@ -4220,6 +4409,403 @@ function AdminBioRequestsSection({
                       </button>
                     </div>
                   </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminVerifyRequestsSection({
+  verificationRequests,
+  appConfig,
+}: {
+  verificationRequests: VerificationRequest[];
+  appConfig: AppConfig;
+}) {
+  const [filter, setFilter] = useState<'pending' | 'approved' | 'all'>('pending');
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [benefitsInput, setBenefitsInput] = useState(
+    () => appConfig.verifiedBadgeBenefits || DEFAULT_VERIFIED_BADGE_BENEFITS
+  );
+  const [savingBenefits, setSavingBenefits] = useState(false);
+
+  useEffect(() => {
+    setBenefitsInput(appConfig.verifiedBadgeBenefits || DEFAULT_VERIFIED_BADGE_BENEFITS);
+  }, [appConfig.verifiedBadgeBenefits]);
+
+  const visible = useMemo(() => {
+    if (filter === 'pending') return verificationRequests.filter((r) => r.status === 'pending');
+    if (filter === 'approved') return verificationRequests.filter((r) => r.status === 'approved');
+    return verificationRequests;
+  }, [verificationRequests, filter]);
+
+  const handleSaveBenefits = async () => {
+    const cleaned = benefitsInput.trim().slice(0, 1200);
+    if (!cleaned) return;
+    setSavingBenefits(true);
+    setFeedback(null);
+    try {
+      const cfgRef = doc(db, 'appSettings', 'public');
+      const snap = await getDoc(cfgRef);
+      if (snap.exists()) {
+        await updateDoc(cfgRef, {
+          verifiedBadgeBenefits: cleaned,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(cfgRef, {
+          ...DEFAULT_APP_CONFIG,
+          verifiedBadgeBenefits: cleaned,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      playSound('success');
+      setFeedback('Saved Verified Badge benefits text. Players see it below the application form.');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
+    } finally {
+      setSavingBenefits(false);
+    }
+  };
+
+  const handleApprove = async (req: VerificationRequest) => {
+    setBusyUid(req.uid);
+    setFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'verificationRequests', req.uid), {
+        status: 'approved',
+        rejectReason: deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', req.uid), {
+        isVerified: true,
+        verifiedType: req.applicantType,
+        updatedAt: serverTimestamp(),
+      });
+      const notifId = generateSafeId('notif');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: req.uid,
+        title: 'Verified Badge Approved!',
+        body: `Congratulations! Your ${req.applicantType === 'creator' ? 'Content Creator' : 'Pro Player'} Verified Badge is now active on your profile.`.slice(0, 300),
+        category: 'system',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      playSound('success');
+      setFeedback(`Approved Verified Badge for ${req.displayName} (${req.playerCode}).`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `verificationRequests/${req.uid}`);
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleReject = async (req: VerificationRequest) => {
+    const reason = (reasons[req.uid] || '').trim().slice(0, 200) || 'Requirements not met yet.';
+    setBusyUid(req.uid);
+    setFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'verificationRequests', req.uid), {
+        status: 'rejected',
+        rejectReason: reason,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', req.uid), {
+        isVerified: false,
+        updatedAt: serverTimestamp(),
+      });
+      const notifId = generateSafeId('notif');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: req.uid,
+        title: 'Verified Badge Request Declined',
+        body: `Reason: ${reason}`.slice(0, 300),
+        category: 'system',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setFeedback(`Rejected Verified Badge request for ${req.displayName}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `verificationRequests/${req.uid}`);
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleRevoke = async (req: VerificationRequest) => {
+    setBusyUid(req.uid);
+    setFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'verificationRequests', req.uid), {
+        status: 'rejected',
+        rejectReason: 'Revoked by Admin',
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', req.uid), {
+        isVerified: false,
+        updatedAt: serverTimestamp(),
+      });
+      const notifId = generateSafeId('notif');
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: req.uid,
+        title: 'Verified Badge Removed',
+        body: 'Your Verified Badge has been revoked by Admin.',
+        category: 'system',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      setFeedback(`Revoked Verified Badge from ${req.displayName}.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `verificationRequests/${req.uid}`);
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const safeHref = (url?: string) => {
+    if (!url) return '';
+    const trimmed = url.trim();
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    return `https://${trimmed}`;
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Editable Benefits Text */}
+      <div className="rounded-2xl glass-panel p-5 space-y-3 border border-sky-400/25">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <BadgeCheck className="w-5 h-5 text-sky-400" />
+            <div>
+              <h3 className="text-sm font-bold text-white">Verified Badge Benefits Text</h3>
+              <p className="text-[11px] text-emerald-200/65">
+                Shown directly below the player Verification application form (1 benefit per line).
+              </p>
+            </div>
+          </div>
+        </div>
+        <textarea
+          rows={5}
+          maxLength={1200}
+          value={benefitsInput}
+          onChange={(e) => setBenefitsInput(e.target.value)}
+          className="w-full px-3.5 py-2.5 rounded-xl bg-[#040807]/85 border border-sky-400/30 text-xs text-white leading-relaxed focus:outline-none focus:border-sky-400"
+          placeholder="One benefit per line..."
+        />
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={savingBenefits}
+            onClick={() => void handleSaveBenefits()}
+            className="min-h-[38px] px-4 py-1.5 rounded-xl bg-sky-500 text-[#040807] text-xs font-extrabold hover:bg-sky-400 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>{savingBenefits ? 'Saving...' : 'Save Benefits Text'}</span>
+          </button>
+        </div>
+      </div>
+
+      {feedback && (
+        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs text-emerald-200 font-semibold">
+          {feedback}
+        </div>
+      )}
+
+      {/* Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: 'pending', label: `Pending (${verificationRequests.filter((r) => r.status === 'pending').length})` },
+            { id: 'approved', label: `Verified (${verificationRequests.filter((r) => r.status === 'approved').length})` },
+            { id: 'all', label: `All (${verificationRequests.length})` },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setFilter(tab.id)}
+            className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+              filter === tab.id
+                ? 'bg-sky-500 text-[#040807] border-sky-400'
+                : 'glass-subpanel text-emerald-100/75 border-white/10 hover:text-white'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {visible.length === 0 ? (
+        <div className="rounded-2xl glass-panel p-8 text-center text-xs text-emerald-200/65">
+          No verification requests in this filter.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {visible.map((req) => {
+            const busy = busyUid === req.uid;
+            return (
+              <div
+                key={req.uid}
+                className="rounded-2xl glass-panel p-4 space-y-3 border border-white/10"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-extrabold text-white truncate">
+                        {req.displayName}
+                      </span>
+                      <VerifiedBadge
+                        isVerified={req.status === 'approved'}
+                        verifiedType={req.applicantType}
+                        size="sm"
+                      />
+                    </div>
+                    <div className="text-[11px] text-emerald-300 font-semibold tabular-nums">
+                      {req.playerCode} · {req.applicantType === 'creator' ? 'Content Creator' : 'Pro Player'}
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
+                        req.applicantType === 'creator'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                          : 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
+                      }`}
+                    >
+                      {req.applicantType === 'creator' ? 'Content Creator' : 'Pro Player'}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                        req.status === 'approved'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : req.status === 'rejected'
+                            ? 'bg-red-500/20 text-red-300'
+                            : 'bg-amber-500/15 text-amber-200'
+                      }`}
+                    >
+                      {req.status}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Links */}
+                <div className="space-y-1.5 text-xs">
+                  {req.youtubeUrl && (
+                    <a
+                      href={safeHref(req.youtubeUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-red-500/10 border border-red-400/30 text-red-200 hover:bg-red-500/20"
+                    >
+                      <span className="truncate font-semibold">YouTube: {req.youtubeUrl}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  )}
+                  {req.tiktokUrl && (
+                    <a
+                      href={safeHref(req.tiktokUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-cyan-500/10 border border-cyan-400/30 text-cyan-200 hover:bg-cyan-500/20"
+                    >
+                      <span className="truncate font-semibold">TikTok: {req.tiktokUrl}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  )}
+                  {req.otherLink && (
+                    <a
+                      href={safeHref(req.otherLink)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/15 text-emerald-100 hover:bg-white/10"
+                    >
+                      <span className="truncate">Other: {req.otherLink}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  )}
+                </div>
+
+                {(req.followersInfo || req.reason) && (
+                  <div className="p-2.5 rounded-xl bg-[#040807]/70 border border-white/10 text-[11px] space-y-1 text-emerald-100/80">
+                    {req.followersInfo && (
+                      <div>
+                        <span className="text-emerald-200/55">Audience: </span>
+                        <span className="font-semibold text-white">{req.followersInfo}</span>
+                      </div>
+                    )}
+                    {req.reason && (
+                      <div>
+                        <span className="text-emerald-200/55">Note: </span>
+                        <span>{req.reason}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {req.status === 'rejected' && req.rejectReason && (
+                  <div className="text-[11px] text-red-300">
+                    Rejected reason: <span className="font-semibold">{req.rejectReason}</span>
+                  </div>
+                )}
+
+                {req.status === 'pending' && (
+                  <div className="space-y-2 pt-1">
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={reasons[req.uid] || ''}
+                      onChange={(e) =>
+                        setReasons((prev) => ({ ...prev, [req.uid]: e.target.value }))
+                      }
+                      placeholder="Rejection reason (optional)..."
+                      className="w-full px-3 py-2 rounded-xl bg-[#040807]/85 border border-white/15 text-xs text-white placeholder:text-emerald-200/40 focus:outline-none focus:border-red-400"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleApprove(req)}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-sky-500 text-[#040807] text-xs font-extrabold hover:bg-sky-400 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <BadgeCheck className="w-4 h-4" />
+                        <span>{busy ? 'Processing...' : 'Approve & Verify'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleReject(req)}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-red-600 text-white text-xs font-extrabold hover:bg-red-500 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        <span>Reject</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {req.status === 'approved' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRevoke(req)}
+                    className="min-h-[34px] px-3 py-1 rounded-lg bg-red-500/15 border border-red-400/35 text-red-300 text-[11px] font-bold hover:bg-red-500/25 cursor-pointer disabled:opacity-50"
+                  >
+                    Revoke Badge
+                  </button>
                 )}
               </div>
             );

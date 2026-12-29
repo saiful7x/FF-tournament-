@@ -1439,6 +1439,7 @@ service cloud.firestore {
         isNotBlocked() &&
         isValidFriendInvite(incoming()) &&
         incoming().id == inviteId &&
+        inviteId == incoming().tournamentId + '_' + incoming().fromUid + '_' + incoming().toUid &&
         incoming().fromUid == request.auth.uid &&
         incoming().toUid != request.auth.uid &&
         incoming().isRead == false &&

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   collection,
   doc,
+  getDoc,
   increment,
   onSnapshot,
   orderBy,
@@ -55,6 +56,7 @@ import {
   AppConfig,
   ArenaCategoryId,
   DEFAULT_APP_CONFIG,
+  FriendInvite,
   getTournamentMatchNumber,
   isPlayerOnline,
   normalizeExternalTelegramUrl,
@@ -87,6 +89,7 @@ interface TournamentsViewProps {
   onNavigateDeposit: () => void;
   onNavigateProfile?: () => void;
   social?: SocialActions;
+  sentInvites?: FriendInvite[];
   onSelectPlayer?: (player: UserProfile) => void;
   openMatchRequest?: { tournamentId: string; nonce: number } | null;
   onClearOpenMatchRequest?: () => void;
@@ -174,6 +177,7 @@ export function TournamentsView({
   onNavigateDeposit,
   onNavigateProfile,
   social,
+  sentInvites = [],
   onSelectPlayer,
   openMatchRequest,
   onClearOpenMatchRequest,
@@ -1315,6 +1319,7 @@ export function TournamentsView({
             profile={profile}
             nowMs={nowMs}
             social={social}
+            sentInvites={sentInvites}
             onSelectPlayer={onSelectPlayer}
             onClose={() => setActiveModal(null)}
             onSwitchMode={(nextType) =>
@@ -1343,6 +1348,7 @@ function MatchInteractionOverlay({
   profile,
   nowMs,
   social,
+  sentInvites = [],
   onSelectPlayer,
   onClose,
   onSwitchMode,
@@ -1355,6 +1361,7 @@ function MatchInteractionOverlay({
   profile: UserProfile;
   nowMs: number;
   social?: SocialActions;
+  sentInvites?: FriendInvite[];
   onSelectPlayer?: (player: UserProfile) => void;
   onClose: () => void;
   onSwitchMode: (next: 'slots' | 'room' | 'prizes' | 'join' | 'results' | 'rules') => void;
@@ -1703,13 +1710,26 @@ function MatchInteractionOverlay({
     );
   }, [players, profile.uid, registrations, social]);
 
+  const persistedInvitedSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const inv of sentInvites) {
+      if (inv.tournamentId === tournament.id && inv.fromUid === profile.uid) {
+        set.add(inv.toUid);
+      }
+    }
+    return set;
+  }, [sentInvites, tournament.id, profile.uid]);
+
   const handleInviteMutualFriend = async (friend: UserProfile) => {
-    if (invitingUid || invitedFriendIds[friend.uid]) return;
+    if (invitingUid || invitedFriendIds[friend.uid] || persistedInvitedSet.has(friend.uid)) {
+      return;
+    }
     setInvitingUid(friend.uid);
+    const inviteId = `${tournament.id}_${profile.uid}_${friend.uid}`;
+    const inviteRef = doc(db, 'friendInvites', inviteId);
     try {
-      const inviteId = generateSafeId('inv');
       const batch = writeBatch(db);
-      batch.set(doc(db, 'friendInvites', inviteId), {
+      batch.set(inviteRef, {
         id: inviteId,
         fromUid: profile.uid,
         fromName: profile.displayName.slice(0, 50),
@@ -1724,9 +1744,23 @@ function MatchInteractionOverlay({
         createdAt: serverTimestamp(),
       });
       await batch.commit();
+      playSound('invite');
       setInvitedFriendIds((prev) => ({ ...prev, [friend.uid]: true }));
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `friendInvites/invite_${friend.uid}`);
+      const code = (err as { code?: string })?.code;
+      // If a concurrent request or server rule rejected a duplicate create, treat as already invited
+      if (code === 'already-exists' || code === 'permission-denied') {
+        try {
+          const checkSnap = await getDoc(inviteRef);
+          if (checkSnap.exists()) {
+            setInvitedFriendIds((prev) => ({ ...prev, [friend.uid]: true }));
+            return;
+          }
+        } catch {
+          // Fall through to standard error handler
+        }
+      }
+      handleFirestoreError(err, OperationType.WRITE, `friendInvites/${inviteId}`);
     } finally {
       setInvitingUid(null);
     }
@@ -1737,31 +1771,31 @@ function MatchInteractionOverlay({
       return null;
     }
     return (
-      <div className="rounded-2xl bg-[#040807]/85 border border-cyan-500/30 p-3.5 space-y-2.5">
+      <div className="rounded-2xl bg-slate-50 dark:bg-[#040807]/85 border border-cyan-500/35 p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-extrabold text-cyan-300">
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-cyan-700 dark:text-cyan-300">
             <Users className="w-3.5 h-3.5" />
             <span>Invite Friends to Join</span>
           </div>
-          <span className="text-[10px] text-cyan-200/70 tabular-nums font-semibold">
+          <span className="text-[10px] text-cyan-700/80 dark:text-cyan-200/70 tabular-nums font-semibold">
             {mutualFriendsForInvite.length} Available
           </span>
         </div>
 
         {mutualFriendsForInvite.length === 0 ? (
-          <div className="text-[11px] text-emerald-200/60 leading-relaxed">
+          <div className="text-[11px] text-slate-600 dark:text-emerald-200/60 leading-relaxed">
             শুধুমাত্র যারা একে অপরকে Follow করে Friends হয়েছেন, তাদেরই এই ম্যাচে Invite পাঠাতে পারবেন।
           </div>
         ) : (
           <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
             {mutualFriendsForInvite.map((friend) => {
               const online = isPlayerOnline(friend.lastActiveAt, nowMs);
-              const invited = Boolean(invitedFriendIds[friend.uid]);
+              const invited = Boolean(invitedFriendIds[friend.uid]) || persistedInvitedSet.has(friend.uid);
               const sending = invitingUid === friend.uid;
               return (
                 <div
                   key={friend.uid}
-                  className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/5 border border-white/10"
+                  className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10"
                 >
                   <button
                     type="button"
@@ -1770,14 +1804,14 @@ function MatchInteractionOverlay({
                   >
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 ${
-                        online ? 'bg-emerald-400' : 'bg-slate-500'
+                        online ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-slate-400 dark:bg-slate-500'
                       }`}
                     />
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
                         {friend.displayName}
                       </div>
-                      <div className="text-[10px] text-emerald-200/60 tabular-nums">
+                      <div className="text-[10px] text-slate-500 dark:text-emerald-200/60 tabular-nums">
                         {friend.playerCode} · {online ? 'Online' : 'Offline'}
                       </div>
                     </div>
@@ -1786,16 +1820,16 @@ function MatchInteractionOverlay({
                     type="button"
                     disabled={invited || sending}
                     onClick={() => void handleInviteMutualFriend(friend)}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors disabled:opacity-70 ${
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0 transition-colors ${
                       invited
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                        : 'bg-cyan-400 text-[#040807] hover:bg-cyan-300'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 dark:border-emerald-400/40 cursor-not-allowed'
+                        : 'bg-cyan-500 dark:bg-cyan-400 text-white dark:text-[#040807] hover:bg-cyan-400 dark:hover:bg-cyan-300 cursor-pointer disabled:opacity-70'
                     }`}
                   >
                     {invited ? (
                       <>
                         <Check className="w-3 h-3" />
-                        <span>Invited</span>
+                        <span>Already Invited</span>
                       </>
                     ) : (
                       <>

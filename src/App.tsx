@@ -750,7 +750,7 @@ export default function App() {
     );
 
     const unsubSentInvites = onSnapshot(
-      query(collection(db, 'friendInvites'), where('fromUid', '==', uid), limit(100)),
+      query(collection(db, 'friendInvites'), where('fromUid', '==', uid), limit(500)),
       (snap) => {
         const list = snap.docs.map((d) => ({ ...(d.data() as FriendInvite), id: d.id }));
         setSentInvites(list);
@@ -1227,6 +1227,7 @@ export default function App() {
             onNavigateDeposit={() => navigateTab('deposit')}
             onNavigateProfile={() => navigateTab('profile')}
             social={socialActions}
+            sentInvites={sentInvites}
             onSelectPlayer={setSelectedPlayerProfile}
             openMatchRequest={openMatchRequest}
             onClearOpenMatchRequest={() => setOpenMatchRequest(null)}

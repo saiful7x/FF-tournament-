@@ -1124,5 +1124,124 @@ export function getCurrentMonthKey(date: Date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
+// ==================== SUPPORT TICKETS, LIVE FAQ & AI CHAT ====================
+
+export type SupportTicketCategory = 'deposit' | 'withdraw' | 'match' | 'account' | 'other';
+export type SupportTicketStatus = 'open' | 'admin_replied' | 'resolved' | 'closed';
+export type SupportSenderRole = 'user' | 'admin';
+
+export interface SupportTicket {
+  id: string;
+  uid: string;
+  playerCode: string;
+  displayName: string;
+  photoURL?: string;
+  subject: string;
+  category: SupportTicketCategory;
+  status: SupportTicketStatus;
+  aiSummary?: string;
+  lastMessage: string;
+  lastSenderRole: SupportSenderRole;
+  unreadForAdmin: number;
+  unreadForUser: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SupportMessage {
+  id: string;
+  ticketId: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: SupportSenderRole;
+  text: string;
+  createdAt?: unknown;
+}
+
+export type FaqCategory = 'deposit' | 'withdraw' | 'match' | 'account' | 'general';
+
+export interface FaqItem {
+  id: string;
+  question: string;
+  answer: string;
+  category: FaqCategory;
+  order: number;
+  enabled: boolean;
+  updatedAt?: unknown;
+}
+
+export const SUPPORT_CATEGORY_LABELS: Record<SupportTicketCategory, string> = {
+  deposit: 'Deposit',
+  withdraw: 'Withdraw',
+  match: 'Match & Room',
+  account: 'Account & Badge',
+  other: 'Other',
+};
+
+export const FAQ_CATEGORY_LABELS: Record<FaqCategory, string> = {
+  deposit: 'Deposit',
+  withdraw: 'Withdraw',
+  match: 'Match & Room',
+  account: 'Account & Bio',
+  general: 'General',
+};
+
+export const DEFAULT_FAQS: Array<Omit<FaqItem, 'updatedAt'>> = [
+  {
+    id: 'faq_deposit_pending',
+    question: 'ডিপোজিট পেন্ডিং দেখাচ্ছে কেন? কতক্ষণে অ্যাড হবে?',
+    answer:
+      'সঠিক TrxID ও পরিমাণ মিললে অটো পেমেন্ট সাথে সাথেই অ্যাড হয়ে যায়। যদি TrxID এখনো ভেরিফাই না হয়, তাহলে সেটি পেন্ডিং হিসেবে অ্যাডমিনের কাছে যায় এবং সাধারণত ৫–১৫ মিনিটের মধ্যে অ্যাপ্রুভ করা হয়।',
+    category: 'deposit',
+    order: 1,
+    enabled: true,
+  },
+  {
+    id: 'faq_withdraw_time',
+    question: 'উইথড্র টাকা কত সময়ের মধ্যে পাবো?',
+    answer:
+      'উইথড্র রিকোয়েস্ট পাঠানোর পর অ্যাডমিন যাচাই করে সাধারণত ১৫–৬০ মিনিটের মধ্যে bKash, Nagad বা Rocket নম্বরে পাঠিয়ে দেন। মিনিমাম উইথড্র অ্যামাউন্ট ও দৈনিক লিমিট উইথড্র পেজে দেখা যায়।',
+    category: 'withdraw',
+    order: 2,
+    enabled: true,
+  },
+  {
+    id: 'faq_room_id',
+    question: 'ম্যাচের রুম আইডি ও পাসওয়ার্ড কোথায় পাবো?',
+    answer:
+      'ম্যাচে স্লট বুক করার পর "My Matches" অথবা ওই ম্যাচের কার্ডে ঢুকলে ম্যাচ শুরুর ১০–১৫ মিনিট আগে Room ID ও Password দেখতে পাবেন। রুম আইডি দেওয়া হলে ফোন নোটিফিকেশনও যাবে।',
+    category: 'match',
+    order: 3,
+    enabled: true,
+  },
+  {
+    id: 'faq_prize_coins',
+    question: 'ম্যাচের প্রাইজ ও কয়েন কখন যোগ হয়?',
+    answer:
+      'ম্যাচ শেষ হলে অ্যাডমিন রেজাল্ট ও কিল চেক করে উইন প্রাইজ সরাসরি ওয়ালেটে এবং কিল অনুযায়ী কয়েন প্রোফাইলে যোগ করে দেন। কয়েন দিয়ে প্রোফাইল শপ থেকে RGB ফ্রেম আনলক করা যায়।',
+    category: 'match',
+    order: 4,
+    enabled: true,
+  },
+  {
+    id: 'faq_bio_verify',
+    question: 'বায়ো বা ভেরিফাইড ব্যাজ কীভাবে পাবো?',
+    answer:
+      'Profile > Update Bio থেকে স্টাইলিশ বায়ো (সর্বোচ্চ ৫০ অক্ষর) রিকোয়েস্ট পাঠাতে পারবেন। আর Verified Badge অপশনে গিয়ে প্লেয়ার বা ক্রিয়েটর (YouTube/TikTok) ফর্ম পূরণ করলে অ্যাডমিন যাচাই করে ব্যাজ চালু করবেন।',
+    category: 'account',
+    order: 5,
+    enabled: true,
+  },
+  {
+    id: 'faq_contact_admin',
+    question: 'সমস্যা সমাধান না হলে অ্যাডমিনের সাথে কীভাবে কথা বলবো?',
+    answer:
+      'AI চ্যাটবটে সমস্যা বলুন। সমাধান না হলে নিচের "অ্যাডমিনের সাথে কানেক্ট করুন" বাটনে চাপ দিলে সরাসরি সাপোর্ট টিকেট ওপেন হবে এবং দ্রুত রিপ্লাইয়ের জন্য অ্যাডমিনের টেলিগ্রাম আইডিও পাবেন।',
+    category: 'general',
+    order: 6,
+    enabled: true,
+  },
+];
+
 
 

@@ -471,6 +471,66 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'playerCode', 'displayName', 'subject', 'category',
+          'status', 'lastMessage', 'lastSenderRole', 'unreadForAdmin',
+          'unreadForUser', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'playerCode', 'displayName', 'photoURL', 'subject',
+          'category', 'status', 'aiSummary', 'lastMessage', 'lastSenderRole',
+          'unreadForAdmin', 'unreadForUser', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+        data.category in ['deposit', 'withdraw', 'match', 'account', 'other'] &&
+        data.status in ['open', 'admin_replied', 'resolved', 'closed'] &&
+        (!('aiSummary' in data) || (data.aiSummary is string && data.aiSummary.size() <= 600)) &&
+        data.lastMessage is string && data.lastMessage.size() >= 1 && data.lastMessage.size() <= 400 &&
+        data.lastSenderRole in ['user', 'admin'] &&
+        data.unreadForAdmin is number && data.unreadForAdmin >= 0 && data.unreadForAdmin <= 1000 &&
+        data.unreadForUser is number && data.unreadForUser >= 0 && data.unreadForUser <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data) {
+      return data.keys().hasAll([
+          'id', 'ticketId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ticketId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ticketId) &&
+        isValidId(data.senderUid) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
+        data.senderRole in ['user', 'admin'] &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFaqItem(data) {
+      return data.keys().hasAll([
+          'id', 'question', 'answer', 'category', 'order', 'enabled', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'question', 'answer', 'category', 'order', 'enabled', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.question is string && data.question.size() >= 2 && data.question.size() <= 200 &&
+        data.answer is string && data.answer.size() >= 2 && data.answer.size() <= 1200 &&
+        data.category in ['deposit', 'withdraw', 'match', 'account', 'general'] &&
+        data.order is number && data.order >= 0 && data.order <= 999 &&
+        data.enabled is bool &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidAppConfig(data) {
       return data.keys().hasAll([
           'supportTelegram', 'welcomeTitle', 'welcomeBody',
@@ -1402,6 +1462,94 @@ service cloud.firestore {
         existing().fromUid == request.auth.uid ||
         existing().toUid == request.auth.uid
       );
+    }
+
+    // Live FAQ items (publicly readable by signed-in users, managed only by Admin)
+    match /faqs/{faqId} {
+      allow get, list: if isVerified();
+      allow create, update: if isValidId(faqId) &&
+        isAdmin() &&
+        isValidFaqItem(incoming()) &&
+        incoming().id == faqId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(faqId) && isAdmin();
+    }
+
+    // In-App Support Tickets (AI Chat escalation + direct Admin chat)
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isVerified() && (
+        isAdmin() ||
+        resource.data.uid == request.auth.uid
+      );
+      allow list: if isVerified() && (
+        isAdmin() ||
+        resource.data.uid == request.auth.uid
+      );
+
+      allow create: if isValidId(ticketId) &&
+        isNotBlocked() &&
+        isValidSupportTicket(incoming()) &&
+        incoming().id == ticketId &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().lastSenderRole == 'user' &&
+        incoming().unreadForAdmin == 1 &&
+        incoming().unreadForUser == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(ticketId) &&
+        isVerified() &&
+        isValidSupportTicket(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().uid == request.auth.uid && (
+              // User sends a follow-up message or re-opens their ticket
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderRole', 'status', 'unreadForAdmin', 'unreadForUser', 'updatedAt']) &&
+                incoming().lastSenderRole == 'user' &&
+                incoming().status in ['open', 'resolved', 'closed']
+              ) ||
+              // User marks admin replies as read
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['unreadForUser', 'updatedAt']) &&
+                incoming().unreadForUser == 0
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(ticketId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get, list: if isValidId(ticketId) && isVerified() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid == request.auth.uid
+        );
+
+        allow create: if isValidId(ticketId) &&
+          isValidId(messageId) &&
+          isVerified() &&
+          isValidSupportMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().ticketId == ticketId &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().createdAt == request.time && (
+            (isAdmin() && incoming().senderRole == 'admin') ||
+            (
+              isNotBlocked() &&
+              incoming().senderRole == 'user' &&
+              get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid == request.auth.uid
+            )
+          );
+
+        allow update: if false;
+        allow delete: if isValidId(ticketId) && isValidId(messageId) && isAdmin();
+      }
     }
   }
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
+import { GoogleGenAI } from '@google/genai';
 import { parsePaymentSms } from './src/lib/smsParser.ts';
 
 dotenv.config();
@@ -105,6 +106,218 @@ function hasEnvAdminPassword(): boolean {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
+});
+
+// ==================== AI SUPPORT CHATBOT (SERVER-SIDE GEMINI) ====================
+const aiSupportRateTracker = new Map<string, { count: number; resetAt: number }>();
+
+function isSupportChatRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const entry = aiSupportRateTracker.get(ip);
+  if (!entry || now > entry.resetAt) {
+    aiSupportRateTracker.set(ip, { count: 1, resetAt: now + 60_000 });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > 20;
+}
+
+let cachedGeminiClient: GoogleGenAI | null = null;
+function getGeminiClient(): GoogleGenAI | null {
+  const key = (process.env.GEMINI_API_KEY || '').trim();
+  if (!key || key === 'MY_GEMINI_API_KEY') return null;
+  if (!cachedGeminiClient) {
+    cachedGeminiClient = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedGeminiClient;
+}
+
+app.post('/api/support/chat', async (req, res) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  if (isSupportChatRateLimited(clientIp)) {
+    res.status(429).json({
+      error: 'অনেক বেশি মেসেজ পাঠানো হয়েছে। অনুগ্রহ করে ১ মিনিট পর আবার চেষ্টা করুন।',
+    });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'AI চ্যাটবট এখনো কনফিগার করা হয়নি। নিচের বাটনে চাপ দিয়ে সরাসরি অ্যাডমিনের সাথে যোগাযোগ করুন।',
+    });
+    return;
+  }
+
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+    messages?: unknown;
+    faqs?: unknown;
+    context?: unknown;
+  };
+
+  if (!Array.isArray(body.messages) || body.messages.length === 0) {
+    res.status(400).json({ error: 'কমপক্ষে একটি মেসেজ লিখুন।' });
+    return;
+  }
+
+  const safeHistory = body.messages
+    .slice(-12)
+    .map((m) => {
+      const item = m && typeof m === 'object' ? (m as Record<string, unknown>) : {};
+      const role = item.role === 'assistant' ? 'assistant' : 'user';
+      const text = typeof item.text === 'string' ? item.text.trim().slice(0, 600) : '';
+      return { role, text };
+    })
+    .filter((m) => m.text.length > 0);
+
+  if (safeHistory.length === 0 || safeHistory[safeHistory.length - 1].role !== 'user') {
+    res.status(400).json({ error: 'বৈধ ইউজার মেসেজ প্রয়োজন।' });
+    return;
+  }
+
+  const safeFaqs = Array.isArray(body.faqs)
+    ? body.faqs
+        .slice(0, 15)
+        .map((f) => {
+          const item = f && typeof f === 'object' ? (f as Record<string, unknown>) : {};
+          const q = typeof item.question === 'string' ? item.question.trim().slice(0, 200) : '';
+          const a = typeof item.answer === 'string' ? item.answer.trim().slice(0, 500) : '';
+          return q && a ? `Q: ${q}\nA: ${a}` : '';
+        })
+        .filter(Boolean)
+        .join('\n\n')
+    : '';
+
+  const ctx =
+    body.context && typeof body.context === 'object'
+      ? (body.context as Record<string, unknown>)
+      : {};
+  const minWithdrawal = Number.isFinite(Number(ctx.minWithdrawal))
+    ? Math.max(10, Math.min(100000, Number(ctx.minWithdrawal)))
+    : 50;
+  const coinsPerKillDefault = Number.isFinite(Number(ctx.coinsPerKillDefault))
+    ? Math.max(0, Math.min(1000, Number(ctx.coinsPerKillDefault)))
+    : 1;
+  const supportTelegram =
+    typeof ctx.supportTelegram === 'string' ? ctx.supportTelegram.trim().slice(0, 64) : '';
+  const playerName =
+    typeof ctx.playerName === 'string' ? ctx.playerName.trim().slice(0, 50) : 'Player';
+  const walletBalance = Number.isFinite(Number(ctx.walletBalance))
+    ? Math.max(0, Number(ctx.walletBalance))
+    : 0;
+
+  const systemInstruction = [
+    'You are the friendly, concise AI Support Assistant for FF TOUR, a Free Fire esports tournament app in Bangladesh.',
+    'Always reply in clear, natural Bengali (matching Banglish/English only if the user insists). Keep replies short: 2-4 crisp sentences max, directly answering the player.',
+    'Important App Info:',
+    `- Player name: ${playerName} (Wallet balance: ${walletBalance} BDT)`,
+    `- Minimum withdrawal: ${minWithdrawal} BDT (bKash / Nagad / Rocket). Withdrawals are verified by Admin (usually 15-60 mins).`,
+    `- Auto Deposit: bKash / Nagad / Rocket / Binance / UPI. Matching TrxIDs auto-approve instantly; unmatched TrxIDs stay pending for Admin review (5-15 mins).`,
+    `- Match Room ID & Password: Shown inside "My Matches" / match card 10-15 minutes before start.`,
+    `- Coins per kill default: ${coinsPerKillDefault} coin(s)/kill, credited by Admin after match result payout; coins unlock RGB avatar frames in Profile Shop.`,
+    `- Bio & Verified Badge: Both require Admin approval from Profile section.`,
+    supportTelegram
+      ? `- Admin Telegram for fast reply: ${supportTelegram}`
+      : '- Admin Telegram is not configured yet; advise opening a live Support Ticket.',
+    safeFaqs ? `\nLive FAQ Knowledge Base:\n${safeFaqs}` : '',
+    '\nRules:',
+    '- Never ask for passwords, OTPs, bKash PINs, or API keys.',
+    '- Never promise manual refunds or confirm payments yourself — explain clearly how Admin checks them.',
+    '- Set needsAdmin to true whenever: (a) the user asks to talk to Admin/human, (b) they say your previous solution did not work / still stuck, (c) a deposit/withdrawal is stuck/rejected/missing, (d) account is banned or match dispute/cheater report requires human review.',
+    '- When needsAdmin is true, politely tell them to tap the "অ্যাডমিনের সাথে কানেক্ট করুন" button below so you can connect them directly to Admin (and share Telegram for fast reply if available).',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const conversationTranscript = safeHistory
+    .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`)
+    .join('\n');
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: systemInstruction,
+      input: `Conversation so far:\n${conversationTranscript}\n\nRespond to the user's latest message in JSON.`,
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            reply: {
+              type: 'string',
+              description: 'Short, helpful Bengali support reply (2-4 sentences).',
+            },
+            needsAdmin: {
+              type: 'boolean',
+              description:
+                'True when the user needs direct Admin escalation, asks for a human, or reports the bot advice did not solve their issue.',
+            },
+            suggestedCategory: {
+              type: 'string',
+              enum: ['deposit', 'withdraw', 'match', 'account', 'other'],
+            },
+            suggestedSubject: {
+              type: 'string',
+              description: 'Concise ticket subject (3-8 words) summarizing the user issue.',
+            },
+          },
+          required: ['reply', 'needsAdmin', 'suggestedCategory', 'suggestedSubject'],
+        },
+      },
+      store: false,
+    });
+
+    const rawText = (interaction.output_text || '').trim();
+    if (!rawText) {
+      throw new Error('Empty response from Gemini model.');
+    }
+
+    let parsed: {
+      reply?: string;
+      needsAdmin?: boolean;
+      suggestedCategory?: string;
+      suggestedSubject?: string;
+    };
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = {
+        reply: rawText.slice(0, 800),
+        needsAdmin: false,
+        suggestedCategory: 'other',
+        suggestedSubject: 'Player Support Request',
+      };
+    }
+
+    const allowedCats = new Set(['deposit', 'withdraw', 'match', 'account', 'other']);
+    const safeCat = allowedCats.has(String(parsed.suggestedCategory))
+      ? String(parsed.suggestedCategory)
+      : 'other';
+
+    res.json({
+      reply: String(parsed.reply || '').trim().slice(0, 900) || 'দুঃখিত, আমি এই মুহূর্তে উত্তর দিতে পারছি না।',
+      needsAdmin: Boolean(parsed.needsAdmin),
+      suggestedCategory: safeCat,
+      suggestedSubject: String(parsed.suggestedSubject || 'Support Request').trim().slice(0, 100),
+    });
+  } catch (err) {
+    console.error('AI support chat error:', err instanceof Error ? err.message : err);
+    const status = (err as { status?: number })?.status;
+    if (status === 429) {
+      res.status(429).json({
+        error: 'AI সার্ভিস এখন ব্যস্ত আছে। নিচের বাটনে চাপ দিয়ে সরাসরি অ্যাডমিনের সাথে যোগাযোগ করুন।',
+      });
+      return;
+    }
+    res.status(502).json({
+      error: 'AI চ্যাটবটে সংযোগ সমস্যা হয়েছে। দয়া করে আবার চেষ্টা করুন অথবা অ্যাডমিনের সাথে কানেক্ট করুন।',
+    });
+  }
 });
 
 // ==================== SMS FORWARDER AUTO-PAYMENT WEBHOOK ====================

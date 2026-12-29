@@ -54,6 +54,7 @@ import { PlayerProfileModal, SocialActions } from './components/PlayerProfileMod
 import { ProfileView } from './components/ProfileView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SplashScreen } from './components/SplashScreen';
+import { SupportCenterModal } from './components/SupportCenterModal';
 import { TournamentsView } from './components/TournamentsView';
 import {
   auth,
@@ -99,6 +100,7 @@ type ActiveTab = 'tournaments' | 'deposit' | 'friends' | 'leaderboard' | 'profil
 const SPLASH_CACHE_KEY = 'ffops_splash_config_cache_v1';
 const DARK_MODE_OVERRIDE_KEY = 'ffops_dark_mode_override_v1';
 const ADMIN_DARK_SEEN_KEY = 'ffops_admin_dark_seen_v1';
+const ADMIN_THEME_SEEN_KEY = 'ffops_admin_theme_seen_v1';
 
 function loadCachedAppConfig(): AppConfig {
   try {
@@ -274,7 +276,8 @@ export default function App() {
 
   const [welcomePopupOpen, setWelcomePopupOpen] = useState(false);
   const [popupLinkNotice, setPopupLinkNotice] = useState<string | null>(null);
-  const [supportTipOpen, setSupportTipOpen] = useState(false);
+  const [supportCenterOpen, setSupportCenterOpen] = useState(false);
+  const [supportInitialTab, setSupportInitialTab] = useState<'ai' | 'tickets' | 'faq'>('ai');
   const shownWelcomeForUidRef = useRef<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('tournaments');
@@ -351,7 +354,6 @@ export default function App() {
     },
     10
   );
-  useBackHandler(supportTipOpen, () => setSupportTipOpen(false), 30);
   useBackHandler(drawerOpen, () => setDrawerOpen(false), 35);
   useBackHandler(
     notifPromptOpen,
@@ -387,17 +389,27 @@ export default function App() {
         };
         setAppConfig(merged);
         saveCachedAppConfig(merged);
-        const adminDarkVal = merged.appDarkMode !== false;
+        const nextTheme = merged.appTheme || 'emerald_ops';
+        document.documentElement.dataset.theme = nextTheme;
+        const adminDarkVal = nextTheme === 'pure_white' ? false : merged.appDarkMode !== false;
         const adminDarkStr = adminDarkVal ? 'dark' : 'light';
         try {
+          const prevThemeSeen = localStorage.getItem(ADMIN_THEME_SEEN_KEY);
           const prevAdminSeen = localStorage.getItem(ADMIN_DARK_SEEN_KEY);
-          if (prevAdminSeen !== adminDarkStr) {
+          const themeChanged = prevThemeSeen !== nextTheme;
+          const darkChanged = prevAdminSeen !== adminDarkStr;
+          if (themeChanged || darkChanged || nextTheme === 'pure_white') {
+            localStorage.setItem(ADMIN_THEME_SEEN_KEY, nextTheme);
             localStorage.setItem(ADMIN_DARK_SEEN_KEY, adminDarkStr);
-            localStorage.removeItem(DARK_MODE_OVERRIDE_KEY);
+            if (themeChanged || darkChanged) {
+              localStorage.removeItem(DARK_MODE_OVERRIDE_KEY);
+            }
             setIsDarkMode(adminDarkVal);
+            document.documentElement.classList.toggle('dark', adminDarkVal);
           }
         } catch {
           setIsDarkMode(adminDarkVal);
+          document.documentElement.classList.toggle('dark', adminDarkVal);
         }
       },
       () => {
@@ -463,7 +475,7 @@ export default function App() {
         newAccountFloorMsRef.current = 0;
         setPaymentMethods([]);
         setWelcomePopupOpen(false);
-        setSupportTipOpen(false);
+        setSupportCenterOpen(false);
         shownWelcomeForUidRef.current = null;
         setActiveTab('tournaments');
         setTabHistory([]);
@@ -987,10 +999,6 @@ export default function App() {
     });
   };
 
-  const supportHref = useMemo(
-    () => normalizeExternalTelegramUrl(appConfig.supportTelegram),
-    [appConfig.supportTelegram]
-  );
   const officialChannelHref = useMemo(
     () => normalizeExternalTelegramUrl(appConfig.officialChannelUrl),
     [appConfig.officialChannelUrl]
@@ -1265,6 +1273,10 @@ export default function App() {
             onNavigateDeposit={() => navigateTab('deposit')}
             onNavigateFriends={() => navigateTab('friends')}
             onNavigateLeaderboard={() => navigateTab('leaderboard')}
+            onOpenSupport={(tab) => {
+              setSupportInitialTab(tab || 'ai');
+              setSupportCenterOpen(true);
+            }}
             onSignOut={() => void handleGlobalSignOut()}
           />
         )}
@@ -1290,61 +1302,20 @@ export default function App() {
         )}
       </main>
 
-      {/* Floating Telegram Support Button */}
+      {/* Floating AI Support & Live FAQ Button */}
       <div className="fixed bottom-20 right-4 z-30 flex flex-col items-end gap-2">
-        {supportTipOpen && !supportHref && (
-          <div className="w-64 p-3.5 rounded-2xl glass-panel border border-emerald-400/35 shadow-2xl text-xs space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-emerald-300">Support Unavailable</span>
-              <button
-                type="button"
-                onClick={() => setSupportTipOpen(false)}
-                className="text-emerald-200/60 hover:text-white cursor-pointer"
-                aria-label="Close support message"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <p className="text-emerald-100/75 leading-relaxed">
-              Support Admin Telegram username has not been set yet.
-            </p>
-            {isFirebaseAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSupportTipOpen(false);
-                  navigateTab('admin');
-                }}
-                className="w-full py-1.5 px-3 rounded-lg bg-emerald-500 text-[#040807] font-semibold hover:bg-emerald-400 cursor-pointer"
-              >
-                Set in Admin Panel
-              </button>
-            )}
-          </div>
-        )}
-
-        {supportHref ? (
-          <a
-            href={supportHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Contact Admin Support on Telegram"
-            className="min-h-[46px] px-4 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-bold text-xs shadow-[0_10px_30px_rgba(16,185,129,0.45)] hover:scale-105 transition-transform inline-flex items-center gap-2 border border-white/25"
-          >
-            <Headphones className="w-4 h-4 shrink-0" />
-            <span>Support</span>
-          </a>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setSupportTipOpen((v) => !v)}
-            aria-label="Admin Support Info"
-            className="min-h-[46px] px-4 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400 text-[#040807] font-bold text-xs shadow-[0_10px_30px_rgba(16,185,129,0.45)] hover:scale-105 transition-transform inline-flex items-center gap-2 border border-white/25 cursor-pointer"
-          >
-            <Headphones className="w-4 h-4 shrink-0" />
-            <span>Support</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            setSupportInitialTab('ai');
+            setSupportCenterOpen(true);
+          }}
+          aria-label="Open AI Support Center & Live FAQ"
+          className="min-h-[46px] px-4 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-cyan-500 text-white dark:text-[#040807] font-bold text-xs shadow-[0_10px_28px_rgba(16,185,129,0.4)] hover:scale-105 transition-transform inline-flex items-center gap-2 border border-white/25 cursor-pointer"
+        >
+          <Headphones className="w-4 h-4 shrink-0" />
+          <span>Support</span>
+        </button>
       </div>
 
       {/* Fixed Glassmorphic Bottom Icon Navigation Bar */}
@@ -1860,6 +1831,15 @@ export default function App() {
           setSelectedPlayerProfile(null);
           setActiveInboxFriend(p);
         }}
+      />
+
+      {/* AI Support Chatbot, Support Tickets & Live FAQ Modal */}
+      <SupportCenterModal
+        open={supportCenterOpen}
+        onClose={() => setSupportCenterOpen(false)}
+        profile={profile}
+        appConfig={appConfig}
+        initialTab={supportInitialTab}
       />
     </div>
   );

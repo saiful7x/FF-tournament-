@@ -1888,42 +1888,44 @@ function MatchInteractionOverlay({
     );
   }
 
-  /* -------------------- 1. PRIZES BOTTOM SHEET (Screenshot 19-21-32-197) -------------------- */
+  /* -------------------- 1. PRIZES BOTTOM SHEET -------------------- */
   if (modeType === 'prizes') {
     const prizeRows = [
-      { rank: '1', label: '1st Winner', val: tournament.prize1st || '—', tint: 'text-amber-300 bg-amber-500/20 border-amber-400/40' },
-      { rank: '2', label: '2nd Position', val: tournament.prize2nd || '—', tint: 'text-slate-200 bg-white/10 border-white/25' },
-      { rank: '3', label: '3rd Position', val: tournament.prize3rd || '—', tint: 'text-orange-300 bg-orange-500/15 border-orange-400/35' },
-      { rank: '4', label: '4th Position', val: tournament.prize4th || '—', tint: 'text-sky-300 bg-sky-500/15 border-sky-400/35' },
-      { rank: '5', label: '5th Position', val: tournament.prize5th || '—', tint: 'text-emerald-300 bg-emerald-500/15 border-emerald-400/35' },
-      { rank: 'skull', label: 'Per Kill', val: `${tournament.perKillPrize} TK`, tint: 'text-rose-300 bg-rose-500/15 border-rose-400/35' },
+      { rank: '1', label: '1st Winner', val: tournament.prize1st || '—', tint: 'text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/20 border-amber-300 dark:border-amber-400/40' },
+      { rank: '2', label: '2nd Position', val: tournament.prize2nd || '—', tint: 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-white/10 border-slate-300 dark:border-white/25' },
+      { rank: '3', label: '3rd Position', val: tournament.prize3rd || '—', tint: 'text-orange-700 dark:text-orange-300 bg-orange-100 dark:bg-orange-500/15 border-orange-300 dark:border-orange-400/35' },
+      { rank: '4', label: '4th Position', val: tournament.prize4th || '—', tint: 'text-sky-700 dark:text-sky-300 bg-sky-100 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/35' },
+      { rank: '5', label: '5th Position', val: tournament.prize5th || '—', tint: 'text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-400/35' },
+      { rank: 'skull', label: 'Per Kill', val: `${tournament.perKillPrize} TK`, tint: 'text-rose-700 dark:text-rose-300 bg-rose-100 dark:bg-rose-500/15 border-rose-300 dark:border-rose-400/35' },
     ];
 
     return (
       <div
-        className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[70] bg-slate-900/55 dark:bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
         onClick={onClose}
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl glass-panel border border-emerald-500/35 p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] space-y-5 shadow-2xl"
+          className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#091210] border border-slate-200 dark:border-emerald-500/35 p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] space-y-5 shadow-2xl"
         >
-          <div className="w-10 h-1.5 bg-white/25 rounded-full mx-auto" />
+          <div className="w-10 h-1.5 bg-slate-300 dark:bg-white/25 rounded-full mx-auto" />
 
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-500 text-[#040807] flex items-center justify-center shadow-[0_6px_20px_rgba(16,185,129,0.4)]">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-500 text-white dark:text-[#040807] flex items-center justify-center shadow-lg">
                 <Trophy className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-extrabold text-white">Match Prizes</h3>
-                <div className="text-[11px] text-emerald-200/70 tabular-nums">{matchNumber}</div>
+                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">Match Prizes</h3>
+                <div className="text-[11px] font-medium text-slate-500 dark:text-emerald-200/70 tabular-nums">{matchNumber}</div>
               </div>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-white/70 hover:text-white cursor-pointer"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-white/70 dark:hover:text-white cursor-pointer"
               aria-label="Close prizes"
             >
               <X className="w-5 h-5" />
@@ -1934,7 +1936,7 @@ function MatchInteractionOverlay({
             {prizeRows.map((row) => (
               <div
                 key={row.label}
-                className="p-3 rounded-xl bg-[#040807]/85 border border-white/10 flex items-center justify-between gap-2"
+                className="p-3 rounded-xl bg-slate-50 dark:bg-[#040807]/85 border border-slate-200/90 dark:border-white/10 flex flex-col gap-1.5"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span
@@ -1942,16 +1944,16 @@ function MatchInteractionOverlay({
                   >
                     {row.rank === 'skull' ? <Skull className="w-3.5 h-3.5" /> : row.rank}
                   </span>
-                  <span className="text-xs font-semibold text-white/85 truncate">{row.label}</span>
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-white/80 truncate">{row.label}</span>
                 </div>
-                <span className="text-xs font-extrabold text-amber-300 tabular-nums shrink-0">
+                <span className="text-sm font-extrabold text-slate-900 dark:text-amber-300 tabular-nums pl-8">
                   {row.val}
                 </span>
               </div>
             ))}
           </div>
 
-          <div className="w-full min-h-[50px] px-4 py-3 rounded-2xl bg-emerald-500 text-[#040807] font-extrabold flex items-center justify-between shadow-[0_8px_28px_rgba(16,185,129,0.4)]">
+          <div className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-emerald-500 text-white dark:text-[#040807] font-extrabold flex items-center justify-between shadow-lg">
             <div className="inline-flex items-center gap-2 text-sm">
               <Trophy className="w-4 h-4" />
               <span>Total Prize</span>

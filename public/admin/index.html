@@ -1700,6 +1700,7 @@ const APP_THEMES = [
   { id: 'neon_lime', label: 'Neon Lime', description: 'Electric lime & arena spark', accentHex: '#84CC16', secondaryHex: '#2DD4BF', bgHex: '#050903' },
   { id: 'obsidian_rose', label: 'Obsidian Rose', description: 'Velvet pink & midnight carbon', accentHex: '#EC4899', secondaryHex: '#FB7185', bgHex: '#0A0408' },
   { id: 'cobalt_stealth', label: 'Cobalt Stealth', description: 'Deep indigo & sapphire edge', accentHex: '#6366F1', secondaryHex: '#38BDF8', bgHex: '#04050D' },
+  { id: 'pure_white', label: 'Pure White', description: 'Clean normal white app with blue accent', accentHex: '#2563EB', secondaryHex: '#0EA5E9', bgHex: '#FFFFFF' },
 ];
 
 const GATEWAY_METHODS = [
@@ -5168,7 +5169,10 @@ function renderSettingsSection() {
               type: 'button',
               className: `theme-card${s.appTheme === th.id ? ' active' : ''}`,
               onClick: () => {
+                const prevWasLight = s.appTheme === 'pure_white';
                 s.appTheme = th.id;
+                if (th.id === 'pure_white') s.appDarkMode = false;
+                else if (prevWasLight) s.appDarkMode = true;
                 markDirty();
                 renderActiveSection();
               },

@@ -512,6 +512,59 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "playerCode", "displayName", "applicantType", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "In-app player support ticket created directly or escalated from the AI support chatbot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "playerCode": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["deposit", "withdraw", "match", "account", "other"] },
+        "status": { "type": "string", "enum": ["open", "admin_replied", "resolved", "closed"] },
+        "aiSummary": { "type": "string", "maxLength": 600 },
+        "lastMessage": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "lastSenderRole": { "type": "string", "enum": ["user", "admin"] },
+        "unreadForAdmin": { "type": "number" },
+        "unreadForUser": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "playerCode", "displayName", "subject", "category", "status", "lastMessage", "lastSenderRole", "unreadForAdmin", "unreadForUser", "createdAt", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Real-time message inside a support ticket thread between player and admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "senderRole": { "type": "string", "enum": ["user", "admin"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "FaqItem": {
+      "title": "FaqItem",
+      "description": "Live admin-managed FAQ entry displayed inside Support Center and provided as context to the AI chatbot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "question": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "answer": { "type": "string", "minLength": 2, "maxLength": 1200 },
+        "category": { "type": "string", "enum": ["deposit", "withdraw", "match", "account", "general"] },
+        "order": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "question", "answer", "category", "order", "enabled", "updatedAt"]
     }
   },
   "firestore": {
@@ -602,6 +655,18 @@
     "/appSettings/{settingId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
       "description": "Public admin-configured support Telegram, theme, banner, developer profile, verified badge benefits, and post-login popup links."
+    },
+    "/faqs/{faqId}": {
+      "schema": { "$ref": "#/entities/FaqItem" },
+      "description": "Live admin-managed FAQ entries readable by signed-in users."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Player support tickets isolated to owner and admins."
+    },
+    "/supportTickets/{ticketId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Real-time support ticket chat messages between owner and admins."
     }
   }
 }

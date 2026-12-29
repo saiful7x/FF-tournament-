@@ -27,6 +27,7 @@ import {
   ExternalLink,
   Gift,
   Globe,
+  Headphones,
   Lock,
   LogOut,
   Mail,
@@ -100,6 +101,7 @@ interface ProfileViewProps {
   onNavigateDeposit: () => void;
   onNavigateFriends?: () => void;
   onNavigateLeaderboard?: () => void;
+  onOpenSupport?: (tab?: 'ai' | 'tickets' | 'faq') => void;
   onSignOut?: () => void;
 }
 
@@ -240,6 +242,7 @@ export function ProfileView({
   onNavigateDeposit,
   onNavigateFriends,
   onNavigateLeaderboard,
+  onOpenSupport,
   onSignOut,
 }: ProfileViewProps) {
   const [activeModal, setActiveModal] = useState<ProfileModalKey>(null);
@@ -997,6 +1000,15 @@ export function ProfileView({
           isToggle: true,
           toggleOn: soundOn,
           onClick: () => setSoundEnabled(!soundOn),
+        },
+        {
+          key: 'support',
+          title: 'Support & Live FAQ',
+          subtitle: 'AI chatbot, live tickets & fast Telegram help',
+          icon: <Headphones className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-emerald-500/22 to-cyan-500/12 text-emerald-600 dark:text-emerald-300 ring-1 ring-emerald-500/30',
+          onClick: () => onOpenSupport?.('ai'),
         },
         {
           key: 'developer',

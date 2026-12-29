@@ -84,6 +84,7 @@ import {
 } from '../lib/firebase';
 import { parsePaymentSms } from '../lib/smsParser';
 import { playSound } from '../lib/sound';
+import { AdminSupportSection } from './AdminSupportSection';
 import { CoinIcon, VerifiedBadge } from './VerifiedBadge';
 import {
   AdminRecord,
@@ -117,6 +118,7 @@ import {
   sanitizeDepositPresets,
   sanitizeDisplayImageUrl,
   SUB_MODE_META,
+  SupportTicket,
   Tournament,
   TournamentMode,
   TournamentRoomSecret,
@@ -192,6 +194,7 @@ export function AdminPanel({
     | 'withdrawals'
     | 'bio_requests'
     | 'verify_requests'
+    | 'support'
     | 'alerts'
     | 'settings'
   >('home');
@@ -199,6 +202,7 @@ export function AdminPanel({
   const [allTransactions, setAllTransactions] = useState<TransactionRecord[]>([]);
   const [bioRequests, setBioRequests] = useState<BioRequest[]>([]);
   const [verificationRequests, setVerificationRequests] = useState<VerificationRequest[]>([]);
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useBackHandler(section !== 'home', () => setSection('home'), 20);
@@ -305,6 +309,23 @@ export function AdminPanel({
     return () => unsub();
   }, [adminToken, isFirebaseAdmin]);
 
+  useEffect(() => {
+    if (!adminToken || !isFirebaseAdmin) return;
+    const unsub = onSnapshot(
+      collection(db, 'supportTickets'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ ...(d.data() as SupportTicket), id: d.id }))
+          .sort((a, b) => toTsMillis(b.updatedAt) - toTsMillis(a.updatedAt));
+        setSupportTickets(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'supportTickets');
+      }
+    );
+    return () => unsub();
+  }, [adminToken, isFirebaseAdmin]);
+
   const pendingDeposits = allTransactions.filter(
     (t) => t.type === 'deposit' && t.status === 'pending'
   ).length;
@@ -313,6 +334,9 @@ export function AdminPanel({
   ).length;
   const pendingBioRequests = bioRequests.filter((r) => r.status === 'pending').length;
   const pendingVerifyRequests = verificationRequests.filter((r) => r.status === 'pending').length;
+  const pendingSupportTickets = supportTickets.filter(
+    (t) => t.status === 'open' || Number(t.unreadForAdmin || 0) > 0
+  ).length;
 
   const startedMatchesCount = useMemo(() => {
     return tournaments.filter((t) => {
@@ -471,6 +495,7 @@ export function AdminPanel({
     withdrawals: 'Withdraw Requests',
     bio_requests: 'Bio Requests',
     verify_requests: 'Verify Badge',
+    support: 'Support & Live FAQ',
     alerts: 'Broadcast',
     settings: 'Theme, Banner & Support',
   };
@@ -708,6 +733,29 @@ export function AdminPanel({
               </span>
             </button>
 
+            {/* Support Tickets & Live FAQ */}
+            <button
+              type="button"
+              onClick={() => setSection('support')}
+              className="relative aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
+            >
+              {pendingSupportTickets > 0 && (
+                <span className="absolute top-2 right-2 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-lg">
+                  {pendingSupportTickets}
+                </span>
+              )}
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <rect x="8" y="10" width="48" height="36" rx="12" fill="#10B981" />
+                <path d="M22 44l-6 10 14-8" fill="#10B981" />
+                <circle cx="22" cy="28" r="3.6" fill="#FFFFFF" />
+                <circle cx="32" cy="28" r="3.6" fill="#FFFFFF" />
+                <circle cx="42" cy="28" r="3.6" fill="#FFFFFF" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Support FAQ
+              </span>
+            </button>
+
             {/* 7. Broadcast (Notice) */}
             <button
               type="button"
@@ -942,6 +990,14 @@ export function AdminPanel({
         <AdminVerifyRequestsSection
           verificationRequests={verificationRequests}
           appConfig={appConfig}
+        />
+      )}
+
+      {section === 'support' && (
+        <AdminSupportSection
+          adminProfile={currentProfile}
+          appConfig={appConfig}
+          tickets={supportTickets}
         />
       )}
 
@@ -5863,6 +5919,7 @@ function AdminSettingsSection({
 
   const [saving, setSaving] = useState(false);
   const [applyingThemeId, setApplyingThemeId] = useState<AppThemeId | null>(null);
+  const [themeError, setThemeError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -6182,6 +6239,11 @@ function AdminSettingsSection({
       dailyWithdrawLimitCount: parsedDailyCount,
       dailyWithdrawLimitAmount: parsedDailyAmount,
       defaultMatchRules: sanitizeDefaultMatchRules(appConfig.defaultMatchRules),
+      coinsPerKillDefault: Math.max(0, Math.min(1000, Math.round(Number(appConfig.coinsPerKillDefault ?? 1)))),
+      verifiedBadgeBenefits:
+        Array.isArray(appConfig.verifiedBadgeBenefits) && appConfig.verifiedBadgeBenefits.length > 0
+          ? appConfig.verifiedBadgeBenefits
+          : DEFAULT_VERIFIED_BADGE_BENEFITS,
       appUpdateEnabled: overrides?.appUpdateEnabled ?? Boolean(appUpdateEnabled),
       appUpdateVersion: cleanUpdateVersion,
       appUpdateTitle: cleanUpdateTitle,
@@ -6222,11 +6284,31 @@ function AdminSettingsSection({
     successMsg: string
   ) => {
     setFeedback(null);
+    setThemeError(null);
+    if (typeof overrides.appDarkMode === 'boolean') {
+      document.documentElement.classList.toggle('dark', overrides.appDarkMode);
+    }
     try {
-      await setDoc(doc(db, 'appSettings', 'public'), buildSettingsPayload(appTheme, overrides));
+      const ref = doc(db, 'appSettings', 'public');
+      const partialPayload = {
+        ...overrides,
+        updatedAt: serverTimestamp(),
+      };
+      try {
+        await updateDoc(ref, partialPayload);
+      } catch (updateErr) {
+        const code = (updateErr as { code?: string })?.code;
+        if (code === 'not-found') {
+          await setDoc(ref, buildSettingsPayload(appTheme, overrides));
+        } else {
+          throw updateErr;
+        }
+      }
       setFeedback(successMsg);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
+      const msg = err instanceof Error ? err.message : 'Unable to save live setting.';
+      setThemeError(`লাইভ সেটিং সেভ হয়নি: ${msg}`);
+      console.error('appSettings live toggle error:', err);
     }
   };
 
@@ -6254,11 +6336,26 @@ function AdminSettingsSection({
     setAppDarkMode(nextDarkMode);
     setApplyingThemeId(themeId);
     setFeedback(null);
+    setThemeError(null);
+    // Apply immediately in DOM so admin sees instant preview
+    document.documentElement.dataset.theme = themeId;
+    document.documentElement.classList.toggle('dark', nextDarkMode);
     try {
-      await setDoc(
-        doc(db, 'appSettings', 'public'),
-        buildSettingsPayload(themeId, { appDarkMode: nextDarkMode })
-      );
+      const ref = doc(db, 'appSettings', 'public');
+      try {
+        await updateDoc(ref, {
+          appTheme: themeId,
+          appDarkMode: nextDarkMode,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (updateErr) {
+        const code = (updateErr as { code?: string })?.code;
+        if (code === 'not-found') {
+          await setDoc(ref, buildSettingsPayload(themeId, { appDarkMode: nextDarkMode }));
+        } else {
+          throw updateErr;
+        }
+      }
       const meta = APP_THEMES.find((t) => t.id === themeId);
       setFeedback(
         nextIsLightTheme
@@ -6266,7 +6363,9 @@ function AdminSettingsSection({
           : `App theme switched live to "${meta?.label || themeId}" for all players!`
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
+      const msg = err instanceof Error ? err.message : 'Unable to save theme.';
+      setThemeError(`থিম সেভ করা যায়নি: ${msg} — দয়া করে Admin হিসেবে লগইন আছেন কিনা চেক করুন।`);
+      console.error('appSettings theme update error:', err);
     } finally {
       setApplyingThemeId(null);
     }
@@ -6292,6 +6391,13 @@ function AdminSettingsSection({
         <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-400/40 text-xs text-emerald-200 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{feedback}</span>
+        </div>
+      )}
+
+      {themeError && (
+        <div className="p-3.5 rounded-xl bg-rose-950/70 border border-rose-400/50 text-xs text-rose-200 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>{themeError}</span>
         </div>
       )}
 

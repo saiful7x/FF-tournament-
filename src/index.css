@@ -361,38 +361,56 @@
   box-shadow: 0 4px 20px rgba(15, 23, 42, 0.07) !important;
 }
 
-/* Convert dark surface containers inside main app into crisp light cards */
-:root:not(.dark) .bg-\[\#040807\],
-:root:not(.dark) .bg-\[\#040807\]\/80,
-:root:not(.dark) .bg-\[\#040807\]\/85,
-:root:not(.dark) .bg-\[\#040807\]\/90,
-:root:not(.dark) .bg-\[\#050C0A\],
-:root:not(.dark) .bg-\[\#030706\]\/95,
-:root:not(.dark) .bg-\[\#070b0a\],
-:root:not(.dark) .bg-\[\#090d0c\]\/90,
-:root:not(.dark) .bg-\[\#090d0c\]\/95,
-:root:not(.dark) .bg-\[\#0a1210\],
-:root:not(.dark) .bg-\[\#0c1110\],
-:root:not(.dark) .bg-black\/30,
-:root:not(.dark) .bg-black\/45,
-:root:not(.dark) .bg-black\/55,
-:root:not(.dark) .bg-black\/60,
-:root:not(.dark) .bg-black\/65,
-:root:not(.dark) .bg-black\/75,
-:root:not(.dark) .bg-black\/80 {
+/* Convert dark surface containers inside main app into crisp light cards (never turn fixed modal backdrops opaque white) */
+:root:not(.dark) .bg-\[\#040807\]:not(.fixed),
+:root:not(.dark) .bg-\[\#040807\]\/80:not(.fixed),
+:root:not(.dark) .bg-\[\#040807\]\/85:not(.fixed),
+:root:not(.dark) .bg-\[\#040807\]\/90:not(.fixed),
+:root:not(.dark) .bg-\[\#050C0A\]:not(.fixed),
+:root:not(.dark) .bg-\[\#030706\]\/95:not(.fixed),
+:root:not(.dark) .bg-\[\#070b0a\]:not(.fixed),
+:root:not(.dark) .bg-\[\#090d0c\]\/90:not(.fixed),
+:root:not(.dark) .bg-\[\#090d0c\]\/95:not(.fixed),
+:root:not(.dark) .bg-\[\#0a1210\]:not(.fixed),
+:root:not(.dark) .bg-\[\#0c1110\]:not(.fixed),
+:root:not(.dark) .bg-black\/30:not(.fixed),
+:root:not(.dark) .bg-black\/45:not(.fixed),
+:root:not(.dark) .bg-black\/55:not(.fixed),
+:root:not(.dark) .bg-black\/60:not(.fixed),
+:root:not(.dark) .bg-black\/65:not(.fixed),
+:root:not(.dark) .bg-black\/75:not(.fixed),
+:root:not(.dark) .bg-black\/80:not(.fixed) {
   background-color: rgba(255, 255, 255, 0.98) !important;
 }
 
-/* Keep modal backdrop dim (not solid white) */
+/* Subtle gray tint for translucent white pills/cards on white backgrounds */
+:root:not(.dark) .bg-white\/\[0\.03\],
+:root:not(.dark) .bg-white\/\[0\.04\],
+:root:not(.dark) .bg-white\/5,
+:root:not(.dark) .bg-white\/10 {
+  background-color: rgba(15, 23, 42, 0.045) !important;
+}
+
+/* Keep modal overlays dimly shaded in White / Light Theme */
+:root:not(.dark) .fixed.inset-0.bg-black\/40,
+:root:not(.dark) .fixed.inset-0.bg-black\/50,
+:root:not(.dark) .fixed.inset-0.bg-black\/60,
+:root:not(.dark) .fixed.inset-0.bg-black\/70,
+:root:not(.dark) .fixed.inset-0.bg-black\/75,
+:root:not(.dark) .fixed.inset-0.bg-black\/80,
+:root:not(.dark) .fixed.inset-0.bg-black\/85,
+:root:not(.dark) .fixed.inset-0.bg-black\/90,
 :root:not(.dark) [role="dialog"].fixed.inset-0 {
-  background-color: rgba(15, 23, 42, 0.45) !important;
+  background-color: rgba(15, 23, 42, 0.48) !important;
 }
 
 /* Soft tinted alert boxes remain readable in White Theme */
+:root:not(.dark) .bg-emerald-950\/70,
 :root:not(.dark) .bg-emerald-950\/60,
+:root:not(.dark) .bg-emerald-950\/55,
 :root:not(.dark) .bg-emerald-950\/50,
 :root:not(.dark) .bg-emerald-950\/40 {
-  background-color: #ecfdf5 !important;
+  background-color: var(--color-emerald-50, #ecfdf5) !important;
 }
 :root:not(.dark) .bg-amber-950\/70,
 :root:not(.dark) .bg-amber-950\/60,
@@ -401,6 +419,7 @@
   background-color: #fffbeb !important;
 }
 :root:not(.dark) .bg-red-950\/60,
+:root:not(.dark) .bg-red-950\/55,
 :root:not(.dark) .bg-red-950\/50,
 :root:not(.dark) .bg-rose-950\/55,
 :root:not(.dark) .bg-rose-950\/50 {
@@ -428,8 +447,20 @@
 :root:not(.dark) .text-white\/70,
 :root:not(.dark) .text-white\/65,
 :root:not(.dark) .text-white\/60,
-:root:not(.dark) .text-white\/55 {
+:root:not(.dark) .text-white\/55,
+:root:not(.dark) .text-white\/50,
+:root:not(.dark) .text-white\/45,
+:root:not(.dark) .text-white\/40 {
   color: #475569;
+}
+
+:root:not(.dark) .text-slate-100,
+:root:not(.dark) .text-slate-200,
+:root:not(.dark) .text-slate-300,
+:root:not(.dark) .text-gray-100,
+:root:not(.dark) .text-gray-200,
+:root:not(.dark) .text-gray-300 {
+  color: #334155 !important;
 }
 
 :root:not(.dark) .text-emerald-50,
@@ -450,7 +481,8 @@
 :root:not(.dark) .text-emerald-200\/65,
 :root:not(.dark) .text-emerald-200\/60,
 :root:not(.dark) .text-emerald-200\/55,
-:root:not(.dark) .text-emerald-200\/50 {
+:root:not(.dark) .text-emerald-200\/50,
+:root:not(.dark) .text-emerald-300\/80 {
   color: #475569 !important;
 }
 
@@ -459,19 +491,32 @@
   color: var(--color-emerald-700, #047857) !important;
 }
 
+:root:not(.dark) .text-cyan-100,
 :root:not(.dark) .text-cyan-200,
 :root:not(.dark) .text-cyan-200\/80,
 :root:not(.dark) .text-cyan-300,
 :root:not(.dark) .text-cyan-400 {
-  color: #0e7490 !important;
+  color: #0369a1 !important;
+}
+
+:root:not(.dark) .text-sky-200,
+:root:not(.dark) .text-sky-300 {
+  color: #0369a1 !important;
 }
 
 :root:not(.dark) .text-amber-100,
 :root:not(.dark) .text-amber-200,
 :root:not(.dark) .text-amber-200\/80,
 :root:not(.dark) .text-amber-300,
-:root:not(.dark) .text-amber-400 {
+:root:not(.dark) .text-amber-400,
+:root:not(.dark) .text-yellow-200,
+:root:not(.dark) .text-yellow-300 {
   color: #b45309 !important;
+}
+
+:root:not(.dark) .text-orange-200,
+:root:not(.dark) .text-orange-300 {
+  color: #c2410c !important;
 }
 
 :root:not(.dark) .text-red-200,
@@ -480,6 +525,35 @@
 :root:not(.dark) .text-rose-200,
 :root:not(.dark) .text-rose-300 {
   color: #be123c !important;
+}
+
+:root:not(.dark) .text-purple-200,
+:root:not(.dark) .text-purple-300,
+:root:not(.dark) .text-violet-200,
+:root:not(.dark) .text-violet-300 {
+  color: #6d28d9 !important;
+}
+
+:root:not(.dark) .text-indigo-200,
+:root:not(.dark) .text-indigo-300 {
+  color: #4338ca !important;
+}
+
+:root:not(.dark) .text-pink-200,
+:root:not(.dark) .text-pink-300,
+:root:not(.dark) .text-fuchsia-200,
+:root:not(.dark) .text-fuchsia-300 {
+  color: #be185d !important;
+}
+
+:root:not(.dark) .text-teal-200,
+:root:not(.dark) .text-teal-300 {
+  color: #0f766e !important;
+}
+
+:root:not(.dark) .text-lime-200,
+:root:not(.dark) .text-lime-300 {
+  color: #3f6212 !important;
 }
 
 /* Preserve crisp dark/white contrast on solid filled badges & buttons */
@@ -494,11 +568,17 @@
 :root:not(.dark) .bg-rose-500.text-white,
 :root:not(.dark) .bg-red-500.text-white,
 :root:not(.dark) .bg-rose-500 .text-white,
-:root:not(.dark) .bg-black\/80 .text-amber-300 {
-  color: #ffffff !important;
-}
+:root:not(.dark) .bg-sky-500.text-white,
+:root:not(.dark) .bg-blue-600.text-white,
 :root:not(.dark) .bg-emerald-500 .text-white,
 :root:not(.dark) .bg-emerald-500.text-white {
+  color: #ffffff !important;
+}
+:root[data-theme="pure_white"] .bg-emerald-500,
+:root[data-theme="pure_white"] .bg-emerald-500 > span,
+:root[data-theme="pure_white"] .bg-emerald-500 > div,
+:root[data-theme="pure_white"] .bg-gradient-to-r.from-emerald-500,
+:root[data-theme="pure_white"] .bg-gradient-to-r.from-emerald-500 > span {
   color: #ffffff !important;
 }
 :root:not(.dark) input,
@@ -517,6 +597,12 @@
 .keep-dark-overlay {
   background-color: rgba(4, 8, 7, 0.78) !important;
   color: #fde68a !important;
+}
+:root:not(.dark) .keep-dark-overlay .text-amber-300 {
+  color: #fde68a !important;
+}
+:root:not(.dark) .keep-dark-overlay .text-white {
+  color: #ffffff !important;
 }
 
 /* ==================== BASE & ANIMATIONS ==================== */

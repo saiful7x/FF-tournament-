@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -25,6 +26,7 @@ import {
   Copy,
   Edit3,
   ExternalLink,
+  Gamepad2,
   Gift,
   Globe,
   Headphones,
@@ -72,9 +74,12 @@ import {
   normalizeExternalTelegramUrl,
   PaymentMethodConfig,
   ReferralRecord,
+  resolveTournamentSubMode,
   sanitizeDisplayImageUrl,
   SHOP_FRAMES,
   ShopFrameItem,
+  SUB_MODE_META,
+  Tournament,
   TransactionRecord,
   UserProfile,
   VerificationRequest,
@@ -95,12 +100,14 @@ interface ProfileViewProps {
   email: string;
   transactions: TransactionRecord[];
   paymentMethods?: PaymentMethodConfig[];
+  tournaments?: Tournament[];
   followersCount?: number;
   followingCount?: number;
   appConfig: AppConfig;
   onNavigateDeposit: () => void;
   onNavigateFriends?: () => void;
   onNavigateLeaderboard?: () => void;
+  onOpenMatch?: (tournamentId: string) => void;
   onOpenSupport?: (tab?: 'ai' | 'tickets' | 'faq') => void;
   onSignOut?: () => void;
 }
@@ -236,16 +243,93 @@ export function ProfileView({
   email,
   transactions,
   paymentMethods = [],
+  tournaments = [],
   followersCount = 0,
   followingCount = 0,
   appConfig,
   onNavigateDeposit,
   onNavigateFriends,
   onNavigateLeaderboard,
+  onOpenMatch,
   onOpenSupport,
   onSignOut,
 }: ProfileViewProps) {
   const [activeModal, setActiveModal] = useState<ProfileModalKey>(null);
+  const [joinedSlotsMap, setJoinedSlotsMap] = useState<Record<string, number>>({});
+  const [checkedMatchIds, setCheckedMatchIds] = useState<string[]>([]);
+
+  const activeTournamentsKey = useMemo(
+    () =>
+      tournaments
+        .filter((t) => t.status === 'upcoming' || t.status === 'live')
+        .map((t) => t.id)
+        .sort()
+        .slice(0, 40)
+        .join('|'),
+    [tournaments]
+  );
+
+  useEffect(() => {
+    const activeList = tournaments
+      .filter((t) => t.status === 'upcoming' || t.status === 'live')
+      .slice(0, 40);
+    if (activeList.length === 0) {
+      setJoinedSlotsMap({});
+      setCheckedMatchIds([]);
+      return;
+    }
+    let cancelled = false;
+    Promise.allSettled(
+      activeList.map(async (t) => {
+        const snap = await getDoc(doc(db, 'tournaments', t.id, 'registrations', profile.uid));
+        if (!snap.exists()) return { id: t.id, joined: false, slotNumber: 0 };
+        const data = snap.data() as { slotNumber?: number };
+        return {
+          id: t.id,
+          joined: true,
+          slotNumber: Math.max(0, Math.round(Number(data?.slotNumber || 0))),
+        };
+      })
+    ).then((results) => {
+      if (cancelled) return;
+      const nextSlots: Record<string, number> = {};
+      const nextChecked: string[] = [];
+      for (const r of results) {
+        if (r.status === 'fulfilled') {
+          nextChecked.push(r.value.id);
+          if (r.value.joined) nextSlots[r.value.id] = r.value.slotNumber;
+        }
+      }
+      setJoinedSlotsMap(nextSlots);
+      setCheckedMatchIds(nextChecked);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.uid, activeTournamentsKey]);
+
+  const myRunningMatches = useMemo(() => {
+    const fallbackSet = new Set(Array.isArray(profile.activeMatchIds) ? profile.activeMatchIds : []);
+    const checkedSet = new Set(checkedMatchIds);
+    const now = Date.now();
+    return tournaments
+      .filter((t) => {
+        if (t.status !== 'upcoming' && t.status !== 'live') return false;
+        if (t.id in joinedSlotsMap) return true;
+        if (!checkedSet.has(t.id) && fallbackSet.has(t.id)) return true;
+        return false;
+      })
+      .sort((a, b) => {
+        const aMs = a.startsAtIso ? Date.parse(a.startsAtIso) : Number.MAX_SAFE_INTEGER;
+        const bMs = b.startsAtIso ? Date.parse(b.startsAtIso) : Number.MAX_SAFE_INTEGER;
+        const aLive = a.status === 'live' || (!Number.isNaN(aMs) && aMs <= now);
+        const bLive = b.status === 'live' || (!Number.isNaN(bMs) && bMs <= now);
+        if (aLive !== bLive) return aLive ? -1 : 1;
+        return (Number.isNaN(aMs) ? Number.MAX_SAFE_INTEGER : aMs) -
+          (Number.isNaN(bMs) ? Number.MAX_SAFE_INTEGER : bMs);
+      });
+  }, [tournaments, profile.activeMatchIds, joinedSlotsMap, checkedMatchIds]);
 
   const methodLogoMap = useMemo(() => {
     const map = new Map<GatewayMethodId, string | undefined>();
@@ -1164,6 +1248,69 @@ export function ProfileView({
           </button>
         </div>
       </section>
+
+      {/* Running Joined Matches (Live from Firestore Registrations) */}
+      {myRunningMatches.length > 0 && (
+        <section className="p-4 rounded-2xl bg-white dark:bg-[#0b1110] border border-slate-200/80 dark:border-emerald-500/25 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)] dark:shadow-[0_12px_32px_-16px_rgba(0,0,0,0.75)] space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+              <Gamepad2 className="w-4 h-4 text-emerald-500" />
+              <span>Running Joined Matches</span>
+            </div>
+            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-300 tabular-nums">
+              {myRunningMatches.length}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {myRunningMatches.map((m) => {
+              const subMeta = SUB_MODE_META[resolveTournamentSubMode(m)];
+              const startMs = m.startsAtIso ? Date.parse(m.startsAtIso) : NaN;
+              const isLive = m.status === 'live' || (!Number.isNaN(startMs) && startMs <= Date.now());
+              const slotNum = joinedSlotsMap[m.id] || 0;
+              const isCoin = m.entryCurrency === 'coin';
+              const entryTxt = isCoin
+                ? `${Math.max(0, Math.round(Number(m.entryCoinFee || 0)))} Coins`
+                : m.entryFee === 0
+                  ? 'FREE'
+                  : `৳${m.entryFee}`;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onOpenMatch?.(m.id)}
+                  className="w-full p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-emerald-500/20 hover:border-emerald-400/60 transition-all flex items-center justify-between gap-2.5 text-left cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase shrink-0 ${
+                          isLive
+                            ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-400/40'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-400/40'
+                        }`}
+                      >
+                        {isLive ? 'LIVE' : 'UPCOMING'}
+                      </span>
+                      {slotNum > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/35 text-[9px] font-extrabold text-cyan-700 dark:text-cyan-200 tabular-nums shrink-0">
+                          Slot #{slotNum}
+                        </span>
+                      )}
+                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {m.title}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-white/60 tabular-nums truncate">
+                      {subMeta.label} · {m.mapName} · Entry {entryTxt} · Prize ৳{m.prizePool}
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-emerald-500 shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Clean Hairline-Separated 3-Column Stats Strip */}
       <section className="rounded-2xl bg-white dark:bg-[#0b1110] border border-slate-200/80 dark:border-white/[0.08] shadow-sm dark:shadow-none grid grid-cols-3 divide-x divide-slate-200/75 dark:divide-white/[0.07]">

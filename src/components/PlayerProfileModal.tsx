@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { doc, getDoc } from 'firebase/firestore';
 import {
   ChevronRight,
   Crosshair,
   Gamepad2,
+  Loader2,
   MessageSquare,
   Skull,
   Sparkles,
@@ -15,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useBackHandler } from '../lib/backNavigation';
+import { db } from '../lib/firebase';
 import {
   formatLastSeen,
   getBioColorClass,
@@ -61,6 +64,10 @@ export function PlayerProfileModal({
 
   useBackHandler(Boolean(player), onClose, 65);
 
+  const [verifiedSlots, setVerifiedSlots] = useState<Record<string, number>>({});
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [checkingMatches, setCheckingMatches] = useState(false);
+
   useEffect(() => {
     setImgFailed(false);
   }, [player?.uid, player?.photoURL]);
@@ -72,17 +79,98 @@ export function PlayerProfileModal({
     return () => window.clearInterval(id);
   }, [player]);
 
-  const runningMatches = useMemo(() => {
-    if (!player || !Array.isArray(player.activeMatchIds) || player.activeMatchIds.length === 0) {
-      return [];
+  const activeTournamentIdsKey = useMemo(() => {
+    return tournaments
+      .filter((t) => t.status === 'upcoming' || t.status === 'live')
+      .map((t) => t.id)
+      .sort()
+      .slice(0, 40)
+      .join('|');
+  }, [tournaments]);
+
+  useEffect(() => {
+    if (!player?.uid) {
+      setVerifiedSlots({});
+      setCheckedIds([]);
+      setCheckingMatches(false);
+      return;
     }
-    const idSet = new Set(player.activeMatchIds);
-    return tournaments.filter(
-      (t) =>
-        idSet.has(t.id) &&
-        (t.status === 'upcoming' || t.status === 'live')
-    );
-  }, [player, tournaments]);
+
+    const activeList = tournaments
+      .filter((t) => t.status === 'upcoming' || t.status === 'live')
+      .slice(0, 40);
+
+    if (activeList.length === 0) {
+      setVerifiedSlots({});
+      setCheckedIds([]);
+      setCheckingMatches(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCheckingMatches(true);
+    setVerifiedSlots({});
+    setCheckedIds([]);
+
+    Promise.allSettled(
+      activeList.map(async (t) => {
+        const snap = await getDoc(doc(db, 'tournaments', t.id, 'registrations', player.uid));
+        if (!snap.exists()) return { id: t.id, joined: false, slotNumber: 0 };
+        const data = snap.data() as { slotNumber?: number };
+        return {
+          id: t.id,
+          joined: true,
+          slotNumber: Math.max(0, Math.round(Number(data?.slotNumber || 0))),
+        };
+      })
+    )
+      .then((results) => {
+        if (cancelled) return;
+        const nextSlots: Record<string, number> = {};
+        const nextChecked: string[] = [];
+        for (const r of results) {
+          if (r.status === 'fulfilled') {
+            nextChecked.push(r.value.id);
+            if (r.value.joined) {
+              nextSlots[r.value.id] = r.value.slotNumber;
+            }
+          }
+        }
+        setVerifiedSlots(nextSlots);
+        setCheckedIds(nextChecked);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingMatches(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [player?.uid, activeTournamentIdsKey]);
+
+  const runningMatches = useMemo(() => {
+    if (!player) return [];
+    const fallbackSet = new Set(Array.isArray(player.activeMatchIds) ? player.activeMatchIds : []);
+    const checkedSet = new Set(checkedIds);
+
+    return tournaments
+      .filter((t) => {
+        if (t.status !== 'upcoming' && t.status !== 'live') return false;
+        if (t.id in verifiedSlots) return true;
+        if (!checkedSet.has(t.id) && fallbackSet.has(t.id)) return true;
+        return false;
+      })
+      .sort((a, b) => {
+        const aMs = a.startsAtIso ? Date.parse(a.startsAtIso) : Number.MAX_SAFE_INTEGER;
+        const bMs = b.startsAtIso ? Date.parse(b.startsAtIso) : Number.MAX_SAFE_INTEGER;
+        const aLive = a.status === 'live' || (!Number.isNaN(aMs) && aMs <= nowMs);
+        const bLive = b.status === 'live' || (!Number.isNaN(bMs) && bMs <= nowMs);
+        if (aLive !== bLive) return aLive ? -1 : 1;
+        return (Number.isNaN(aMs) ? Number.MAX_SAFE_INTEGER : aMs) -
+          (Number.isNaN(bMs) ? Number.MAX_SAFE_INTEGER : bMs);
+      });
+  }, [player, tournaments, verifiedSlots, checkedIds, nowMs]);
 
   if (!player || typeof document === 'undefined') return null;
 
@@ -327,12 +415,22 @@ export function PlayerProfileModal({
                 <Gamepad2 className="w-4 h-4 text-emerald-400" />
                 <span>Running Joined Matches</span>
               </div>
-              <span className="text-[11px] font-bold text-emerald-300 tabular-nums">
-                {runningMatches.length}
-              </span>
+              <div className="flex items-center gap-1.5">
+                {checkingMatches && (
+                  <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin" />
+                )}
+                <span className="text-[11px] font-bold text-emerald-300 tabular-nums">
+                  {runningMatches.length}
+                </span>
+              </div>
             </div>
 
-            {runningMatches.length === 0 ? (
+            {checkingMatches && runningMatches.length === 0 ? (
+              <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 text-center text-xs text-emerald-200/65 flex items-center justify-center gap-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                <span>রানিং ম্যাচ চেক করা হচ্ছে...</span>
+              </div>
+            ) : runningMatches.length === 0 ? (
               <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 text-center text-xs text-emerald-200/55">
                 এখনো কোনো রানিং ম্যাচে স্লট কেনা নেই।
               </div>
@@ -340,7 +438,15 @@ export function PlayerProfileModal({
               <div className="space-y-2">
                 {runningMatches.map((m) => {
                   const subMeta = SUB_MODE_META[resolveTournamentSubMode(m)];
-                  const isLive = m.status === 'live';
+                  const startMs = m.startsAtIso ? Date.parse(m.startsAtIso) : NaN;
+                  const isLive = m.status === 'live' || (!Number.isNaN(startMs) && startMs <= nowMs);
+                  const slotNumber = verifiedSlots[m.id] || 0;
+                  const isCoinMatch = m.entryCurrency === 'coin';
+                  const entryLabel = isCoinMatch
+                    ? `${Math.max(0, Math.round(Number(m.entryCoinFee || 0)))} Coins`
+                    : m.entryFee === 0
+                      ? 'FREE'
+                      : `৳${m.entryFee}`;
                   return (
                     <button
                       key={m.id}
@@ -362,12 +468,17 @@ export function PlayerProfileModal({
                           >
                             {isLive ? 'LIVE' : 'UPCOMING'}
                           </span>
+                          {slotNumber > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/35 text-[9px] font-extrabold text-cyan-200 tabular-nums shrink-0">
+                              Slot #{slotNumber}
+                            </span>
+                          )}
                           <span className="text-xs font-bold text-white truncate group-hover:text-emerald-300 transition-colors">
                             {m.title}
                           </span>
                         </div>
                         <div className="text-[11px] text-emerald-200/65 tabular-nums truncate">
-                          {subMeta.label} · {m.mapName} · Entry ৳{m.entryFee} · Prize ৳{m.prizePool}
+                          {subMeta.label} · {m.mapName} · Entry {entryLabel} · Prize ৳{m.prizePool}
                         </div>
                       </div>
                       <ChevronRight className="w-4 h-4 text-emerald-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />

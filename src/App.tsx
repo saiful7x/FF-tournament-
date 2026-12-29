@@ -1299,12 +1299,14 @@ export default function App() {
             email={firebaseUser.email || ''}
             transactions={transactions}
             paymentMethods={paymentMethods}
+            tournaments={tournaments}
             followersCount={followerRecords.length}
             followingCount={followingRecords.length}
             appConfig={appConfig}
             onNavigateDeposit={() => navigateTab('deposit')}
             onNavigateFriends={() => navigateTab('friends')}
             onNavigateLeaderboard={() => navigateTab('leaderboard')}
+            onOpenMatch={handleOpenMatchById}
             onOpenSupport={(tab) => {
               setSupportInitialTab(tab || 'ai');
               setSupportCenterOpen(true);
@@ -1853,7 +1855,11 @@ export default function App() {
 
       {/* Public Player Profile Modal */}
       <PlayerProfileModal
-        player={selectedPlayerProfile}
+        player={
+          selectedPlayerProfile
+            ? players.find((p) => p.uid === selectedPlayerProfile.uid) || selectedPlayerProfile
+            : null
+        }
         currentUid={profile.uid}
         tournaments={tournaments}
         social={socialActions}

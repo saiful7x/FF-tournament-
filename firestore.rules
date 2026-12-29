@@ -508,7 +508,8 @@ service cloud.firestore {
         data.popupEnabled is bool &&
         (!('appTheme' in data) || data.appTheme in [
           'emerald_ops', 'crimson_fury', 'cyber_blue', 'royal_gold', 'violet_storm',
-          'sunset_blaze', 'arctic_ice', 'neon_lime', 'obsidian_rose', 'cobalt_stealth'
+          'sunset_blaze', 'arctic_ice', 'neon_lime', 'obsidian_rose', 'cobalt_stealth',
+          'pure_white'
         ]) &&
         (!('appDarkMode' in data) || data.appDarkMode is bool) &&
         (!('appLogoUrl' in data) || (data.appLogoUrl is string && data.appLogoUrl.size() <= 500)) &&

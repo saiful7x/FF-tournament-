@@ -6243,13 +6243,28 @@ function AdminSettingsSection({
   };
 
   const handleApplyThemeLive = async (themeId: AppThemeId) => {
+    const prevWasLight = appTheme === 'pure_white';
+    const nextIsLightTheme = themeId === 'pure_white';
+    const nextDarkMode = nextIsLightTheme
+      ? false
+      : prevWasLight
+        ? true
+        : Boolean(appDarkMode);
     setAppTheme(themeId);
+    setAppDarkMode(nextDarkMode);
     setApplyingThemeId(themeId);
     setFeedback(null);
     try {
-      await setDoc(doc(db, 'appSettings', 'public'), buildSettingsPayload(themeId));
+      await setDoc(
+        doc(db, 'appSettings', 'public'),
+        buildSettingsPayload(themeId, { appDarkMode: nextDarkMode })
+      );
       const meta = APP_THEMES.find((t) => t.id === themeId);
-      setFeedback(`App theme switched live to "${meta?.label || themeId}" for all players!`);
+      setFeedback(
+        nextIsLightTheme
+          ? 'App theme switched live to Pure White (Normal Light App) for all players!'
+          : `App theme switched live to "${meta?.label || themeId}" for all players!`
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'appSettings/public');
     } finally {
@@ -6337,19 +6352,28 @@ function AdminSettingsSection({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <span
-                      className="w-4 h-4 rounded-full border border-white/30"
+                      className="w-4 h-4 rounded-full border border-white/30 shadow-sm"
                       style={{ backgroundColor: themeItem.accentHex }}
                     />
                     <span
-                      className="w-4 h-4 rounded-full border border-white/30"
+                      className="w-4 h-4 rounded-full border border-white/30 shadow-sm"
                       style={{ backgroundColor: themeItem.secondaryHex }}
                     />
                     <span
-                      className="w-4 h-4 rounded-full border border-white/25"
+                      className={`w-4 h-4 rounded-full border shadow-sm ${
+                        themeItem.isLight ? 'border-slate-400' : 'border-white/25'
+                      }`}
                       style={{ backgroundColor: themeItem.bgHex }}
                     />
                   </div>
-                  {isSelected && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                  <div className="flex items-center gap-1.5">
+                    {themeItem.isLight && (
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-sky-400">
+                        Light
+                      </span>
+                    )}
+                    {isSelected && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                  </div>
                 </div>
 
                 <div>

@@ -22,7 +22,8 @@ export type AppThemeId =
   | 'arctic_ice'
   | 'neon_lime'
   | 'obsidian_rose'
-  | 'cobalt_stealth';
+  | 'cobalt_stealth'
+  | 'pure_white';
 
 export const APP_THEMES: Array<{
   id: AppThemeId;
@@ -31,6 +32,7 @@ export const APP_THEMES: Array<{
   accentHex: string;
   secondaryHex: string;
   bgHex: string;
+  isLight?: boolean;
 }> = [
   {
     id: 'emerald_ops',
@@ -111,6 +113,15 @@ export const APP_THEMES: Array<{
     accentHex: '#6366F1',
     secondaryHex: '#38BDF8',
     bgHex: '#04050D',
+  },
+  {
+    id: 'pure_white',
+    label: 'Pure White',
+    description: 'Clean normal white app with crisp blue accent',
+    accentHex: '#2563EB',
+    secondaryHex: '#0EA5E9',
+    bgHex: '#FFFFFF',
+    isLight: true,
   },
 ];
 

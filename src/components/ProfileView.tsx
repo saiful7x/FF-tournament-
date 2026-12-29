@@ -196,17 +196,17 @@ function ProfileSheet({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#070b0a] border border-emerald-500/30 shadow-[0_24px_80px_rgba(0,0,0,0.92)] overflow-hidden max-h-[90dvh] flex flex-col"
+        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0a100f] border border-slate-200 dark:border-white/10 shadow-[0_24px_80px_rgba(0,0,0,0.45)] dark:shadow-[0_24px_80px_rgba(0,0,0,0.92)] overflow-hidden max-h-[90dvh] flex flex-col"
       >
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/12 dark:bg-emerald-500/15 border border-emerald-500/20 dark:border-emerald-400/25 flex items-center justify-center text-emerald-600 dark:text-emerald-300 shrink-0">
               {icon}
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-extrabold text-white truncate">{title}</h2>
+              <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">{title}</h2>
               {subtitle && (
-                <p className="text-[11px] text-emerald-200/60 truncate">{subtitle}</p>
+                <p className="text-[11px] text-slate-500 dark:text-white/55 truncate">{subtitle}</p>
               )}
             </div>
           </div>
@@ -214,7 +214,7 @@ function ProfileSheet({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-emerald-200/70 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-500 dark:text-white/60 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -850,133 +850,174 @@ export function ProfileView({
       devYoutubeHref
   );
 
-  const menuRows: Array<{
+  type MenuRowItem = {
     key: string;
     title: string;
     subtitle: string;
     icon: ReactNode;
-    badge?: string;
-    badgeTone?: 'amber' | 'rose' | 'emerald';
+    iconWrapClass: string;
+    meta?: string;
+    metaClass?: string;
+    isToggle?: boolean;
+    toggleOn?: boolean;
     onClick: () => void;
-  }> = [
+  };
+
+  const menuGroups: Array<{ heading: string; rows: MenuRowItem[] }> = [
     {
-      key: 'wallet',
-      title: 'Wallet & History',
-      subtitle: 'Manage withdrawals, deposits & history',
-      icon: <Wallet className="w-5 h-5" />,
-      onClick: () => openModal('wallet'),
+      heading: 'Wallet & Rewards',
+      rows: [
+        {
+          key: 'wallet',
+          title: 'Wallet & History',
+          subtitle: 'Deposits, withdrawals & transactions',
+          icon: <Wallet className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-emerald-500/20 to-teal-500/10 text-emerald-600 dark:text-emerald-300 ring-1 ring-emerald-500/25',
+          onClick: () => openModal('wallet'),
+        },
+        {
+          key: 'shop',
+          title: 'Shop & Frames',
+          subtitle: 'Unlock glowing avatar frames & crowns',
+          icon: <ShoppingBag className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-amber-500/22 to-orange-500/10 text-amber-600 dark:text-amber-300 ring-1 ring-amber-500/30',
+          meta: `${userCoins} Coins`,
+          metaClass: 'text-amber-600 dark:text-amber-300',
+          onClick: () => {
+            setShopFeedback(null);
+            openModal('shop');
+          },
+        },
+        {
+          key: 'referral',
+          title: 'Refer & Earn 5%',
+          subtitle: `${referredFriends.length} referred · ৳${Number(profile.referralEarnings || 0).toLocaleString()} earned`,
+          icon: <Gift className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-violet-500/22 to-purple-500/10 text-violet-600 dark:text-violet-300 ring-1 ring-violet-500/30',
+          onClick: () => openModal('referral'),
+        },
+        {
+          key: 'level',
+          title: 'View Level',
+          subtitle: `${levelInfo.currentLabel} tier · ${levelInfo.pct}% progress`,
+          icon: <Award className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-cyan-500/22 to-sky-500/10 text-cyan-600 dark:text-cyan-300 ring-1 ring-cyan-500/30',
+          meta: `${levelInfo.pct}%`,
+          metaClass: 'text-cyan-600 dark:text-cyan-300 tabular-nums',
+          onClick: () => openModal('level'),
+        },
+      ],
     },
     {
-      key: 'bio',
-      title: 'Update Bio',
-      subtitle: '50-char stylish color & font profile bio',
-      icon: <Sparkles className="w-5 h-5" />,
-      badge:
-        bioRequest?.status === 'pending'
-          ? 'Pending'
-          : bioRequest?.status === 'rejected'
-            ? 'Rejected'
-            : undefined,
-      badgeTone:
-        bioRequest?.status === 'pending'
-          ? 'amber'
-          : bioRequest?.status === 'rejected'
-            ? 'rose'
-            : 'emerald',
-      onClick: () => {
-        setBioFeedback(null);
-        openModal('bio');
-      },
+      heading: 'Creator & Profile',
+      rows: [
+        {
+          key: 'poster',
+          title: 'MVP Winner Poster',
+          subtitle: 'Generate & share HD story poster',
+          icon: <Trophy className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-orange-500/22 to-amber-500/10 text-orange-600 dark:text-orange-300 ring-1 ring-orange-500/30',
+          onClick: () => openModal('poster'),
+        },
+        {
+          key: 'verify',
+          title: 'Verified Badge',
+          subtitle: profile.isVerified
+            ? `${profile.verifiedType === 'creator' ? 'Content Creator' : 'Pro Player'} tick active`
+            : 'Apply with YouTube or TikTok link',
+          icon: <ShieldCheck className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-sky-500/22 to-blue-500/10 text-sky-600 dark:text-sky-300 ring-1 ring-sky-500/30',
+          meta: profile.isVerified
+            ? 'Verified'
+            : verifyRequest?.status === 'pending'
+              ? 'Pending'
+              : verifyRequest?.status === 'rejected'
+                ? 'Rejected'
+                : undefined,
+          metaClass: profile.isVerified
+            ? 'text-sky-600 dark:text-sky-300'
+            : verifyRequest?.status === 'pending'
+              ? 'text-amber-600 dark:text-amber-300'
+              : 'text-rose-600 dark:text-rose-300',
+          onClick: () => {
+            setVFeedback(null);
+            openModal('verify');
+          },
+        },
+        {
+          key: 'bio',
+          title: 'Update Bio',
+          subtitle: 'Stylish color & font profile bio (50 chars)',
+          icon: <Sparkles className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-pink-500/22 to-rose-500/10 text-pink-600 dark:text-pink-300 ring-1 ring-pink-500/30',
+          meta:
+            bioRequest?.status === 'pending'
+              ? 'Pending'
+              : bioRequest?.status === 'rejected'
+                ? 'Rejected'
+                : undefined,
+          metaClass:
+            bioRequest?.status === 'pending'
+              ? 'text-amber-600 dark:text-amber-300'
+              : 'text-rose-600 dark:text-rose-300',
+          onClick: () => {
+            setBioFeedback(null);
+            openModal('bio');
+          },
+        },
+      ],
     },
     {
-      key: 'shop',
-      title: 'Shop & Frames',
-      subtitle: 'Unlock avatar frames & crowns using Coins',
-      icon: <ShoppingBag className="w-5 h-5" />,
-      badge: `${userCoins} Coins`,
-      badgeTone: 'amber',
-      onClick: () => {
-        setShopFeedback(null);
-        openModal('shop');
-      },
-    },
-    {
-      key: 'poster',
-      title: 'MVP Winner Poster',
-      subtitle: 'Create & share HD victory story poster',
-      icon: <Trophy className="w-5 h-5" />,
-      onClick: () => openModal('poster'),
-    },
-    {
-      key: 'verify',
-      title: 'Get Verified Badge',
-      subtitle: profile.isVerified
-        ? `Verified ${profile.verifiedType === 'creator' ? 'Creator' : 'Player'} active`
-        : 'Apply as Player or Content Creator (YT/TikTok)',
-      icon: <ShieldCheck className="w-5 h-5" />,
-      badge: profile.isVerified
-        ? 'Verified ✓'
-        : verifyRequest?.status === 'pending'
-          ? 'Pending'
-          : verifyRequest?.status === 'rejected'
-            ? 'Rejected'
-            : undefined,
-      badgeTone: profile.isVerified
-        ? 'emerald'
-        : verifyRequest?.status === 'pending'
-          ? 'amber'
-          : 'rose',
-      onClick: () => {
-        setVFeedback(null);
-        openModal('verify');
-      },
-    },
-    {
-      key: 'level',
-      title: 'View Level',
-      subtitle: `${levelInfo.currentLabel} · ${levelInfo.pct}% progress`,
-      icon: <Award className="w-5 h-5" />,
-      onClick: () => openModal('level'),
-    },
-    {
-      key: 'referral',
-      title: 'Refer & Earn 5%',
-      subtitle: `${referredFriends.length} referred · ৳${Number(profile.referralEarnings || 0).toLocaleString()} earned`,
-      icon: <Gift className="w-5 h-5" />,
-      onClick: () => openModal('referral'),
-    },
-    {
-      key: 'sound',
-      title: 'Sound Effects',
-      subtitle: soundOn ? 'UI, join, coin & room alert sounds ON' : 'All app sounds muted',
-      icon: soundOn ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />,
-      badge: soundOn ? 'ON' : 'OFF',
-      badgeTone: soundOn ? 'emerald' : 'rose',
-      onClick: () => setSoundEnabled(!soundOn),
-    },
-    {
-      key: 'leaderboard',
-      title: 'Leaderboard',
-      subtitle: 'See top ranking players',
-      icon: <BarChart3 className="w-5 h-5" />,
-      onClick: () => onNavigateLeaderboard?.(),
-    },
-    {
-      key: 'developer',
-      title: 'Developer Profile',
-      subtitle: 'About the developer & contact links',
-      icon: <Code2 className="w-5 h-5" />,
-      onClick: () => openModal('developer'),
+      heading: 'Arena & Preferences',
+      rows: [
+        {
+          key: 'leaderboard',
+          title: 'Leaderboard',
+          subtitle: 'View top ranked players',
+          icon: <BarChart3 className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-indigo-500/22 to-blue-500/10 text-indigo-600 dark:text-indigo-300 ring-1 ring-indigo-500/30',
+          onClick: () => onNavigateLeaderboard?.(),
+        },
+        {
+          key: 'sound',
+          title: 'Sound Effects',
+          subtitle: soundOn ? 'Alerts, coin & UI sounds enabled' : 'All app sounds muted',
+          icon: soundOn ? <Volume2 className="w-[18px] h-[18px]" /> : <VolumeX className="w-[18px] h-[18px]" />,
+          iconWrapClass: soundOn
+            ? 'bg-gradient-to-br from-teal-500/22 to-emerald-500/10 text-teal-600 dark:text-teal-300 ring-1 ring-teal-500/30'
+            : 'bg-slate-200/80 dark:bg-white/[0.06] text-slate-500 dark:text-white/50 ring-1 ring-slate-300 dark:ring-white/10',
+          isToggle: true,
+          toggleOn: soundOn,
+          onClick: () => setSoundEnabled(!soundOn),
+        },
+        {
+          key: 'developer',
+          title: 'Developer Profile',
+          subtitle: 'About the developer & support links',
+          icon: <Code2 className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-slate-200/75 dark:bg-white/[0.07] text-slate-700 dark:text-slate-300 ring-1 ring-slate-300/80 dark:ring-white/12',
+          onClick: () => openModal('developer'),
+        },
+      ],
     },
   ];
 
   return (
-    <div className="max-w-lg mx-auto space-y-5 pb-6">
-      {/* Centered Clean Profile Hero with RGB Lighting Ring */}
-      <section className="flex flex-col items-center text-center pt-3 space-y-3">
+    <div className="max-w-lg mx-auto space-y-5 pb-8">
+      {/* Centered Clean Profile Hero with Upgraded Pro RGB Lighting */}
+      <section className="flex flex-col items-center text-center pt-4 space-y-3">
         <div className="relative">
           <AvatarFrameWrap frameId={equippedFrameId} size="lg">
-            <div className="relative z-10 w-24 h-24 rounded-full overflow-hidden bg-[#0a1210] flex items-center justify-center ring-2 ring-[#040807]">
+            <div className="w-[96px] h-[96px] rounded-full overflow-hidden bg-slate-100 dark:bg-[#08100f] flex items-center justify-center ring-2 ring-white dark:ring-[#040807]">
               {profile.photoURL && !avatarFailed ? (
                 <img
                   src={profile.photoURL}
@@ -986,7 +1027,7 @@ export function ProfileView({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <UserIcon className="w-10 h-10 text-emerald-400/80" />
+                <UserIcon className="w-10 h-10 text-emerald-500/80 dark:text-emerald-400/80" />
               )}
             </div>
           </AvatarFrameWrap>
@@ -994,14 +1035,14 @@ export function ProfileView({
             type="button"
             onClick={() => openModal('edit')}
             aria-label="Edit profile and photo"
-            className="absolute bottom-0 right-0 z-20 w-8 h-8 rounded-full bg-emerald-500 border-2 border-[#040807] text-[#040807] flex items-center justify-center hover:bg-emerald-400 transition-colors cursor-pointer shadow-lg"
+            className="absolute bottom-0 right-0 z-20 w-8 h-8 rounded-full bg-emerald-500 border-2 border-white dark:border-[#040807] text-white dark:text-[#040807] flex items-center justify-center hover:brightness-110 transition-transform active:scale-95 cursor-pointer shadow-md"
           >
             <Camera className="w-3.5 h-3.5" />
           </button>
         </div>
 
         <div className="space-y-1 max-w-full px-2">
-          <h1 className="text-2xl font-extrabold text-white tracking-tight inline-flex items-center justify-center gap-1.5 max-w-full">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight inline-flex items-center justify-center gap-1.5 max-w-full">
             <span className="truncate">{profile.displayName}</span>
             <VerifiedBadge
               isVerified={profile.isVerified}
@@ -1019,45 +1060,46 @@ export function ProfileView({
           )}
         </div>
 
-        {/* Followers & Following Counters */}
-        <div className="flex items-center justify-center gap-3 pt-0.5">
+        {/* Clean Unboxed Followers · Following Row */}
+        <div className="flex items-center justify-center gap-4 text-xs pt-0.5">
           <button
             type="button"
             onClick={() => onNavigateFriends?.()}
-            className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#090d0c]/90 border border-white/10 hover:border-emerald-400/45 transition-colors inline-flex items-center gap-1.5 text-xs cursor-pointer"
+            className="hover:opacity-80 transition-opacity inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <span className="font-extrabold text-white tabular-nums">{followersCount}</span>
-            <span className="text-white/60 font-semibold">Followers</span>
+            <span className="font-bold text-slate-900 dark:text-white tabular-nums">{followersCount}</span>
+            <span className="text-slate-500 dark:text-white/55 font-medium">Followers</span>
           </button>
+          <span className="w-px h-3.5 bg-slate-300 dark:bg-white/15" aria-hidden="true" />
           <button
             type="button"
             onClick={() => onNavigateFriends?.()}
-            className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#090d0c]/90 border border-white/10 hover:border-cyan-400/45 transition-colors inline-flex items-center gap-1.5 text-xs cursor-pointer"
+            className="hover:opacity-80 transition-opacity inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <span className="font-extrabold text-white tabular-nums">{followingCount}</span>
-            <span className="text-white/60 font-semibold">Following</span>
+            <span className="font-bold text-slate-900 dark:text-white tabular-nums">{followingCount}</span>
+            <span className="text-slate-500 dark:text-white/55 font-medium">Following</span>
           </button>
         </div>
 
-        {/* Side-by-side ID + Edit Profile Action Pills */}
-        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-0.5">
+        {/* Sleek ID Copy + Edit Profile Controls */}
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
           <button
             type="button"
             onClick={copyPlayerCode}
-            className="min-h-[40px] px-4 py-2 rounded-full bg-[#0c1110] border border-white/15 hover:border-emerald-400/50 text-xs font-bold text-white/90 inline-flex items-center gap-2 transition-colors cursor-pointer tabular-nums"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 text-xs font-semibold text-slate-700 dark:text-white/90 inline-flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer tabular-nums shadow-sm dark:shadow-none"
           >
             <span>ID #{profile.playerCode}</span>
             {copiedUid ? (
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <Check className="w-3.5 h-3.5 text-emerald-500" />
             ) : (
-              <Copy className="w-3.5 h-3.5 text-emerald-400" />
+              <Copy className="w-3.5 h-3.5 text-slate-400 dark:text-white/50" />
             )}
           </button>
 
           <button
             type="button"
             onClick={() => openModal('edit')}
-            className="min-h-[40px] px-4 py-2 rounded-full bg-emerald-500/12 border border-emerald-400/45 hover:bg-emerald-500/20 text-xs font-bold text-emerald-300 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 text-white dark:text-[#040807] hover:brightness-110 text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer shadow-sm"
           >
             <Edit3 className="w-3.5 h-3.5" />
             <span>Edit Profile</span>
@@ -1065,25 +1107,25 @@ export function ProfileView({
         </div>
       </section>
 
-      {/* Prominent Available Balance + Quick Withdraw / Deposit Buttons (immediately visible on Profile) */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-[#090d0c]/95 border border-emerald-400/60 shadow-[0_0_28px_-10px_rgba(16,185,129,0.5)] space-y-3.5">
-        <div className="flex items-center justify-between gap-3">
+      {/* Refined Balance Card with Quick Withdraw & Deposit */}
+      <section className="p-5 rounded-2xl bg-white dark:bg-[#0b1110] border border-slate-200/80 dark:border-white/[0.08] shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)] dark:shadow-[0_12px_32px_-16px_rgba(0,0,0,0.75)] space-y-4">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300/80">
-              <Wallet className="w-3.5 h-3.5 text-emerald-400" />
-              <span>AVAILABLE BALANCE</span>
+            <div className="text-[11px] font-medium text-slate-500 dark:text-white/55">
+              Available balance
             </div>
-            <div className="text-3xl font-extrabold text-white tabular-nums mt-0.5">
-              ৳{profile.walletBalance.toLocaleString()}{' '}
-              <span className="text-xs font-semibold text-emerald-200/70">BDT</span>
+            <div className="text-3xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight mt-0.5">
+              ৳{profile.walletBalance.toLocaleString()}
+              <span className="ml-1.5 text-xs font-medium text-slate-400 dark:text-white/45">BDT</span>
             </div>
           </div>
           <button
             type="button"
             onClick={() => openModal('wallet')}
-            className="min-h-[34px] px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 hover:border-emerald-400/40 text-[11px] font-bold text-emerald-200 cursor-pointer whitespace-nowrap"
+            className="min-h-[36px] px-3 rounded-lg text-xs font-semibold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/10 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
           >
-            History
+            <span>History</span>
+            <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
@@ -1095,7 +1137,7 @@ export function ProfileView({
               setWAmount(String(Math.max(minWithdrawal, Number(wAmount) || minWithdrawal)));
               openModal('withdraw');
             }}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.3)]"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-500 text-white dark:text-[#040807] text-xs font-bold hover:brightness-110 transition-all active:scale-[0.98] inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
           >
             <ArrowUpRight className="w-4 h-4" />
             <span>Withdraw</span>
@@ -1103,93 +1145,113 @@ export function ProfileView({
           <button
             type="button"
             onClick={onNavigateDeposit}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 hover:border-emerald-400/50 text-white text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 hover:bg-slate-200/70 dark:hover:bg-white/[0.12] text-slate-900 dark:text-white text-xs font-bold transition-all active:scale-[0.98] inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
+            <ArrowDownLeft className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <span>Deposit</span>
           </button>
         </div>
       </section>
 
-      {/* Compact 3-Column Stat Strip */}
-      <section className="grid grid-cols-3 gap-2.5">
-        <div className="p-3.5 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-center space-y-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50">
-            MATCHES
+      {/* Clean Hairline-Separated 3-Column Stats Strip */}
+      <section className="rounded-2xl bg-white dark:bg-[#0b1110] border border-slate-200/80 dark:border-white/[0.08] shadow-sm dark:shadow-none grid grid-cols-3 divide-x divide-slate-200/75 dark:divide-white/[0.07]">
+        <div className="py-3.5 px-2 text-center space-y-0.5">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+            Matches
           </div>
-          <div className="text-xl font-extrabold text-white tabular-nums">
+          <div className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">
             {profile.matchesPlayed}
           </div>
         </div>
 
-        <div className="p-3.5 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-center space-y-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50">
-            WINS/KILLS
+        <div className="py-3.5 px-2 text-center space-y-0.5">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+            Wins / Kills
           </div>
-          <div className="text-lg font-extrabold text-white tabular-nums">
-            {profile.wins}W·{profile.kills}K
+          <div className="text-base font-bold text-slate-900 dark:text-white tabular-nums">
+            {profile.wins}W · {profile.kills}K
           </div>
         </div>
 
-        <div className="p-3.5 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-center space-y-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50">
-            TOTAL WON
+        <div className="py-3.5 px-2 text-center space-y-0.5">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-white/50">
+            Total won
           </div>
-          <div className="text-xl font-extrabold text-emerald-400 tabular-nums">
+          <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
             ৳{profile.totalEarned.toLocaleString()}
           </div>
         </div>
       </section>
 
-      {/* Grouped Menu List Card (matching screenshot) */}
-      <section className="rounded-3xl bg-[#090d0c]/90 border border-white/10 overflow-hidden divide-y divide-white/[0.07]">
-        {menuRows.map((row) => (
-          <button
-            key={row.key}
-            type="button"
-            onClick={row.onClick}
-            className="w-full px-4 py-4 flex items-center gap-3.5 text-left hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors cursor-pointer"
-          >
-            <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-emerald-300 shrink-0">
-              {row.icon}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[15px] font-bold text-white truncate">
-                  {row.title}
-                </span>
-                {row.badge && (
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold shrink-0 ${
-                      row.badgeTone === 'amber'
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-400/35'
-                        : row.badgeTone === 'rose'
-                          ? 'bg-rose-500/20 text-rose-300 border border-rose-400/35'
-                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
-                    }`}
+      {/* Categorized Premium Menu Sections */}
+      <div className="space-y-4">
+        {menuGroups.map((group) => (
+          <section key={group.heading} className="space-y-1.5">
+            <h2 className="px-1.5 text-[11px] font-semibold tracking-wide text-slate-500 dark:text-white/45">
+              {group.heading}
+            </h2>
+            <div className="rounded-2xl bg-white dark:bg-[#0b1110] border border-slate-200/80 dark:border-white/[0.08] shadow-[0_4px_20px_-14px_rgba(15,23,42,0.12)] dark:shadow-none overflow-hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
+              {group.rows.map((row) => (
+                <button
+                  key={row.key}
+                  type="button"
+                  onClick={row.onClick}
+                  className="w-full px-4 py-3.5 flex items-center gap-3.5 text-left hover:bg-slate-50 dark:hover:bg-white/[0.035] active:bg-slate-100/80 dark:active:bg-white/[0.06] transition-all cursor-pointer group"
+                >
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95 ${row.iconWrapClass}`}
                   >
-                    {row.badge}
-                  </span>
-                )}
-              </div>
-              <div className="text-xs text-white/50 truncate mt-0.5">
-                {row.subtitle}
-              </div>
+                    {row.icon}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[14px] font-semibold text-slate-900 dark:text-white truncate leading-snug">
+                      {row.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-white/45 truncate mt-0.5 leading-snug">
+                      {row.subtitle}
+                    </div>
+                  </div>
+                  {row.isToggle ? (
+                    <span
+                      aria-hidden="true"
+                      className={`w-11 h-6 rounded-full p-0.5 inline-flex items-center transition-colors shrink-0 ${
+                        row.toggleOn
+                          ? 'bg-emerald-500 justify-end'
+                          : 'bg-slate-300 dark:bg-white/15 justify-start'
+                      }`}
+                    >
+                      <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+                    </span>
+                  ) : (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {row.meta && (
+                        <span
+                          className={`text-[11px] font-semibold whitespace-nowrap ${
+                            row.metaClass || 'text-slate-500 dark:text-white/55'
+                          }`}
+                        >
+                          {row.meta}
+                        </span>
+                      )}
+                      <ChevronRight className="w-4 h-4 text-slate-400 dark:text-white/30 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                    </div>
+                  )}
+                </button>
+              ))}
             </div>
-            <ChevronRight className="w-4 h-4 text-white/35 shrink-0" />
-          </button>
+          </section>
         ))}
-      </section>
+      </div>
 
-      {/* Bottom Full-Width Logout Button (matching screenshot) */}
+      {/* Bottom Clean Logout Action */}
       {onSignOut && (
         <button
           type="button"
           onClick={onSignOut}
-          className="w-full min-h-[54px] rounded-2xl bg-rose-950/30 border border-rose-500/35 hover:bg-rose-900/40 hover:border-rose-400/60 text-rose-300 text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          className="w-full min-h-[50px] rounded-2xl bg-white dark:bg-rose-500/[0.08] border border-rose-200 dark:border-rose-500/25 hover:bg-rose-50 dark:hover:bg-rose-500/[0.14] text-rose-600 dark:text-rose-300 text-sm font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.985] cursor-pointer shadow-sm dark:shadow-none"
         >
           <LogOut className="w-4 h-4" />
-          <span>Logout</span>
+          <span>Log out</span>
         </button>
       )}
 

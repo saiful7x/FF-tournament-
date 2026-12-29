@@ -18,6 +18,7 @@ export function AmbientLighting({
     neon_lime: ['bg-lime-500/18', 'bg-teal-400/14', 'bg-lime-600/15'],
     obsidian_rose: ['bg-pink-500/18', 'bg-rose-400/14', 'bg-pink-600/15'],
     cobalt_stealth: ['bg-indigo-500/18', 'bg-sky-400/14', 'bg-indigo-600/15'],
+    pure_white: ['bg-blue-200/20', 'bg-sky-100/25', 'bg-slate-200/20'],
   };
   const [c1, c2, c3] = glowColors[theme] || glowColors.emerald_ops;
 
@@ -25,7 +26,7 @@ export function AmbientLighting({
     <div
       aria-hidden="true"
       className={`fixed inset-0 pointer-events-none z-0 overflow-hidden transition-opacity duration-300 ${
-        isDark ? 'opacity-100' : 'opacity-45'
+        theme === 'pure_white' ? 'opacity-25' : isDark ? 'opacity-100' : 'opacity-45'
       }`}
     >
       <div className={`absolute -top-32 -left-24 w-[480px] h-[480px] rounded-full ${c1} blur-[140px]`} />

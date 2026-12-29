@@ -15,6 +15,7 @@ const RAIN_PALETTES: Record<
   neon_lime: { fade: 'rgba(5, 9, 3, 0.16)', bright: '#BEF264', primary: '#84CC16', lightFade: 'rgba(246, 251, 240, 0.2)', lightPrimary: '#65A30D' },
   obsidian_rose: { fade: 'rgba(10, 4, 8, 0.16)', bright: '#F9A8D4', primary: '#EC4899', lightFade: 'rgba(255, 244, 249, 0.2)', lightPrimary: '#DB2777' },
   cobalt_stealth: { fade: 'rgba(4, 5, 13, 0.16)', bright: '#A5B4FC', primary: '#6366F1', lightFade: 'rgba(243, 244, 255, 0.2)', lightPrimary: '#4F46E5' },
+  pure_white: { fade: 'rgba(243, 245, 249, 0.24)', bright: '#60A5FA', primary: '#2563EB', lightFade: 'rgba(243, 245, 249, 0.28)', lightPrimary: '#2563EB' },
 };
 
 export function BinaryRain({

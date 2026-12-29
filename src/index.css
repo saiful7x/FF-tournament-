@@ -279,6 +279,46 @@
   --theme-accent-2: #38bdf8;
 }
 
+:root[data-theme="pure_white"] {
+  --color-emerald-50: #eff6ff;
+  --color-emerald-100: #dbeafe;
+  --color-emerald-200: #bfdbfe;
+  --color-emerald-300: #93c5fd;
+  --color-emerald-400: #60a5fa;
+  --color-emerald-500: #2563eb;
+  --color-emerald-600: #1d4ed8;
+  --color-emerald-700: #1e40af;
+  --color-emerald-900: #1e3a8a;
+  --color-emerald-950: #172554;
+  --color-cyan-200: #bae6fd;
+  --color-cyan-300: #7dd3fc;
+  --color-cyan-400: #38bdf8;
+  --color-cyan-500: #0284c7;
+  --theme-bg: #f3f5f9;
+  --theme-text: #0f172a;
+  --theme-grid-rgba: transparent;
+  --theme-panel-bg: #ffffff;
+  --theme-panel-border: rgba(15, 23, 42, 0.08);
+  --theme-panel-inset: rgba(255, 255, 255, 0.9);
+  --theme-subpanel-bg: #f8fafc;
+  --theme-subpanel-border: rgba(15, 23, 42, 0.07);
+  --theme-scroll-thumb: #cbd5e1;
+  --theme-scroll-hover: #2563eb;
+  --theme-accent: #2563eb;
+  --theme-accent-2: #0284c7;
+  color-scheme: light;
+}
+
+:root[data-theme="pure_white"] .cyber-grid-bg {
+  background-image: none;
+  background-color: #f3f5f9;
+}
+
+:root[data-theme="pure_white"] .bg-emerald-500,
+:root[data-theme="pure_white"] .bg-gradient-to-r.from-emerald-500 {
+  color: #ffffff !important;
+}
+
 /* ==================== WHITE / LIGHT MODE SYSTEM ==================== */
 /* Triggered whenever Dark Theme is turned OFF (html does not have .dark) */
 
@@ -328,6 +368,11 @@
 :root:not(.dark) .bg-\[\#040807\]\/90,
 :root:not(.dark) .bg-\[\#050C0A\],
 :root:not(.dark) .bg-\[\#030706\]\/95,
+:root:not(.dark) .bg-\[\#070b0a\],
+:root:not(.dark) .bg-\[\#090d0c\]\/90,
+:root:not(.dark) .bg-\[\#090d0c\]\/95,
+:root:not(.dark) .bg-\[\#0a1210\],
+:root:not(.dark) .bg-\[\#0c1110\],
 :root:not(.dark) .bg-black\/30,
 :root:not(.dark) .bg-black\/45,
 :root:not(.dark) .bg-black\/55,
@@ -335,7 +380,7 @@
 :root:not(.dark) .bg-black\/65,
 :root:not(.dark) .bg-black\/75,
 :root:not(.dark) .bg-black\/80 {
-  background-color: rgba(248, 250, 252, 0.96) !important;
+  background-color: rgba(255, 255, 255, 0.98) !important;
 }
 
 /* Keep modal backdrop dim (not solid white) */
@@ -615,65 +660,164 @@
   }
 }
 
+@keyframes rgb-spin-reverse {
+  0% {
+    transform: rotate(360deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes rgb-aura-pulse {
+  0%, 100% {
+    opacity: 0.58;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes rgb-orbit-dot {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==================== SIGNATURE PRO RGB AVATAR RING ==================== */
+/* Multi-layer plasma bezel: breathing bloom + primary specular sweep + counter-trace */
+
 .rgb-avatar-ring {
   position: relative;
   border-radius: 9999px;
-  padding: 3.5px;
+  padding: 4px;
   overflow: hidden;
   isolation: isolate;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .rgb-avatar-ring::before {
   content: '';
   position: absolute;
-  inset: -45%;
+  inset: -50%;
   background: conic-gradient(
     from 0deg,
-    #ff004c,
-    #ff7a00,
+    #ff0055,
+    #ff6b00,
     #ffe600,
-    #00ff85,
-    #00e5ff,
+    #ffffff 12%,
+    #00ff9d,
+    #00e1ff,
     #3b82f6,
+    #ffffff 62%,
     #a855f7,
-    #ff00c8,
-    #ff004c
+    #ff00cc,
+    #ff0055
   );
-  animation: rgb-spin 3.2s linear infinite;
+  animation: rgb-spin 2.8s linear infinite;
   z-index: 0;
+}
+
+.rgb-avatar-ring::after {
+  content: '';
+  position: absolute;
+  inset: -50%;
+  background: conic-gradient(
+    from 180deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.78) 18deg,
+    transparent 44deg,
+    transparent 180deg,
+    rgba(0, 247, 255, 0.65) 198deg,
+    transparent 230deg
+  );
+  mix-blend-mode: screen;
+  animation: rgb-spin-reverse 4.2s linear infinite;
+  z-index: 1;
 }
 
 .rgb-avatar-glow {
   position: absolute;
-  inset: -6px;
+  inset: -9px;
   border-radius: 9999px;
   overflow: hidden;
-  filter: blur(14px);
-  opacity: 0.72;
+  filter: blur(16px) saturate(1.45);
   pointer-events: none;
   z-index: -1;
+  animation: rgb-aura-pulse 3.6s ease-in-out infinite;
 }
 
 .rgb-avatar-glow::before {
   content: '';
   position: absolute;
-  inset: -45%;
+  inset: -50%;
   background: conic-gradient(
     from 0deg,
-    #ff004c,
+    #ff0055,
     #ff7a00,
     #ffe600,
-    #00ff85,
-    #00e5ff,
+    #00ff9d,
+    #00e1ff,
     #3b82f6,
     #a855f7,
-    #ff00c8,
-    #ff004c
+    #ff00cc,
+    #ff0055
   );
-  animation: rgb-spin 3.2s linear infinite;
+  animation: rgb-spin 2.8s linear infinite;
 }
 
-/* Unlockable Profile Shop Avatar Frames */
+:root:not(.dark) .rgb-avatar-glow {
+  filter: blur(13px) saturate(1.25);
+  opacity: 0.42;
+}
+
+/* Orbital specular spark ring wrapper */
+.frame-orbit-spark {
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 15;
+  animation: rgb-orbit-dot 3.8s linear infinite;
+}
+
+.frame-orbit-spark::before,
+.frame-orbit-spark::after {
+  content: '';
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow:
+    0 0 8px 2px rgba(255, 255, 255, 0.95),
+    0 0 14px 4px var(--spark-tint, #22d3ee);
+}
+
+.frame-orbit-spark::before {
+  top: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.frame-orbit-spark::after {
+  bottom: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4.5px;
+  height: 4.5px;
+  opacity: 0.85;
+}
+
+/* ==================== UNLOCKABLE PRO SHOP AVATAR FRAMES ==================== */
+
 .frame-ring-gold,
 .frame-ring-cyber,
 .frame-ring-inferno,
@@ -684,9 +828,13 @@
   border-radius: 9999px;
   padding: 4px;
   overflow: hidden;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .frame-ring-gold::before,
@@ -697,9 +845,32 @@
 .frame-ring-crown::before {
   content: '';
   position: absolute;
-  inset: -45%;
-  animation: rgb-spin 3.4s linear infinite;
+  inset: -50%;
+  animation: rgb-spin 3.1s linear infinite;
   z-index: 0;
+}
+
+.frame-ring-gold::after,
+.frame-ring-cyber::after,
+.frame-ring-inferno::after,
+.frame-ring-royal::after,
+.frame-ring-diamond::after,
+.frame-ring-crown::after {
+  content: '';
+  position: absolute;
+  inset: -50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.82) 16deg,
+    transparent 42deg,
+    transparent 180deg,
+    rgba(255, 255, 255, 0.45) 196deg,
+    transparent 224deg
+  );
+  mix-blend-mode: overlay;
+  animation: rgb-spin-reverse 4.5s linear infinite;
+  z-index: 1;
 }
 
 .frame-glow-gold,
@@ -709,13 +880,23 @@
 .frame-glow-diamond,
 .frame-glow-crown {
   position: absolute;
-  inset: -6px;
+  inset: -9px;
   border-radius: 9999px;
   overflow: hidden;
-  filter: blur(14px);
-  opacity: 0.7;
+  filter: blur(16px) saturate(1.4);
   pointer-events: none;
   z-index: -1;
+  animation: rgb-aura-pulse 3.6s ease-in-out infinite;
+}
+
+:root:not(.dark) .frame-glow-gold,
+:root:not(.dark) .frame-glow-cyber,
+:root:not(.dark) .frame-glow-inferno,
+:root:not(.dark) .frame-glow-royal,
+:root:not(.dark) .frame-glow-diamond,
+:root:not(.dark) .frame-glow-crown {
+  filter: blur(12px) saturate(1.2);
+  opacity: 0.42;
 }
 
 .frame-glow-gold::before,
@@ -726,33 +907,84 @@
 .frame-glow-crown::before {
   content: '';
   position: absolute;
-  inset: -45%;
-  animation: rgb-spin 3.4s linear infinite;
+  inset: -50%;
+  animation: rgb-spin 3.1s linear infinite;
 }
 
 .frame-ring-gold::before,
 .frame-glow-gold::before {
-  background: conic-gradient(from 0deg, #92400e, #f59e0b, #fef08a, #d97706, #fde047, #92400e);
+  background: conic-gradient(
+    from 0deg,
+    #78350f,
+    #d97706,
+    #fde047,
+    #ffffff 22%,
+    #f59e0b,
+    #b45309,
+    #fef08a,
+    #78350f
+  );
 }
 
 .frame-ring-cyber::before,
 .frame-glow-cyber::before {
-  background: conic-gradient(from 0deg, #0284c7, #22d3ee, #e0f2fe, #2563eb, #06b6d4, #0284c7);
+  background: conic-gradient(
+    from 0deg,
+    #0369a1,
+    #06b6d4,
+    #22d3ee,
+    #ffffff 18%,
+    #3b82f6,
+    #6366f1,
+    #67e8f9,
+    #0369a1
+  );
 }
 
 .frame-ring-inferno::before,
 .frame-glow-inferno::before {
-  background: conic-gradient(from 0deg, #7f1d1d, #ef4444, #f97316, #fde047, #dc2626, #7f1d1d);
+  background: conic-gradient(
+    from 0deg,
+    #7f1d1d,
+    #dc2626,
+    #f97316,
+    #fde047 22%,
+    #ffffff 26%,
+    #fb923c,
+    #ef4444,
+    #7f1d1d
+  );
 }
 
 .frame-ring-royal::before,
 .frame-glow-royal::before {
-  background: conic-gradient(from 0deg, #4c1d95, #a855f7, #f472b6, #e879f9, #7c3aed, #4c1d95);
+  background: conic-gradient(
+    from 0deg,
+    #3b0764,
+    #7c3aed,
+    #c084fc,
+    #ffffff 20%,
+    #ec4899,
+    #a855f7,
+    #f472b6,
+    #3b0764
+  );
 }
 
 .frame-ring-diamond::before,
 .frame-glow-diamond::before {
-  background: conic-gradient(from 0deg, #0ea5e9, #e0f2fe, #67e8f9, #ffffff, #38bdf8, #0ea5e9);
+  background: conic-gradient(
+    from 0deg,
+    #0284c7,
+    #bae6fd,
+    #ffffff 18%,
+    #38bdf8,
+    #e0f2fe,
+    #0ea5e9,
+    #ffffff 74%,
+    #0284c7
+  );
+  animation-duration: 2.5s;
 }
 
 .frame-ring-crown::before,
@@ -761,13 +993,15 @@
     from 0deg,
     #f59e0b,
     #fef08a,
+    #ffffff 12%,
     #f43f5e,
     #a855f7,
     #22d3ee,
+    #ffffff 62%,
     #facc15,
     #f59e0b
   );
-  animation-duration: 2.6s;
+  animation-duration: 2.3s;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -778,18 +1012,33 @@
   .splash-orbit,
   .splash-shimmer,
   .rgb-avatar-ring::before,
+  .rgb-avatar-ring::after,
+  .rgb-avatar-glow,
   .rgb-avatar-glow::before,
+  .frame-orbit-spark,
   .frame-ring-gold::before,
+  .frame-ring-gold::after,
+  .frame-glow-gold,
   .frame-glow-gold::before,
   .frame-ring-cyber::before,
+  .frame-ring-cyber::after,
+  .frame-glow-cyber,
   .frame-glow-cyber::before,
   .frame-ring-inferno::before,
+  .frame-ring-inferno::after,
+  .frame-glow-inferno,
   .frame-glow-inferno::before,
   .frame-ring-royal::before,
+  .frame-ring-royal::after,
+  .frame-glow-royal,
   .frame-glow-royal::before,
   .frame-ring-diamond::before,
+  .frame-ring-diamond::after,
+  .frame-glow-diamond,
   .frame-glow-diamond::before,
   .frame-ring-crown::before,
+  .frame-ring-crown::after,
+  .frame-glow-crown,
   .frame-glow-crown::before {
     animation: none;
   }

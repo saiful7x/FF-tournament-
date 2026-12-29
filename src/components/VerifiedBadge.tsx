@@ -70,20 +70,42 @@ export function AvatarFrameWrap({
   children: React.ReactNode;
 }) {
   const frame = getShopFrame(frameId);
-  const padClass = size === 'sm' ? 'p-[2px]' : size === 'md' ? 'p-[3px]' : 'p-[4px]';
+  const padClass = size === 'sm' ? 'p-[2.5px]' : size === 'md' ? 'p-[3.5px]' : 'p-[4.5px]';
   const showGlow = size !== 'sm';
-  const crownSize = size === 'sm' ? 'w-3.5 h-3.5 -top-2' : size === 'md' ? 'w-5 h-5 -top-3' : 'w-7 h-7 -top-4';
+  const showOrbitSpark = size === 'lg';
+  const crownSize = size === 'sm' ? 'w-3.5 h-3.5 -top-2' : size === 'md' ? 'w-5 h-5 -top-3.5' : 'w-7 h-7 -top-4';
+  const sparkTintMap: Record<string, string> = {
+    rgb: '#22d3ee',
+    gold: '#fde047',
+    cyber: '#38bdf8',
+    inferno: '#fb923c',
+    royal: '#e879f9',
+    diamond: '#bae6fd',
+    crown: '#facc15',
+  };
+  const sparkTint = sparkTintMap[frame.id] || '#22d3ee';
 
   return (
     <div className="relative inline-flex shrink-0">
       {showGlow && <div className={frame.glowClass} aria-hidden="true" />}
+      {showOrbitSpark && (
+        <div
+          className="frame-orbit-spark"
+          style={{ '--spark-tint': sparkTint } as React.CSSProperties}
+          aria-hidden="true"
+        />
+      )}
       {frame.hasCrown && (
         <Crown
           aria-hidden="true"
-          className={`${crownSize} absolute left-1/2 -translate-x-1/2 z-20 text-amber-300 fill-amber-400 drop-shadow-[0_2px_6px_rgba(251,191,36,0.75)]`}
+          className={`${crownSize} absolute left-1/2 -translate-x-1/2 z-20 text-amber-300 fill-amber-400 drop-shadow-[0_2px_8px_rgba(251,191,36,0.9)]`}
         />
       )}
-      <div className={`${frame.ringClass} ${padClass}`}>{children}</div>
+      <div className={`${frame.ringClass} ${padClass}`}>
+        <div className="relative z-10 rounded-full overflow-hidden flex items-center justify-center">
+          {children}
+        </div>
+      </div>
     </div>
   );
 }

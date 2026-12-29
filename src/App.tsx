@@ -138,6 +138,7 @@ function loadInitialDarkMode(initialCfg: AppConfig): boolean {
   } catch {
     // Ignore
   }
+  if (initialCfg.appTheme === 'pure_white') return false;
   return initialCfg.appDarkMode !== false;
 }
 

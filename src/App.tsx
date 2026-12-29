@@ -1246,8 +1246,12 @@ export default function App() {
             profile={profile}
             email={firebaseUser.email || ''}
             transactions={transactions}
+            paymentMethods={paymentMethods}
+            followersCount={followerRecords.length}
+            followingCount={followingRecords.length}
             appConfig={appConfig}
             onNavigateDeposit={() => navigateTab('deposit')}
+            onNavigateFriends={() => navigateTab('friends')}
             onNavigateLeaderboard={() => navigateTab('leaderboard')}
             onSignOut={() => void handleGlobalSignOut()}
           />

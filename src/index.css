@@ -606,13 +606,82 @@
   animation: splash-shimmer 1.8s ease-in-out infinite;
 }
 
+@keyframes rgb-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.rgb-avatar-ring {
+  position: relative;
+  border-radius: 9999px;
+  padding: 3.5px;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.rgb-avatar-ring::before {
+  content: '';
+  position: absolute;
+  inset: -45%;
+  background: conic-gradient(
+    from 0deg,
+    #ff004c,
+    #ff7a00,
+    #ffe600,
+    #00ff85,
+    #00e5ff,
+    #3b82f6,
+    #a855f7,
+    #ff00c8,
+    #ff004c
+  );
+  animation: rgb-spin 3.2s linear infinite;
+  z-index: 0;
+}
+
+.rgb-avatar-glow {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  overflow: hidden;
+  filter: blur(14px);
+  opacity: 0.72;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.rgb-avatar-glow::before {
+  content: '';
+  position: absolute;
+  inset: -45%;
+  background: conic-gradient(
+    from 0deg,
+    #ff004c,
+    #ff7a00,
+    #ffe600,
+    #00ff85,
+    #00e5ff,
+    #3b82f6,
+    #a855f7,
+    #ff00c8,
+    #ff004c
+  );
+  animation: rgb-spin 3.2s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cursor-blink,
   .ring-3d-a,
   .ring-3d-b,
   .float-3d,
   .splash-orbit,
-  .splash-shimmer {
+  .splash-shimmer,
+  .rgb-avatar-ring::before,
+  .rgb-avatar-glow::before {
     animation: none;
   }
 }

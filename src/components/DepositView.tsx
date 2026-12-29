@@ -126,7 +126,7 @@ const METHOD_VISUALS: Record<
   },
 };
 
-function PaymentLogo({
+export function PaymentLogo({
   method,
   logoUrl,
   size = 'md',

@@ -57,21 +57,29 @@ import {
   BioColorId,
   BioFontId,
   BioRequest,
+  GATEWAY_METHODS_META,
+  GatewayMethodId,
   getBioColorClass,
   getBioFontStyle,
   normalizeExternalTelegramUrl,
+  PaymentMethodConfig,
   ReferralRecord,
   sanitizeDisplayImageUrl,
   TransactionRecord,
   UserProfile,
 } from '../lib/types';
+import { PaymentLogo } from './DepositView';
 
 interface ProfileViewProps {
   profile: UserProfile;
   email: string;
   transactions: TransactionRecord[];
+  paymentMethods?: PaymentMethodConfig[];
+  followersCount?: number;
+  followingCount?: number;
   appConfig: AppConfig;
   onNavigateDeposit: () => void;
+  onNavigateFriends?: () => void;
   onNavigateLeaderboard?: () => void;
   onSignOut?: () => void;
 }
@@ -203,12 +211,24 @@ export function ProfileView({
   profile,
   email,
   transactions,
+  paymentMethods = [],
+  followersCount = 0,
+  followingCount = 0,
   appConfig,
   onNavigateDeposit,
+  onNavigateFriends,
   onNavigateLeaderboard,
   onSignOut,
 }: ProfileViewProps) {
   const [activeModal, setActiveModal] = useState<ProfileModalKey>(null);
+
+  const methodLogoMap = useMemo(() => {
+    const map = new Map<GatewayMethodId, string | undefined>();
+    for (const pm of paymentMethods) {
+      map.set(pm.id, pm.logoUrl);
+    }
+    return map;
+  }, [paymentMethods]);
 
   const minWithdrawal = Math.max(10, Math.round(Number(appConfig.minWithdrawal ?? 50)));
   const dailyLimitCount = Math.max(0, Math.round(Number(appConfig.dailyWithdrawLimitCount ?? 0)));
@@ -701,27 +721,30 @@ export function ProfileView({
 
   return (
     <div className="max-w-lg mx-auto space-y-5 pb-6">
-      {/* Centered Clean Profile Hero */}
-      <section className="flex flex-col items-center text-center pt-2 space-y-3">
+      {/* Centered Clean Profile Hero with RGB Lighting Ring */}
+      <section className="flex flex-col items-center text-center pt-3 space-y-3">
         <div className="relative">
-          <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-emerald-400/55 bg-[#0a1210] flex items-center justify-center shadow-[0_0_32px_rgba(16,185,129,0.2)]">
-            {profile.photoURL && !avatarFailed ? (
-              <img
-                src={profile.photoURL}
-                alt={profile.displayName}
-                referrerPolicy="no-referrer"
-                onError={() => setAvatarFailed(true)}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <UserIcon className="w-10 h-10 text-emerald-400/80" />
-            )}
+          <div className="rgb-avatar-glow" aria-hidden="true" />
+          <div className="rgb-avatar-ring">
+            <div className="relative z-10 w-24 h-24 rounded-full overflow-hidden bg-[#0a1210] flex items-center justify-center ring-2 ring-[#040807]">
+              {profile.photoURL && !avatarFailed ? (
+                <img
+                  src={profile.photoURL}
+                  alt={profile.displayName}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <UserIcon className="w-10 h-10 text-emerald-400/80" />
+              )}
+            </div>
           </div>
           <button
             type="button"
             onClick={() => openModal('edit')}
             aria-label="Edit profile and photo"
-            className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-emerald-500 border-2 border-[#040807] text-[#040807] flex items-center justify-center hover:bg-emerald-400 transition-colors cursor-pointer shadow-lg"
+            className="absolute bottom-0 right-0 z-20 w-8 h-8 rounded-full bg-emerald-500 border-2 border-[#040807] text-[#040807] flex items-center justify-center hover:bg-emerald-400 transition-colors cursor-pointer shadow-lg"
           >
             <Camera className="w-3.5 h-3.5" />
           </button>
@@ -741,8 +764,28 @@ export function ProfileView({
           )}
         </div>
 
+        {/* Followers & Following Counters */}
+        <div className="flex items-center justify-center gap-3 pt-0.5">
+          <button
+            type="button"
+            onClick={() => onNavigateFriends?.()}
+            className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#090d0c]/90 border border-white/10 hover:border-emerald-400/45 transition-colors inline-flex items-center gap-1.5 text-xs cursor-pointer"
+          >
+            <span className="font-extrabold text-white tabular-nums">{followersCount}</span>
+            <span className="text-white/60 font-semibold">Followers</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateFriends?.()}
+            className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#090d0c]/90 border border-white/10 hover:border-cyan-400/45 transition-colors inline-flex items-center gap-1.5 text-xs cursor-pointer"
+          >
+            <span className="font-extrabold text-white tabular-nums">{followingCount}</span>
+            <span className="text-white/60 font-semibold">Following</span>
+          </button>
+        </div>
+
         {/* Side-by-side ID + Edit Profile Action Pills */}
-        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-0.5">
           <button
             type="button"
             onClick={copyPlayerCode}
@@ -767,44 +810,77 @@ export function ProfileView({
         </div>
       </section>
 
-      {/* 2x2 Stat Grid (matching attached clean screenshot) */}
-      <section className="grid grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={() => openModal('wallet')}
-          className="p-4 rounded-2xl bg-[#090d0c]/95 border border-emerald-400/70 shadow-[0_0_24px_-8px_rgba(16,185,129,0.5)] text-left space-y-2 hover:bg-[#0d1412] transition-colors cursor-pointer"
-        >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/70 leading-tight">
-            BDT BALANCE
+      {/* Prominent Available Balance + Quick Withdraw / Deposit Buttons (immediately visible on Profile) */}
+      <section className="p-4 sm:p-5 rounded-2xl bg-[#090d0c]/95 border border-emerald-400/60 shadow-[0_0_28px_-10px_rgba(16,185,129,0.5)] space-y-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300/80">
+              <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+              <span>AVAILABLE BALANCE</span>
+            </div>
+            <div className="text-3xl font-extrabold text-white tabular-nums mt-0.5">
+              ৳{profile.walletBalance.toLocaleString()}{' '}
+              <span className="text-xs font-semibold text-emerald-200/70">BDT</span>
+            </div>
           </div>
-          <div className="text-2xl font-extrabold text-emerald-400 tabular-nums">
-            ৳{profile.walletBalance.toLocaleString()}
-          </div>
-        </button>
-
-        <div className="p-4 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-left space-y-2">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50 leading-tight">
-            WINS &amp; KILLS
-          </div>
-          <div className="text-xl font-extrabold text-white tabular-nums">
-            {profile.wins}W · {profile.kills}K
-          </div>
+          <button
+            type="button"
+            onClick={() => openModal('wallet')}
+            className="min-h-[34px] px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 hover:border-emerald-400/40 text-[11px] font-bold text-emerald-200 cursor-pointer whitespace-nowrap"
+          >
+            History
+          </button>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-left space-y-2">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50 leading-tight">
-            TOTAL MATCHES
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setWFeedback(null);
+              setWAmount(String(Math.max(minWithdrawal, Number(wAmount) || minWithdrawal)));
+              openModal('withdraw');
+            }}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-500 text-[#040807] text-xs font-extrabold hover:bg-emerald-400 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.3)]"
+          >
+            <ArrowUpRight className="w-4 h-4" />
+            <span>Withdraw</span>
+          </button>
+          <button
+            type="button"
+            onClick={onNavigateDeposit}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 hover:border-emerald-400/50 text-white text-xs font-extrabold transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
+            <span>Deposit</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Compact 3-Column Stat Strip */}
+      <section className="grid grid-cols-3 gap-2.5">
+        <div className="p-3.5 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-center space-y-1">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50">
+            MATCHES
           </div>
-          <div className="text-2xl font-extrabold text-white tabular-nums">
+          <div className="text-xl font-extrabold text-white tabular-nums">
             {profile.matchesPlayed}
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-left space-y-2">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50 leading-tight">
+        <div className="p-3.5 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-center space-y-1">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50">
+            WINS/KILLS
+          </div>
+          <div className="text-lg font-extrabold text-white tabular-nums">
+            {profile.wins}W·{profile.kills}K
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-2xl bg-[#090d0c]/90 border border-white/10 text-center space-y-1">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-white/50">
             TOTAL WON
           </div>
-          <div className="text-2xl font-extrabold text-white tabular-nums">
+          <div className="text-xl font-extrabold text-emerald-400 tabular-nums">
             ৳{profile.totalEarned.toLocaleString()}
           </div>
         </div>
@@ -1021,19 +1097,27 @@ export function ProfileView({
                       className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0 flex items-center gap-2.5">
-                        <div
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                            isCredit
-                              ? 'bg-emerald-500/15 text-emerald-400'
-                              : 'bg-white/10 text-white/75'
-                          }`}
-                        >
-                          {isCredit ? (
-                            <ArrowDownLeft className="w-4 h-4" />
-                          ) : (
-                            <ArrowUpRight className="w-4 h-4" />
-                          )}
-                        </div>
+                        {(['bkash', 'nagad', 'rocket', 'binance', 'upi'] as string[]).includes(tx.method) ? (
+                          <PaymentLogo
+                            method={tx.method as GatewayMethodId}
+                            logoUrl={methodLogoMap.get(tx.method as GatewayMethodId)}
+                            size="md"
+                          />
+                        ) : (
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              isCredit
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : 'bg-white/10 text-white/75'
+                            }`}
+                          >
+                            {isCredit ? (
+                              <ArrowDownLeft className="w-4 h-4" />
+                            ) : (
+                              <ArrowUpRight className="w-4 h-4" />
+                            )}
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <div className="font-bold text-white capitalize truncate">
                             {tx.type.replace(/_/g, ' ')}
@@ -1112,23 +1196,34 @@ export function ProfileView({
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <span className="text-xs font-semibold text-emerald-100/80">Method</span>
-            <div className="grid grid-cols-3 gap-2">
-              {(['bkash', 'nagad', 'rocket'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setWMethod(m)}
-                  className={`min-h-[42px] rounded-xl text-xs font-bold uppercase border cursor-pointer transition-colors ${
-                    wMethod === m
-                      ? 'bg-emerald-500 text-[#040807] border-emerald-400'
-                      : 'bg-white/5 border-white/10 text-emerald-100 hover:border-emerald-400/40'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
+          <div className="space-y-2">
+            <span className="text-xs font-semibold text-emerald-100/80">Select Gateway</span>
+            <div className="grid grid-cols-3 gap-2.5">
+              {(['bkash', 'nagad', 'rocket'] as const).map((m) => {
+                const meta = GATEWAY_METHODS_META.find((g) => g.id === m);
+                const selected = wMethod === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setWMethod(m)}
+                    className={`min-h-[82px] p-2.5 rounded-2xl border flex flex-col items-center justify-center gap-2 transition-all cursor-pointer ${
+                      selected
+                        ? m === 'bkash'
+                          ? 'bg-pink-500/15 border-pink-400 shadow-[0_0_20px_rgba(236,72,153,0.3)] text-white'
+                          : m === 'nagad'
+                            ? 'bg-orange-500/15 border-orange-400 shadow-[0_0_20px_rgba(249,115,22,0.3)] text-white'
+                            : 'bg-purple-500/15 border-purple-400 shadow-[0_0_20px_rgba(168,85,247,0.3)] text-white'
+                        : 'bg-white/[0.04] border-white/10 text-emerald-100/80 hover:border-emerald-400/40'
+                    }`}
+                  >
+                    <PaymentLogo method={m} logoUrl={methodLogoMap.get(m)} size="md" />
+                    <span className="text-[11px] font-extrabold">
+                      {meta?.shortTag || m.toUpperCase()}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

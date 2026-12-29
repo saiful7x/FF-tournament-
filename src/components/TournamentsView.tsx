@@ -352,7 +352,7 @@ export function TournamentsView({
       const started = hasMatchStarted(t, nowMs);
       if (statusFilter === 'upcoming' && started) return false;
       if (statusFilter === 'live' && !started) return false;
-      if (statusFilter === 'free' && t.entryFee > 0) return false;
+      if (statusFilter === 'free' && (t.entryCurrency === 'coin' || t.entryFee > 0)) return false;
       return true;
     });
   }, [tournaments, selectedSubMode, statusFilter, nowMs]);
@@ -984,6 +984,9 @@ export function TournamentsView({
                 const isJoined = Boolean(myJoinedMap[t.id]);
                 const isFull = t.joinedCount >= t.maxSlots;
                 const isMatchStarted = hasMatchStarted(t, nowMs);
+                const isCoinMatch = t.entryCurrency === 'coin';
+                const coinFee = Math.max(0, Math.round(Number(t.entryCoinFee || 0)));
+                const isFreeMatch = !isCoinMatch && t.entryFee === 0;
                 const thumbSrc = sanitizeDisplayImageUrl(t.imageUrl, subMeta.imageUrl);
 
                 return (
@@ -1020,9 +1023,15 @@ export function TournamentsView({
                                   : `Time: ${startTimeText}`}
                               </span>
                             </span>
-                            {t.entryFee === 0 && (
+                            {isFreeMatch && (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-extrabold text-emerald-300 tracking-wide">
                                 FREE ENTRY
+                              </span>
+                            )}
+                            {isCoinMatch && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/55 text-[10px] font-extrabold text-amber-300 tracking-wide">
+                                <CoinIcon className="w-3 h-3" />
+                                {coinFee} COINS
                               </span>
                             )}
                             {(t.coinsPerKill ?? 1) > 0 && (
@@ -1073,8 +1082,8 @@ export function TournamentsView({
                             <div className="text-[8px] sm:text-[9px] uppercase text-white/55 font-semibold leading-tight">
                               FEE
                             </div>
-                            <div className={`text-[11px] sm:text-xs font-extrabold tabular-nums leading-tight whitespace-nowrap ${t.entryFee === 0 ? 'text-emerald-300' : 'text-white'}`}>
-                              {t.entryFee === 0 ? 'FREE' : `${t.entryFee} TK`}
+                            <div className={`text-[11px] sm:text-xs font-extrabold tabular-nums leading-tight whitespace-nowrap ${isFreeMatch ? 'text-emerald-300' : isCoinMatch ? 'text-amber-300' : 'text-white'}`}>
+                              {isCoinMatch ? `${coinFee} COINS` : isFreeMatch ? 'FREE' : `${t.entryFee} TK`}
                             </div>
                           </div>
                         </div>
@@ -1183,7 +1192,7 @@ export function TournamentsView({
                             >
                               <Rocket className="w-4 h-4 shrink-0" />
                               <span className="truncate">
-                                {t.entryFee === 0 ? 'Join Free' : 'Join Now'}
+                                {isCoinMatch ? `Join (${coinFee} Coins)` : isFreeMatch ? 'Join Free' : 'Join Now'}
                               </span>
                             </button>
                           )}
@@ -1399,6 +1408,13 @@ function MatchInteractionOverlay({
 
   const subMeta = SUB_MODE_META[resolveTournamentSubMode(tournament)];
   const matchNumber = getTournamentMatchNumber(tournament);
+  const isCoinMatch = tournament.entryCurrency === 'coin';
+  const coinFee = Math.max(0, Math.round(Number(tournament.entryCoinFee || 0)));
+  const isFreeMatch = !isCoinMatch && tournament.entryFee === 0;
+  const userCoins = Math.max(0, Math.round(Number(profile.coins || 0)));
+  const hasEnoughJoinBalance = isCoinMatch
+    ? userCoins >= coinFee
+    : profile.walletBalance >= tournament.entryFee;
 
   const myRegistration = useMemo(
     () => registrations.find((r) => r.uid === profile.uid) || null,
@@ -1529,9 +1545,11 @@ function MatchInteractionOverlay({
         setJoinError('Please enter both your Free Fire In-Game Name (IGN) and FF UID.');
         return;
       }
-      if (profile.walletBalance < tournament.entryFee) {
+      if (!hasEnoughJoinBalance) {
         setJoinError(
-          `Insufficient balance (৳${profile.walletBalance}). Need ৳${tournament.entryFee} to join.`
+          isCoinMatch
+            ? `পর্যাপ্ত কয়েন নেই (${userCoins} Coins)। জয়েন করতে ${coinFee} Coins প্রয়োজন।`
+            : `Insufficient balance (৳${profile.walletBalance}). Need ৳${tournament.entryFee} to join.`
         );
         return;
       }
@@ -1569,9 +1587,13 @@ function MatchInteractionOverlay({
       setJoinStep(1);
       return;
     }
-    if (profile.walletBalance < tournament.entryFee) {
+    if (!hasEnoughJoinBalance) {
       playSound('error');
-      setJoinError('Insufficient wallet balance. Please deposit funds first.');
+      setJoinError(
+        isCoinMatch
+          ? `পর্যাপ্ত কয়েন নেই। এই ম্যাচে জয়েন করতে ${coinFee} Coins প্রয়োজন।`
+          : 'Insufficient wallet balance. Please deposit funds first.'
+      );
       return;
     }
     if (tournament.joinedCount >= tournament.maxSlots) {
@@ -1588,7 +1610,10 @@ function MatchInteractionOverlay({
       const slotRef = doc(db, 'tournaments', tournament.id, 'slots', String(selectedSlot));
       const regRef = doc(db, 'tournaments', tournament.id, 'registrations', profile.uid);
 
-      const nextBalance = Number((profile.walletBalance - tournament.entryFee).toFixed(2));
+      const nextBalance = isCoinMatch
+        ? profile.walletBalance
+        : Number((profile.walletBalance - tournament.entryFee).toFixed(2));
+      const nextCoins = isCoinMatch ? Math.max(0, userCoins - coinFee) : userCoins;
       const activeIdSet = new Set(
         tournaments
           .filter((t) => t.status === 'upcoming' || t.status === 'live')
@@ -1600,7 +1625,7 @@ function MatchInteractionOverlay({
       const nextActiveMatchIds = [...prevActiveIds, tournament.id].slice(-20);
 
       batch.update(userRef, {
-        walletBalance: nextBalance,
+        ...(isCoinMatch ? { coins: nextCoins } : { walletBalance: nextBalance }),
         matchesPlayed: increment(1),
         lastMatchId: tournament.id,
         activeMatchIds: nextActiveMatchIds,
@@ -1630,7 +1655,7 @@ function MatchInteractionOverlay({
         ffUid: ffUid.trim(),
         partnerIgn: partnerIgn.trim(),
         slotNumber: selectedSlot,
-        entryPaid: tournament.entryFee,
+        entryPaid: isCoinMatch ? 0 : tournament.entryFee,
         placement: 0,
         kills: 0,
         prizeWon: 0,
@@ -1639,7 +1664,7 @@ function MatchInteractionOverlay({
         updatedAt: serverTimestamp(),
       });
 
-      if (tournament.entryFee > 0) {
+      if (!isCoinMatch && tournament.entryFee > 0) {
         const txId = generateSafeId('tx');
         batch.set(doc(db, 'transactions', txId), {
           id: txId,
@@ -2005,7 +2030,7 @@ function MatchInteractionOverlay({
     const isMatchStarted = hasMatchStarted(tournament, nowMs);
     const canJoinNow =
       !isMatchStarted && tournament.joinedCount < tournament.maxSlots;
-    const hasEnoughBalance = profile.walletBalance >= tournament.entryFee;
+    const hasEnoughBalance = hasEnoughJoinBalance;
 
     return (
       <div
@@ -2056,7 +2081,7 @@ function MatchInteractionOverlay({
                 <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
                   <div className="text-[10px] text-white/55">Entry Fee</div>
                   <div className="text-xs font-extrabold text-white tabular-nums mt-0.5">
-                    ৳{tournament.entryFee}
+                    {isCoinMatch ? `${coinFee} COINS` : isFreeMatch ? 'FREE' : `৳${tournament.entryFee}`}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white/5 border border-white/10">
@@ -2077,7 +2102,9 @@ function MatchInteractionOverlay({
                 <div className="space-y-2.5 pt-1">
                   {!hasEnoughBalance && (
                     <div className="p-2.5 rounded-xl bg-red-950/50 border border-red-500/35 text-[11px] text-red-200">
-                      জয়েন করতে আপনার ওয়ালেটে ৳{tournament.entryFee} প্রয়োজন (বর্তমান ব্যালেন্স: ৳{profile.walletBalance.toLocaleString()})।
+                      {isCoinMatch
+                        ? `জয়েন করতে আপনার ${coinFee} Coins প্রয়োজন (বর্তমান কয়েন: ${userCoins})।`
+                        : `জয়েন করতে আপনার ওয়ালেটে ৳${tournament.entryFee} প্রয়োজন (বর্তমান ব্যালেন্স: ৳${profile.walletBalance.toLocaleString()})।`}
                     </div>
                   )}
                   <button
@@ -2088,7 +2115,7 @@ function MatchInteractionOverlay({
                     <Rocket className="w-4 h-4" />
                     <span>এখনই ম্যাচে জয়েন করুন</span>
                   </button>
-                  {!hasEnoughBalance && (
+                  {!hasEnoughBalance && !isCoinMatch && (
                     <button
                       type="button"
                       onClick={onNavigateDeposit}
@@ -2239,7 +2266,7 @@ function MatchInteractionOverlay({
                   <span>Entry Fee</span>
                 </div>
                 <div className="text-sm font-extrabold text-white mt-0.5 tabular-nums">
-                  {tournament.entryFee} TK
+                  {isCoinMatch ? `${coinFee} COINS` : isFreeMatch ? 'FREE' : `${tournament.entryFee} TK`}
                 </div>
               </div>
             </div>
@@ -2469,7 +2496,7 @@ function MatchInteractionOverlay({
               <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
               <div className="flex-1 space-y-1.5">
                 <div>{joinError}</div>
-                {profile.walletBalance < tournament.entryFee && (
+                {!isCoinMatch && profile.walletBalance < tournament.entryFee && (
                   <button
                     type="button"
                     onClick={onNavigateDeposit}
@@ -2613,16 +2640,25 @@ function MatchInteractionOverlay({
                   </div>
                   <div>
                     <div className="text-[11px] uppercase tracking-wider text-white/60 font-semibold">
-                      YOUR BALANCE
+                      {isCoinMatch ? 'YOUR COINS' : 'YOUR BALANCE'}
                     </div>
                     <div className="text-xl font-extrabold text-white tabular-nums mt-0.5">
-                      {profile.walletBalance}{' '}
-                      <span className="text-sm text-emerald-400 font-bold">TK</span>
+                      {isCoinMatch ? (
+                        <>
+                          {userCoins}{' '}
+                          <span className="text-sm text-amber-400 font-bold">COINS</span>
+                        </>
+                      ) : (
+                        <>
+                          {profile.walletBalance}{' '}
+                          <span className="text-sm text-emerald-400 font-bold">TK</span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                {profile.walletBalance < tournament.entryFee && (
+                {!isCoinMatch && profile.walletBalance < tournament.entryFee && (
                   <button
                     type="button"
                     onClick={onNavigateDeposit}
@@ -2682,13 +2718,17 @@ function MatchInteractionOverlay({
               <div className="flex justify-between py-1 border-t border-emerald-500/20 pt-2">
                 <span className="text-white/65">Entry Fee</span>
                 <span className="text-amber-300 font-extrabold tabular-nums">
-                  ৳{tournament.entryFee}
+                  {isCoinMatch ? `${coinFee} COINS` : isFreeMatch ? 'FREE' : `৳${tournament.entryFee}`}
                 </span>
               </div>
               <div className="flex justify-between py-1">
-                <span className="text-white/65">Remaining Balance After Join</span>
+                <span className="text-white/65">
+                  {isCoinMatch ? 'Remaining Coins After Join' : 'Remaining Balance After Join'}
+                </span>
                 <span className="text-emerald-300 font-extrabold tabular-nums">
-                  ৳{Math.max(0, Number((profile.walletBalance - tournament.entryFee).toFixed(2)))}
+                  {isCoinMatch
+                    ? `${Math.max(0, userCoins - coinFee)} Coins`
+                    : `৳${Math.max(0, Number((profile.walletBalance - tournament.entryFee).toFixed(2)))}`}
                 </span>
               </div>
             </div>
@@ -2716,9 +2756,11 @@ function MatchInteractionOverlay({
               {joining
                 ? 'LOCKING SLOT...'
                 : joinStep === 4
-                  ? tournament.entryFee === 0
-                    ? 'CONFIRM & JOIN FREE'
-                    : `CONFIRM & JOIN (৳${tournament.entryFee})`
+                  ? isCoinMatch
+                    ? `CONFIRM & JOIN (${coinFee} COINS)`
+                    : isFreeMatch
+                      ? 'CONFIRM & JOIN FREE'
+                      : `CONFIRM & JOIN (৳${tournament.entryFee})`
                   : 'PROCEED'}
             </span>
             {!joining && joinStep < 4 && <ChevronRight className="w-4 h-4 stroke-[2.5]" />}

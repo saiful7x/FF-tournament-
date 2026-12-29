@@ -2332,6 +2332,7 @@ export function ProfileView({
         profile={profile}
         transactions={transactions}
         appTitle={appConfig.splashTitle || 'FF TOUR'}
+        appLogoUrl={appConfig.appLogoUrl}
         onClose={() => setActiveModal(null)}
       />
     </div>

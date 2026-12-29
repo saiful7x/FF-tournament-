@@ -18,6 +18,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Copy,
   ExternalLink,
   Headphones,
@@ -32,6 +33,7 @@ import {
   TicketCheck,
   X,
 } from 'lucide-react';
+import { getApiUrl } from '../lib/api';
 import { useBackHandler } from '../lib/backNavigation';
 import { db, generateSafeId, handleFirestoreError, OperationType } from '../lib/firebase';
 import { playSound } from '../lib/sound';
@@ -344,24 +346,32 @@ export function SupportCenterModal({
         .slice(-12)
         .map((m) => ({ role: m.role, text: m.text }));
 
-      const res = await fetch('/api/support/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: apiMessages,
-          faqs: activeFaqs.slice(0, 15).map((f) => ({
-            question: f.question,
-            answer: f.answer,
-          })),
-          context: {
-            playerName: profile.displayName,
-            walletBalance: profile.walletBalance,
-            minWithdrawal: appConfig.minWithdrawal ?? 50,
-            coinsPerKillDefault: appConfig.coinsPerKillDefault ?? 1,
-            supportTelegram: supportTelegramHandle,
-          },
-        }),
-      });
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 16000);
+      let res: Response;
+      try {
+        res = await fetch(getApiUrl('/api/support/chat'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            messages: apiMessages,
+            faqs: activeFaqs.slice(0, 15).map((f) => ({
+              question: f.question,
+              answer: f.answer,
+            })),
+            context: {
+              playerName: profile.displayName,
+              walletBalance: profile.walletBalance,
+              minWithdrawal: appConfig.minWithdrawal ?? 50,
+              coinsPerKillDefault: appConfig.coinsPerKillDefault ?? 1,
+              supportTelegram: supportTelegramHandle,
+            },
+          }),
+        });
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
 
       const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
@@ -473,6 +483,9 @@ export function SupportCenterModal({
         subject,
         category,
         status: 'open',
+        connectionState: 'waiting',
+        assignedAdminUid: '',
+        assignedAdminName: '',
         ...(summary ? { aiSummary: summary } : {}),
         lastMessage: cleanOpening.slice(0, 400),
         lastSenderRole: 'user',
@@ -497,14 +510,16 @@ export function SupportCenterModal({
 
       setEscalateBanner(
         supportTelegramHandle
-          ? `আপনার টিকেটটি সফলভাবে অ্যাডমিনের কাছে পাঠানো হয়েছে! দ্রুত রিপ্লাই পেতে টেলিগ্রামে (${supportTelegramHandle}) মেসেজ দিতে পারেন।`
-          : 'আপনার টিকেটটি সফলভাবে অ্যাডমিনের কাছে পাঠানো হয়েছে! অ্যাডমিন এখানেই সরাসরি রিপ্লাই দেবেন।'
+          ? `লাইভ অ্যাডমিন কানেক্ট রিকোয়েস্ট পাঠানো হয়েছে! অ্যাডমিন এক্সেপ্ট করা মাত্রই এখানে চ্যাট শুরু হবে। দ্রুত রিপ্লাই পেতে টেলিগ্রামে (${supportTelegramHandle}) মেসেজ দিতে পারেন।`
+          : 'লাইভ অ্যাডমিন কানেক্ট রিকোয়েস্ট পাঠানো হয়েছে! সাপোর্ট অ্যাডমিন রিকোয়েস্ট এক্সেপ্ট করা মাত্রই এখানে আপনার ইনবক্স চালু হবে।'
       );
       setSelectedTicketId(ticketId);
       setTab('tickets');
     } catch (err) {
-      setTicketFeedback('টিকেট ওপেন করা যায়নি। দয়া করে আবার চেষ্টা করুন।');
-      handleFirestoreError(err, OperationType.WRITE, 'supportTickets');
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      console.error('Support escalate failed:', msg);
+      setTicketFeedback('অ্যাডমিনের সাথে কানেক্ট রিকোয়েস্ট পাঠানো যায়নি। ইন্টারনেট চেক করে আবার চেষ্টা করুন।');
+      playSound('error');
     } finally {
       setEscalating(false);
     }
@@ -536,6 +551,9 @@ export function SupportCenterModal({
         subject: cleanSubject,
         category: newCategory,
         status: 'open',
+        connectionState: 'waiting',
+        assignedAdminUid: '',
+        assignedAdminName: '',
         lastMessage: cleanBody.slice(0, 400),
         lastSenderRole: 'user',
         unreadForAdmin: 1,
@@ -848,6 +866,12 @@ export function SupportCenterModal({
               <div ref={aiBottomRef} />
             </div>
 
+            {ticketFeedback && (
+              <div className="mx-3 mb-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-400/40 text-[11px] text-rose-700 dark:text-rose-200 shrink-0">
+                {ticketFeedback}
+              </div>
+            )}
+
             {/* Subtle persistent handoff bar once conversation starts */}
             {(userTurnCount >= 1 || hasSuggestedEscalation) && (
               <div className="px-3 py-2 border-t border-slate-200 dark:border-white/10 bg-slate-100/80 dark:bg-[#07110e] flex items-center justify-between gap-2 shrink-0">
@@ -1074,6 +1098,22 @@ export function SupportCenterModal({
             ) : (
               <>
                 <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-slate-50/60 dark:bg-[#050b09]">
+                  {selectedTicket.connectionState === 'connected' && selectedTicket.assignedAdminName ? (
+                    <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-400/35 flex items-center gap-2 text-[11px] text-emerald-800 dark:text-emerald-200 font-bold">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                      <span>
+                        কানেক্টেড: সাপোর্ট অ্যাডমিন {selectedTicket.assignedAdminName} আপনার সাথে আছেন
+                      </span>
+                    </div>
+                  ) : selectedTicket.status !== 'closed' && selectedTicket.status !== 'resolved' ? (
+                    <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/35 flex items-center gap-2 text-[11px] text-amber-800 dark:text-amber-200 font-semibold">
+                      <Clock className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+                      <span>
+                        অ্যাডমিনের কাছে রিকোয়েস্ট পাঠানো হয়েছে — এক্সেপ্ট করা মাত্রই এখানে রিপ্লাই পাবেন
+                      </span>
+                    </div>
+                  ) : null}
+
                   {supportTelegramHandle && (
                     <div className="px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200 dark:border-sky-400/25 flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-sky-800 dark:text-sky-200 font-semibold truncate">
@@ -1093,6 +1133,15 @@ export function SupportCenterModal({
                   )}
 
                   {ticketMessages.map((m) => {
+                    if (m.senderRole === 'system') {
+                      return (
+                        <div key={m.id} className="flex justify-center py-1">
+                          <div className="px-3 py-1.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 border border-emerald-300 dark:border-emerald-400/40 text-[10px] font-bold text-emerald-900 dark:text-emerald-200 text-center max-w-[92%]">
+                            {m.text}
+                          </div>
+                        </div>
+                      );
+                    }
                     const isMine = m.senderRole === 'user';
                     return (
                       <div

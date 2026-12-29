@@ -25,6 +25,7 @@ import {
   Sparkles,
   TicketCheck,
   Trash2,
+  UserCheck,
 } from 'lucide-react';
 import { db, generateSafeId, handleFirestoreError, OperationType } from '../lib/firebase';
 import { playSound } from '../lib/sound';
@@ -161,6 +162,51 @@ export function AdminSupportSection({
     [tickets]
   );
 
+  const handleAcceptTicket = async (ticket: SupportTicket) => {
+    setFeedback(null);
+    try {
+      const msgId = generateSafeId('sys');
+      const notifId = generateSafeId('ntf');
+      const agentName = adminProfile.displayName.slice(0, 50) || 'Support Admin';
+      const noticeText = `অ্যাডমিন ${agentName} আপনার লাইভ সাপোর্ট রিকোয়েস্টটি এক্সেপ্ট করেছেন। এখন সরাসরি এখানে মেসেজ করুন!`;
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'supportTickets', ticket.id), {
+        connectionState: 'connected',
+        assignedAdminUid: adminProfile.uid,
+        assignedAdminName: agentName,
+        acceptedAt: serverTimestamp(),
+        lastMessage: noticeText.slice(0, 400),
+        lastSenderRole: 'system',
+        unreadForAdmin: 0,
+        unreadForUser: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'supportTickets', ticket.id, 'messages', msgId), {
+        id: msgId,
+        ticketId: ticket.id,
+        senderUid: adminProfile.uid,
+        senderName: agentName,
+        senderRole: 'system',
+        text: noticeText,
+        createdAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        targetUid: ticket.uid,
+        title: `Support Connected: ${agentName}`.slice(0, 80),
+        body: noticeText.slice(0, 260),
+        category: 'system',
+        isRead: false,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      playSound('success');
+      setFeedback(`${ticket.displayName}-এর সাথে লাইভ চ্যাট কানেক্ট হয়েছে!`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `supportTickets/${ticket.id}`);
+    }
+  };
+
   const handleReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTicket || replyBusy) return;
@@ -183,6 +229,10 @@ export function AdminSupportSection({
         createdAt: serverTimestamp(),
       });
       batch.update(doc(db, 'supportTickets', selectedTicket.id), {
+        connectionState: 'connected',
+        assignedAdminUid: selectedTicket.assignedAdminUid || adminProfile.uid,
+        assignedAdminName:
+          selectedTicket.assignedAdminName || adminProfile.displayName.slice(0, 50) || 'Support Admin',
         lastMessage: text.slice(0, 400),
         lastSenderRole: 'admin',
         status: 'admin_replied',
@@ -214,6 +264,9 @@ export function AdminSupportSection({
     try {
       await updateDoc(doc(db, 'supportTickets', ticket.id), {
         status: nextStatus,
+        ...(nextStatus === 'closed' || nextStatus === 'resolved'
+          ? { connectionState: 'closed' }
+          : { connectionState: 'waiting' }),
         unreadForAdmin: 0,
         updatedAt: serverTimestamp(),
       });
@@ -506,8 +559,35 @@ export function AdminSupportSection({
                   </div>
                 )}
 
+                {selectedTicket.status !== 'closed' &&
+                  selectedTicket.status !== 'resolved' &&
+                  selectedTicket.connectionState !== 'connected' && (
+                    <div className="mb-3 p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="text-amber-200 font-semibold">
+                        Waiting for live admin acceptance
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleAcceptTicket(selectedTicket)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-500 text-[#040807] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span>Accept &amp; Connect</span>
+                      </button>
+                    </div>
+                  )}
+
                 <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
                   {messages.map((m) => {
+                    if (m.senderRole === 'system') {
+                      return (
+                        <div key={m.id} className="flex justify-center py-1">
+                          <div className="px-3 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-[10px] font-bold text-emerald-200 text-center max-w-[90%]">
+                            {m.text}
+                          </div>
+                        </div>
+                      );
+                    }
                     const isAdmin = m.senderRole === 'admin';
                     return (
                       <div

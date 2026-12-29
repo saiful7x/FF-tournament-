@@ -135,7 +135,32 @@ function getGeminiClient(): GoogleGenAI | null {
   return cachedGeminiClient;
 }
 
+function applySupportCors(req: express.Request, res: express.Response): void {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  const allowedOrigin =
+    !origin ||
+    origin === 'https://localhost' ||
+    origin === 'http://localhost' ||
+    origin.startsWith('http://localhost:') ||
+    origin === 'capacitor://localhost' ||
+    origin.endsWith('.run.app')
+      ? origin || '*'
+      : '';
+  if (allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+}
+
+app.options('/api/support/chat', (req, res) => {
+  applySupportCors(req, res);
+  res.status(204).end();
+});
+
 app.post('/api/support/chat', async (req, res) => {
+  applySupportCors(req, res);
   const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
   if (isSupportChatRateLimited(clientIp)) {
     res.status(429).json({
@@ -147,7 +172,7 @@ app.post('/api/support/chat', async (req, res) => {
   const ai = getGeminiClient();
   if (!ai) {
     res.status(503).json({
-      error: 'AI চ্যাটবট এখনো কনফিগার করা হয়নি। নিচের বাটনে চাপ দিয়ে সরাসরি অ্যাডমিনের সাথে যোগাযোগ করুন।',
+      error: 'AI চ্যাটবট সার্ভার এখনো প্রস্তুত হয়নি। নিচের বাটনে চাপ দিয়ে সরাসরি সাপোর্ট অ্যাডমিনের সাথে কানেক্ট করুন।',
     });
     return;
   }
@@ -210,24 +235,26 @@ app.post('/api/support/chat', async (req, res) => {
     : 0;
 
   const systemInstruction = [
-    'You are the friendly, concise AI Support Assistant for FF TOUR, a Free Fire esports tournament app in Bangladesh.',
-    'Always reply in clear, natural Bengali (matching Banglish/English only if the user insists). Keep replies short: 2-4 crisp sentences max, directly answering the player.',
+    'You are the warm, polite, smart AI Support Assistant for FF TOUR, a Free Fire esports tournament app in Bangladesh.',
+    'Always reply in friendly, natural Bengali (use Banglish/English only if the user explicitly prefers it). Keep replies concise (2-4 crisp sentences), clear, and helpful.',
+    'If the user sends a casual greeting (like "Hlw", "Hi", "Hello", "Assalamu Alaikum", "ভাই"), greet them warmly by name and ask what issue you can help with today — and keep needsAdmin = false!',
     'Important App Info:',
     `- Player name: ${playerName} (Wallet balance: ${walletBalance} BDT)`,
     `- Minimum withdrawal: ${minWithdrawal} BDT (bKash / Nagad / Rocket). Withdrawals are verified by Admin (usually 15-60 mins).`,
     `- Auto Deposit: bKash / Nagad / Rocket / Binance / UPI. Matching TrxIDs auto-approve instantly; unmatched TrxIDs stay pending for Admin review (5-15 mins).`,
     `- Match Room ID & Password: Shown inside "My Matches" / match card 10-15 minutes before start.`,
-    `- Coins per kill default: ${coinsPerKillDefault} coin(s)/kill, credited by Admin after match result payout; coins unlock RGB avatar frames in Profile Shop.`,
+    `- Free Match & Coin Match: Players can join Free Matches for free or using Coins earned from match kills (default ${coinsPerKillDefault} coin/kill) and unlock RGB avatar frames in Profile Shop.`,
     `- Bio & Verified Badge: Both require Admin approval from Profile section.`,
     supportTelegram
       ? `- Admin Telegram for fast reply: ${supportTelegram}`
-      : '- Admin Telegram is not configured yet; advise opening a live Support Ticket.',
+      : '- Admin Telegram is not configured yet; advise connecting to a live Support Admin.',
     safeFaqs ? `\nLive FAQ Knowledge Base:\n${safeFaqs}` : '',
     '\nRules:',
     '- Never ask for passwords, OTPs, bKash PINs, or API keys.',
     '- Never promise manual refunds or confirm payments yourself — explain clearly how Admin checks them.',
-    '- Set needsAdmin to true whenever: (a) the user asks to talk to Admin/human, (b) they say your previous solution did not work / still stuck, (c) a deposit/withdrawal is stuck/rejected/missing, (d) account is banned or match dispute/cheater report requires human review.',
-    '- When needsAdmin is true, politely tell them to tap the "অ্যাডমিনের সাথে কানেক্ট করুন" button below so you can connect them directly to Admin (and share Telegram for fast reply if available).',
+    '- Set needsAdmin to true ONLY when: (a) the user asks to talk to Admin/support staff/human, (b) they say your previous solution did not work / still stuck, (c) a deposit/withdrawal is stuck/rejected/missing, (d) account is banned or match dispute/cheater report requires human review.',
+    '- For greetings or simple questions you can answer directly, set needsAdmin to false.',
+    '- When needsAdmin is true, politely tell them to tap the "অ্যাডমিনের সাথে কানেক্ট করুন" button below so a live Support Admin can accept their request and chat directly.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -250,12 +277,12 @@ app.post('/api/support/chat', async (req, res) => {
           properties: {
             reply: {
               type: 'string',
-              description: 'Short, helpful Bengali support reply (2-4 sentences).',
+              description: 'Short, friendly Bengali support reply (2-4 sentences).',
             },
             needsAdmin: {
               type: 'boolean',
               description:
-                'True when the user needs direct Admin escalation, asks for a human, or reports the bot advice did not solve their issue.',
+                'True ONLY when the user needs direct Admin escalation, asks for a human, or reports the bot advice did not solve their issue.',
             },
             suggestedCategory: {
               type: 'string',
@@ -272,7 +299,18 @@ app.post('/api/support/chat', async (req, res) => {
       store: false,
     });
 
-    const rawText = (interaction.output_text || '').trim();
+    const maybeInteraction = interaction as unknown as {
+      output_text?: string;
+      outputs?: Array<{ type?: string; text?: string }>;
+    };
+    let rawText = (maybeInteraction.output_text || '').trim();
+    if (!rawText && Array.isArray(maybeInteraction.outputs)) {
+      rawText = maybeInteraction.outputs
+        .filter((o) => o && typeof o.text === 'string')
+        .map((o) => o.text || '')
+        .join('\n')
+        .trim();
+    }
     if (!rawText) {
       throw new Error('Empty response from Gemini model.');
     }
@@ -284,7 +322,8 @@ app.post('/api/support/chat', async (req, res) => {
       suggestedSubject?: string;
     };
     try {
-      parsed = JSON.parse(rawText);
+      const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+      parsed = JSON.parse(cleanedJson);
     } catch {
       parsed = {
         reply: rawText.slice(0, 800),
@@ -300,7 +339,7 @@ app.post('/api/support/chat', async (req, res) => {
       : 'other';
 
     res.json({
-      reply: String(parsed.reply || '').trim().slice(0, 900) || 'দুঃখিত, আমি এই মুহূর্তে উত্তর দিতে পারছি না।',
+      reply: String(parsed.reply || '').trim().slice(0, 900) || 'হ্যালো! কীভাবে সাহায্য করতে পারি বলুন।',
       needsAdmin: Boolean(parsed.needsAdmin),
       suggestedCategory: safeCat,
       suggestedSubject: String(parsed.suggestedSubject || 'Support Request').trim().slice(0, 100),

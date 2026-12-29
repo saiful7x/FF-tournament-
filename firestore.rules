@@ -39,6 +39,16 @@ service cloud.firestore {
       );
     }
 
+    function isSupportAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/supportAdmins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/supportAdmins/$(request.auth.uid)).data.enabled == true;
+    }
+
+    function isSupportStaff() {
+      return isAdmin() || isSupportAdmin();
+    }
+
     function isNotBlocked() {
       return isVerified() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
@@ -205,19 +215,21 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'title', 'mode', 'subMode', 'pov', 'matchNumber', 'mapName', 'imageUrl',
-          'entryFee', 'prizePool', 'perKillPrize', 'coinsPerKill', 'prize1st', 'prize2nd', 'prize3rd',
-          'prize4th', 'prize5th', 'maxSlots', 'joinedCount', 'status', 'scheduledAt',
-          'startsAtIso', 'rulesText', 'createdBy', 'createdAt', 'updatedAt'
+          'entryFee', 'entryCurrency', 'entryCoinFee', 'prizePool', 'perKillPrize', 'coinsPerKill',
+          'prize1st', 'prize2nd', 'prize3rd', 'prize4th', 'prize5th', 'maxSlots', 'joinedCount',
+          'status', 'scheduledAt', 'startsAtIso', 'rulesText', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 80 &&
         data.mode in ['br_solo', 'br_duo', 'lone_wolf', 'cs'] &&
-        (!('subMode' in data) || data.subMode in ['br_solo', 'br_duo', 'br_esports', 'cs_4v4', 'cs_1v1', 'cs_headshot', 'lw_1v1', 'lw_2v2', 'lw_lose_to_win', 'lw_headshot', 'tournament_special']) &&
+        (!('subMode' in data) || data.subMode in ['br_solo', 'br_duo', 'br_esports', 'cs_4v4', 'cs_1v1', 'cs_headshot', 'lw_1v1', 'lw_2v2', 'lw_lose_to_win', 'lw_headshot', 'tournament_special', 'free_match']) &&
         (!('pov' in data) || data.pov in ['TPP', 'FPP']) &&
         (!('matchNumber' in data) || (data.matchNumber is string && data.matchNumber.size() <= 20)) &&
         data.mapName is string && data.mapName.size() >= 2 && data.mapName.size() <= 40 &&
         (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
         data.entryFee is number && data.entryFee >= 0 && data.entryFee <= 100000 &&
+        (!('entryCurrency' in data) || data.entryCurrency in ['cash', 'coin']) &&
+        (!('entryCoinFee' in data) || (data.entryCoinFee is number && data.entryCoinFee >= 0 && data.entryCoinFee <= 100000)) &&
         data.prizePool is number && data.prizePool >= 0 && data.prizePool <= 10000000 &&
         data.perKillPrize is number && data.perKillPrize >= 0 && data.perKillPrize <= 10000 &&
         (!('coinsPerKill' in data) || (data.coinsPerKill is number && data.coinsPerKill >= 0 && data.coinsPerKill <= 1000)) &&
@@ -471,6 +483,23 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidSupportAdmin(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'playerCode', 'enabled', 'grantedBy', 'grantedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'playerCode', 'enabled', 'grantedBy', 'grantedAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 &&
+        data.enabled is bool &&
+        isValidId(data.grantedBy) &&
+        data.grantedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidSupportTicket(data) {
       return data.keys().hasAll([
           'id', 'uid', 'playerCode', 'displayName', 'subject', 'category',
@@ -480,7 +509,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'uid', 'playerCode', 'displayName', 'photoURL', 'subject',
           'category', 'status', 'aiSummary', 'lastMessage', 'lastSenderRole',
-          'unreadForAdmin', 'unreadForUser', 'createdAt', 'updatedAt'
+          'unreadForAdmin', 'unreadForUser', 'connectionState', 'assignedAdminUid',
+          'assignedAdminName', 'acceptedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.uid) &&
@@ -492,9 +522,13 @@ service cloud.firestore {
         data.status in ['open', 'admin_replied', 'resolved', 'closed'] &&
         (!('aiSummary' in data) || (data.aiSummary is string && data.aiSummary.size() <= 600)) &&
         data.lastMessage is string && data.lastMessage.size() >= 1 && data.lastMessage.size() <= 400 &&
-        data.lastSenderRole in ['user', 'admin'] &&
+        data.lastSenderRole in ['user', 'admin', 'system'] &&
         data.unreadForAdmin is number && data.unreadForAdmin >= 0 && data.unreadForAdmin <= 1000 &&
         data.unreadForUser is number && data.unreadForUser >= 0 && data.unreadForUser <= 1000 &&
+        (!('connectionState' in data) || data.connectionState in ['waiting', 'connected', 'closed']) &&
+        (!('assignedAdminUid' in data) || (data.assignedAdminUid is string && data.assignedAdminUid.size() <= 128)) &&
+        (!('assignedAdminName' in data) || (data.assignedAdminName is string && data.assignedAdminName.size() <= 50)) &&
+        (!('acceptedAt' in data) || data.acceptedAt is timestamp) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -510,7 +544,7 @@ service cloud.firestore {
         isValidId(data.ticketId) &&
         isValidId(data.senderUid) &&
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
-        data.senderRole in ['user', 'admin'] &&
+        data.senderRole in ['user', 'admin', 'system'] &&
         data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
         data.createdAt is timestamp;
     }
@@ -878,7 +912,7 @@ service cloud.firestore {
                 existsAfter(/databases/$(database)/documents/referrals/$(userId)) &&
                 getAfter(/databases/$(database)/documents/referrals/$(userId)).data.referrerUid == incoming().referredByUid
               ) ||
-              // Action: Atomic tournament join debit
+              // Action: Atomic tournament join debit (supports cash/free AND coin entry)
               (
                 existing().isBlocked == false &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'matchesPlayed', 'lastMatchId', 'activeMatchIds', 'updatedAt']) &&
@@ -887,7 +921,24 @@ service cloud.firestore {
                 !exists(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
                 existsAfter(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
                 incoming().matchesPlayed == existing().matchesPlayed + 1 &&
+                (!('entryCurrency' in get(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)).data) ||
+                  get(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)).data.entryCurrency == 'cash') &&
                 incoming().walletBalance == existing().walletBalance - get(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)).data.entryFee
+              ) ||
+              (
+                existing().isBlocked == false &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'matchesPlayed', 'lastMatchId', 'activeMatchIds', 'updatedAt']) &&
+                'lastMatchId' in incoming() &&
+                isValidId(incoming().lastMatchId) &&
+                !exists(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
+                existsAfter(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
+                incoming().matchesPlayed == existing().matchesPlayed + 1 &&
+                incoming().walletBalance == existing().walletBalance &&
+                'entryCurrency' in get(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)).data &&
+                get(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)).data.entryCurrency == 'coin' &&
+                'coins' in incoming() &&
+                incoming().coins >= 0 &&
+                incoming().coins == (('coins' in existing() ? existing().coins : 0) - ('entryCoinFee' in get(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)).data ? get(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)).data.entryCoinFee : 0))
               ) ||
               // Action: Atomic withdrawal hold
               (
@@ -1087,9 +1138,21 @@ service cloud.firestore {
           get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.joinedCount < get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.maxSlots &&
           incoming().slotNumber <= get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.maxSlots &&
           existsAfter(/databases/$(database)/documents/tournaments/$(tournamentId)/slots/$(string(incoming().slotNumber))) &&
-          incoming().entryPaid == get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.entryFee &&
-          getAfter(/databases/$(database)/documents/tournaments/$(tournamentId)).data.joinedCount == get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.joinedCount + 1 &&
-          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance - get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.entryFee;
+          getAfter(/databases/$(database)/documents/tournaments/$(tournamentId)).data.joinedCount == get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.joinedCount + 1 && (
+            (
+              (!('entryCurrency' in get(/databases/$(database)/documents/tournaments/$(tournamentId)).data) ||
+                get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.entryCurrency == 'cash') &&
+              incoming().entryPaid == get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.entryFee &&
+              getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance - get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.entryFee
+            ) ||
+            (
+              'entryCurrency' in get(/databases/$(database)/documents/tournaments/$(tournamentId)).data &&
+              get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.entryCurrency == 'coin' &&
+              incoming().entryPaid == 0 &&
+              getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance &&
+              getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins == (('coins' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins : 0) - ('entryCoinFee' in get(/databases/$(database)/documents/tournaments/$(tournamentId)).data ? get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.entryCoinFee : 0))
+            )
+          );
 
         allow update: if isValidId(tournamentId) &&
           isValidId(registrationId) &&
@@ -1299,7 +1362,7 @@ service cloud.firestore {
         isValidNotification(incoming()) &&
         incoming().id == notificationId &&
         incoming().createdAt == request.time && (
-          isAdmin() ||
+          isSupportStaff() ||
           (
             isNotBlocked() &&
             incoming().targetUid != request.auth.uid &&
@@ -1465,25 +1528,40 @@ service cloud.firestore {
       );
     }
 
-    // Live FAQ items (publicly readable by signed-in users, managed only by Admin)
+    // Dedicated Support Admins (inbox-only access, zero wallet/tournament/admin powers)
+    match /supportAdmins/{supportAdminId} {
+      allow get: if isValidId(supportAdminId) && isVerified() && (
+        isAdmin() ||
+        request.auth.uid == supportAdminId
+      );
+      allow list: if isAdmin();
+      allow create, update: if isValidId(supportAdminId) &&
+        isAdmin() &&
+        isValidSupportAdmin(incoming()) &&
+        incoming().uid == supportAdminId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(supportAdminId) && isAdmin();
+    }
+
+    // Live FAQ items (publicly readable by signed-in users, managed by Admin or Support Staff)
     match /faqs/{faqId} {
       allow get, list: if isVerified();
       allow create, update: if isValidId(faqId) &&
-        isAdmin() &&
+        isSupportStaff() &&
         isValidFaqItem(incoming()) &&
         incoming().id == faqId &&
         incoming().updatedAt == request.time;
-      allow delete: if isValidId(faqId) && isAdmin();
+      allow delete: if isValidId(faqId) && isSupportStaff();
     }
 
-    // In-App Support Tickets (AI Chat escalation + direct Admin chat)
+    // In-App Support Tickets (AI Chat escalation + live Support Admin request/accept handoff)
     match /supportTickets/{ticketId} {
       allow get: if isValidId(ticketId) && isVerified() && (
-        isAdmin() ||
+        isSupportStaff() ||
         resource.data.uid == request.auth.uid
       );
       allow list: if isVerified() && (
-        isAdmin() ||
+        isSupportStaff() ||
         resource.data.uid == request.auth.uid
       );
 
@@ -1496,6 +1574,7 @@ service cloud.firestore {
         incoming().lastSenderRole == 'user' &&
         incoming().unreadForAdmin == 1 &&
         incoming().unreadForUser == 0 &&
+        (!('connectionState' in incoming()) || incoming().connectionState == 'waiting') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
@@ -1506,7 +1585,7 @@ service cloud.firestore {
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          isAdmin() ||
+          isSupportStaff() ||
           (
             existing().uid == request.auth.uid && (
               // User sends a follow-up message or re-opens their ticket
@@ -1528,10 +1607,11 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow get, list: if isValidId(ticketId) && isVerified() && (
-          isAdmin() ||
+          isSupportStaff() ||
           get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid == request.auth.uid
         );
 
+        // Use getAfter() so creating a ticket + its first message in one atomic batch succeeds!
         allow create: if isValidId(ticketId) &&
           isValidId(messageId) &&
           isVerified() &&
@@ -1540,11 +1620,11 @@ service cloud.firestore {
           incoming().ticketId == ticketId &&
           incoming().senderUid == request.auth.uid &&
           incoming().createdAt == request.time && (
-            (isAdmin() && incoming().senderRole == 'admin') ||
+            (isSupportStaff() && incoming().senderRole in ['admin', 'system']) ||
             (
               isNotBlocked() &&
               incoming().senderRole == 'user' &&
-              get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid == request.auth.uid
+              getAfter(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid == request.auth.uid
             )
           );
 

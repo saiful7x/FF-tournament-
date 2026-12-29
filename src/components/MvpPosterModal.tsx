@@ -4,7 +4,7 @@ import { Download, Loader2, Share2, Sparkles, Trophy, X } from 'lucide-react';
 import { playSound } from '../lib/sound';
 import { TransactionRecord, UserProfile } from '../lib/types';
 
-type PosterThemeId = 'emerald' | 'inferno' | 'cyber';
+type PosterThemeId = 'gold' | 'emerald' | 'crimson' | 'violet';
 
 interface PosterTheme {
   id: PosterThemeId;
@@ -13,48 +13,70 @@ interface PosterTheme {
   bgMid: string;
   bgBot: string;
   accent: string;
+  accent2: string;
   accentSoft: string;
   accentDark: string;
   ringStops: string[];
-  gridColor: string;
+  rayColor: string;
+  swatch: string;
 }
 
 const POSTER_THEMES: PosterTheme[] = [
   {
+    id: 'gold',
+    label: 'Champion Gold',
+    bgTop: '#261a05',
+    bgMid: '#0d0904',
+    bgBot: '#040302',
+    accent: '#f59e0b',
+    accent2: '#ef4444',
+    accentSoft: '#fef08a',
+    accentDark: '#78350f',
+    ringStops: ['#fef08a', '#f59e0b', '#ea580c', '#fef08a'],
+    rayColor: 'rgba(245,158,11,0.12)',
+    swatch: 'from-amber-400 to-orange-500',
+  },
+  {
     id: 'emerald',
-    label: 'Emerald Ops',
-    bgTop: '#061f18',
-    bgMid: '#040d0a',
+    label: 'Cyber Emerald',
+    bgTop: '#05291f',
+    bgMid: '#04100c',
     bgBot: '#020504',
     accent: '#10b981',
-    accentSoft: '#6ee7b7',
+    accent2: '#06b6d4',
+    accentSoft: '#a7f3d0',
     accentDark: '#064e3b',
-    ringStops: ['#10b981', '#22d3ee', '#fef08a', '#10b981'],
-    gridColor: 'rgba(16,185,129,0.09)',
+    ringStops: ['#6ee7b7', '#10b981', '#22d3ee', '#fef08a'],
+    rayColor: 'rgba(16,185,129,0.13)',
+    swatch: 'from-emerald-400 to-cyan-400',
   },
   {
-    id: 'inferno',
-    label: 'Inferno Gold',
-    bgTop: '#2b0b0b',
-    bgMid: '#120605',
-    bgBot: '#050202',
-    accent: '#f59e0b',
-    accentSoft: '#fde68a',
-    accentDark: '#7c2d12',
-    ringStops: ['#ef4444', '#f97316', '#fef08a', '#ef4444'],
-    gridColor: 'rgba(245,158,11,0.09)',
+    id: 'crimson',
+    label: 'Inferno Red',
+    bgTop: '#310710',
+    bgMid: '#120407',
+    bgBot: '#050203',
+    accent: '#f43f5e',
+    accent2: '#f97316',
+    accentSoft: '#fecdd3',
+    accentDark: '#881337',
+    ringStops: ['#fda4af', '#f43f5e', '#f97316', '#fde047'],
+    rayColor: 'rgba(244,63,94,0.13)',
+    swatch: 'from-rose-500 to-orange-400',
   },
   {
-    id: 'cyber',
-    label: 'Cyber Royal',
-    bgTop: '#130c33',
-    bgMid: '#070618',
-    bgBot: '#020208',
-    accent: '#22d3ee',
-    accentSoft: '#a5f3fc',
-    accentDark: '#312e81',
-    ringStops: ['#22d3ee', '#a855f7', '#f472b6', '#22d3ee'],
-    gridColor: 'rgba(34,211,238,0.09)',
+    id: 'violet',
+    label: 'Neon Royal',
+    bgTop: '#1d0a3b',
+    bgMid: '#090418',
+    bgBot: '#03020a',
+    accent: '#a855f7',
+    accent2: '#22d3ee',
+    accentSoft: '#e9d5ff',
+    accentDark: '#4c1d95',
+    ringStops: ['#22d3ee', '#a855f7', '#ec4899', '#22d3ee'],
+    rayColor: 'rgba(168,85,247,0.14)',
+    swatch: 'from-purple-500 to-cyan-400',
   },
 ];
 
@@ -64,6 +86,7 @@ interface PosterOption {
   badge: string;
   matchTitle: string;
   prizeAmount: number;
+  isRankOne: boolean;
   stat1Label: string;
   stat1Value: string;
   stat2Label: string;
@@ -93,6 +116,42 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function drawHexagon(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (Math.PI / 3) * i - Math.PI / 2;
+    const x = cx + r * Math.cos(angle);
+    const y = cy + r * Math.sin(angle);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function drawCrown(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale: number, color: string) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  ctx.beginPath();
+  ctx.moveTo(-42, 22);
+  ctx.lineTo(-48, -16);
+  ctx.lineTo(-20, 4);
+  ctx.lineTo(0, -32);
+  ctx.lineTo(20, 4);
+  ctx.lineTo(48, -16);
+  ctx.lineTo(42, 22);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 18;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
 function loadImageSafe(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -115,16 +174,18 @@ export function MvpPosterModal({
   profile,
   transactions,
   appTitle = 'FF TOUR',
+  appLogoUrl,
   onClose,
 }: {
   open: boolean;
   profile: UserProfile;
   transactions: TransactionRecord[];
   appTitle?: string;
+  appLogoUrl?: string;
   onClose: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [themeId, setThemeId] = useState<PosterThemeId>('emerald');
+  const [themeId, setThemeId] = useState<PosterThemeId>('gold');
   const [selectedOptionId, setSelectedOptionId] = useState<string>('career');
   const [tagline, setTagline] = useState('BOOYAH CHAMPION • UNSTOPPABLE');
   const [rendering, setRendering] = useState(false);
@@ -139,9 +200,10 @@ export function MvpPosterModal({
       {
         id: 'career',
         label: 'Career MVP Card',
-        badge: 'MVP PROFILE CARD',
-        matchTitle: 'ALL-TIME ARENA RECORD',
+        badge: 'ARENA MVP LEGEND',
+        matchTitle: 'ALL-TIME CHAMPION RECORD',
         prizeAmount: Number(profile.totalEarned || 0),
+        isRankOne: true,
         stat1Label: 'MATCHES',
         stat1Value: String(profile.matchesPlayed || 0),
         stat2Label: 'WINS',
@@ -156,14 +218,16 @@ export function MvpPosterModal({
       const matchPart = note.split('·')[0]?.trim() || 'Tournament Victory';
       const rankMatch = note.match(/Rank\s*#?(\d+)/i);
       const killsMatch = note.match(/(\d+)\s*Kills?/i);
+      const isOne = !rankMatch || rankMatch[1] === '1';
       list.push({
         id: tx.id,
         label: `${matchPart.slice(0, 26)} (৳${Number(tx.amount || 0).toLocaleString()})`,
-        badge: rankMatch && rankMatch[1] === '1' ? 'CHAMPION #1' : 'MATCH MVP',
+        badge: isOne ? 'BOOYAH CHAMPION #1' : `TOP FINISHER #${rankMatch?.[1]}`,
         matchTitle: matchPart.slice(0, 34).toUpperCase(),
         prizeAmount: Number(tx.amount || 0),
+        isRankOne: isOne,
         stat1Label: 'RANK',
-        stat1Value: rankMatch ? `#${rankMatch[1]}` : 'WIN',
+        stat1Value: rankMatch ? `#${rankMatch[1]}` : '#1',
         stat2Label: 'KILLS',
         stat2Value: killsMatch ? killsMatch[1] : String(profile.kills || 0),
         stat3Label: 'COINS',
@@ -187,6 +251,7 @@ export function MvpPosterModal({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+
     const render = async () => {
       const canvas = canvasRef.current;
       if (!canvas) return;
@@ -199,229 +264,343 @@ export function MvpPosterModal({
       canvas.width = W;
       canvas.height = H;
 
-      // 1. Background gradient
-      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      const [loadedLogo, loadedAvatar] = await Promise.all([
+        appLogoUrl ? loadImageSafe(appLogoUrl) : Promise.resolve(null),
+        profile.photoURL ? loadImageSafe(profile.photoURL) : Promise.resolve(null),
+      ]);
+      if (cancelled) return;
+
+      // 1. Deep Atmospheric Gradient Base
+      const bg = ctx.createLinearGradient(0, 0, W, H);
       bg.addColorStop(0, activeTheme.bgTop);
-      bg.addColorStop(0.55, activeTheme.bgMid);
+      bg.addColorStop(0.5, activeTheme.bgMid);
       bg.addColorStop(1, activeTheme.bgBot);
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, W, H);
 
-      // 2. Subtle grid
-      ctx.strokeStyle = activeTheme.gridColor;
-      ctx.lineWidth = 1.5;
-      for (let x = 0; x < W; x += 60) {
+      // 2. Diagonal Broadcast Light Beams
+      ctx.save();
+      for (let i = -3; i < 6; i += 1) {
+        ctx.fillStyle = i % 2 === 0 ? activeTheme.rayColor : 'rgba(255,255,255,0.02)';
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, H);
-        ctx.stroke();
+        ctx.moveTo(i * 220, 0);
+        ctx.lineTo(i * 220 + 95, 0);
+        ctx.lineTo(i * 220 - 260, H);
+        ctx.lineTo(i * 220 - 355, H);
+        ctx.closePath();
+        ctx.fill();
       }
-      for (let y = 0; y < H; y += 60) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(W, y);
-        ctx.stroke();
+      ctx.restore();
+
+      // 3. Subtle Dotted Halftone Matrix
+      ctx.fillStyle = 'rgba(255,255,255,0.045)';
+      for (let x = 36; x < W; x += 36) {
+        for (let y = 36; y < H; y += 36) {
+          ctx.beginPath();
+          ctx.arc(x, y, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
-      // 3. Radial spotlight glow behind avatar
-      const spot = ctx.createRadialGradient(W / 2, 410, 40, W / 2, 410, 480);
-      spot.addColorStop(0, `${activeTheme.accent}55`);
-      spot.addColorStop(0.55, `${activeTheme.accent}18`);
-      spot.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = spot;
+      // 4. Dual Radial Spotlights
+      const topGlow = ctx.createRadialGradient(W / 2, 430, 30, W / 2, 430, 520);
+      topGlow.addColorStop(0, `${activeTheme.accent}66`);
+      topGlow.addColorStop(0.45, `${activeTheme.accent2}22`);
+      topGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = topGlow;
       ctx.fillRect(0, 0, W, H);
 
-      // 4. Outer esports frame border
-      drawRoundedRect(ctx, 42, 42, W - 84, H - 84, 38);
-      ctx.strokeStyle = `${activeTheme.accent}88`;
-      ctx.lineWidth = 3;
+      const bottomGlow = ctx.createRadialGradient(W / 2, 1180, 20, W / 2, 1180, 460);
+      bottomGlow.addColorStop(0, `${activeTheme.accent2}2e`);
+      bottomGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = bottomGlow;
+      ctx.fillRect(0, 0, W, H);
+
+      // 5. Outer Metallic Frame + Inner Tech Border
+      drawRoundedRect(ctx, 36, 36, W - 72, H - 72, 42);
+      const frameGrad = ctx.createLinearGradient(0, 0, W, H);
+      frameGrad.addColorStop(0, activeTheme.accentSoft);
+      frameGrad.addColorStop(0.35, activeTheme.accent);
+      frameGrad.addColorStop(0.7, activeTheme.accent2);
+      frameGrad.addColorStop(1, activeTheme.accentSoft);
+      ctx.strokeStyle = frameGrad;
+      ctx.lineWidth = 5;
       ctx.stroke();
 
-      // Corner bracket accents
+      drawRoundedRect(ctx, 56, 56, W - 112, H - 112, 30);
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Corner Tech Brackets
       ctx.strokeStyle = activeTheme.accentSoft;
-      ctx.lineWidth = 6;
-      const bLen = 58;
-      // TL
-      ctx.beginPath();
-      ctx.moveTo(42, 42 + bLen);
-      ctx.lineTo(42, 42);
-      ctx.lineTo(42 + bLen, 42);
-      ctx.stroke();
-      // TR
-      ctx.beginPath();
-      ctx.moveTo(W - 42 - bLen, 42);
-      ctx.lineTo(W - 42, 42);
-      ctx.lineTo(W - 42, 42 + bLen);
-      ctx.stroke();
-      // BL
-      ctx.beginPath();
-      ctx.moveTo(42, H - 42 - bLen);
-      ctx.lineTo(42, H - 42);
-      ctx.lineTo(42 + bLen, H - 42);
-      ctx.stroke();
-      // BR
-      ctx.beginPath();
-      ctx.moveTo(W - 42 - bLen, H - 42);
-      ctx.lineTo(W - 42, H - 42);
-      ctx.lineTo(W - 42, H - 42 - bLen);
-      ctx.stroke();
-
-      // 5. Header Brand
-      ctx.textAlign = 'center';
-      ctx.fillStyle = activeTheme.accentSoft;
-      ctx.font = '800 34px "Rajdhani", system-ui, sans-serif';
-      ctx.fillText(appTitle.toUpperCase().slice(0, 20), W / 2, 128);
-
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.font = '600 20px system-ui, sans-serif';
-      ctx.fillText('OFFICIAL ESPORTS WINNER CARD', W / 2, 162);
-
-      // 6. Badge Pill
-      drawRoundedRect(ctx, W / 2 - 190, 194, 380, 56, 28);
-      ctx.fillStyle = `${activeTheme.accent}28`;
-      ctx.fill();
-      ctx.strokeStyle = activeTheme.accent;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-
-      ctx.fillStyle = activeTheme.accentSoft;
-      ctx.font = '800 26px system-ui, sans-serif';
-      ctx.fillText(activeOption.badge, W / 2, 232);
-
-      // 7. Avatar Ring + Avatar Image (with fallback monogram)
-      const cx = W / 2;
-      const cy = 420;
-      const outerR = 148;
-      const innerR = 132;
-
-      const ringGrad = ctx.createLinearGradient(cx - outerR, cy - outerR, cx + outerR, cy + outerR);
-      activeTheme.ringStops.forEach((c, idx) => {
-        ringGrad.addColorStop(idx / (activeTheme.ringStops.length - 1), c);
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
+      const cOff = 36;
+      const cLen = 74;
+      [
+        [[cOff, cOff + cLen], [cOff, cOff], [cOff + cLen, cOff]],
+        [[W - cOff - cLen, cOff], [W - cOff, cOff], [W - cOff, cOff + cLen]],
+        [[cOff, H - cOff - cLen], [cOff, H - cOff], [cOff + cLen, H - cOff]],
+        [[W - cOff - cLen, H - cOff], [W - cOff, H - cOff], [W - cOff, H - cOff - cLen]],
+      ].forEach(([p1, p2, p3]) => {
+        ctx.beginPath();
+        ctx.moveTo(p1[0], p1[1]);
+        ctx.lineTo(p2[0], p2[1]);
+        ctx.lineTo(p3[0], p3[1]);
+        ctx.stroke();
       });
-      ctx.beginPath();
-      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
-      ctx.fillStyle = ringGrad;
+
+      // 6. Top App Branding Header with OFFICIAL APP LOGO + APP NAME
+      const cleanAppName = (appTitle || 'FF TOUR').toUpperCase().slice(0, 18);
+      drawRoundedRect(ctx, 96, 86, W - 192, 92, 26);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.fill();
+      ctx.strokeStyle = `${activeTheme.accent}66`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
-      ctx.beginPath();
-      ctx.arc(cx, cy, innerR + 6, 0, Math.PI * 2);
-      ctx.fillStyle = '#050807';
-      ctx.fill();
-
-      let loadedAvatar: HTMLImageElement | null = null;
-      if (profile.photoURL) {
-        loadedAvatar = await loadImageSafe(profile.photoURL);
-      }
-      if (cancelled) return;
-
+      // Draw circular logo emblem on left of header pill
+      const logoCx = 148;
+      const logoCy = 132;
       ctx.save();
       ctx.beginPath();
-      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-      ctx.closePath();
+      ctx.arc(logoCx, logoCy, 32, 0, Math.PI * 2);
+      ctx.fillStyle = activeTheme.accentDark;
+      ctx.fill();
+      ctx.strokeStyle = activeTheme.accentSoft;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.clip();
+      if (loadedLogo) {
+        const lw = loadedLogo.naturalWidth || 1;
+        const lh = loadedLogo.naturalHeight || 1;
+        const sc = Math.max(64 / lw, 64 / lh);
+        ctx.drawImage(loadedLogo, logoCx - (lw * sc) / 2, logoCy - (lh * sc) / 2, lw * sc, lh * sc);
+      } else {
+        ctx.fillStyle = activeTheme.accentSoft;
+        ctx.font = '900 24px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cleanAppName.slice(0, 2), logoCx, logoCy + 1);
+      }
+      ctx.restore();
+
+      // App Name + Subtitle
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 34px "Rajdhani", system-ui, sans-serif';
+      ctx.fillText(cleanAppName, 198, 129);
+      ctx.fillStyle = activeTheme.accentSoft;
+      ctx.font = '700 18px system-ui, sans-serif';
+      ctx.fillText('OFFICIAL ESPORTS ARENA • WINNER EDITION', 198, 157);
+
+      // Live Verified Seal on right side of header
+      drawRoundedRect(ctx, W - 260, 108, 146, 48, 24);
+      ctx.fillStyle = `${activeTheme.accent}2e`;
+      ctx.fill();
+      ctx.strokeStyle = activeTheme.accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = activeTheme.accentSoft;
+      ctx.font = '800 18px system-ui, sans-serif';
+      ctx.fillText('★ OFFICIAL', W - 187, 138);
+
+      // 7. Tilted Esports Championship Ribbon
+      ctx.save();
+      ctx.translate(W / 2, 232);
+      ctx.rotate(-0.025);
+      drawRoundedRect(ctx, -235, -30, 470, 60, 18);
+      const ribGrad = ctx.createLinearGradient(-235, 0, 235, 0);
+      ribGrad.addColorStop(0, activeTheme.accent2);
+      ribGrad.addColorStop(0.5, activeTheme.accent);
+      ribGrad.addColorStop(1, activeTheme.accent2);
+      ctx.fillStyle = ribGrad;
+      ctx.shadowColor = activeTheme.accent;
+      ctx.shadowBlur = 24;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#050505';
+      ctx.font = '900 26px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(activeOption.badge, 0, 9);
+      ctx.restore();
+
+      // 8. Hexagonal Esports Shield Avatar + Floating Crown
+      const cx = W / 2;
+      const cy = 445;
+
+      if (activeOption.isRankOne) {
+        drawCrown(ctx, cx, cy - 178, 0.92, activeTheme.accentSoft);
+      }
+
+      // Outer Energy Rings
+      ctx.save();
+      drawHexagon(ctx, cx, cy, 166);
+      const hexGrad = ctx.createLinearGradient(cx - 166, cy - 166, cx + 166, cy + 166);
+      activeTheme.ringStops.forEach((c, idx) => {
+        hexGrad.addColorStop(idx / (activeTheme.ringStops.length - 1), c);
+      });
+      ctx.strokeStyle = hexGrad;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      drawHexagon(ctx, cx, cy, 152);
+      ctx.fillStyle = hexGrad;
+      ctx.shadowColor = activeTheme.accent;
+      ctx.shadowBlur = 32;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      drawHexagon(ctx, cx, cy, 138);
+      ctx.fillStyle = '#050708';
+      ctx.fill();
       ctx.clip();
 
       if (loadedAvatar) {
         const iw = loadedAvatar.naturalWidth || 1;
         const ih = loadedAvatar.naturalHeight || 1;
-        const scale = Math.max((innerR * 2) / iw, (innerR * 2) / ih);
-        const dw = iw * scale;
-        const dh = ih * scale;
-        ctx.drawImage(loadedAvatar, cx - dw / 2, cy - dh / 2, dw, dh);
+        const scale = Math.max(280 / iw, 280 / ih);
+        ctx.drawImage(
+          loadedAvatar,
+          cx - (iw * scale) / 2,
+          cy - (ih * scale) / 2,
+          iw * scale,
+          ih * scale
+        );
       } else {
-        const fallGrad = ctx.createLinearGradient(cx - innerR, cy - innerR, cx + innerR, cy + innerR);
+        const fallGrad = ctx.createLinearGradient(cx - 140, cy - 140, cx + 140, cy + 140);
         fallGrad.addColorStop(0, activeTheme.accentDark);
-        fallGrad.addColorStop(1, '#050807');
+        fallGrad.addColorStop(1, '#050708');
         ctx.fillStyle = fallGrad;
-        ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+        ctx.fillRect(cx - 140, cy - 140, 280, 280);
         ctx.fillStyle = '#ffffff';
-        ctx.font = '800 96px system-ui, sans-serif';
+        ctx.font = '900 96px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const initials = (profile.displayName || 'FF').slice(0, 2).toUpperCase();
-        ctx.fillText(initials, cx, cy + 4);
+        ctx.fillText((profile.displayName || 'FF').slice(0, 2).toUpperCase(), cx, cy + 6);
         ctx.textBaseline = 'alphabetic';
       }
       ctx.restore();
 
-      // 8. Player Name + Verified badge + Code
+      // 9. Player Nameplate & Verified Status
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 62px system-ui, sans-serif';
-      const displayName = (profile.displayName || 'Champion').slice(0, 18);
-      ctx.fillText(displayName, W / 2, 650);
+      ctx.shadowColor = 'rgba(0,0,0,0.8)';
+      ctx.shadowBlur = 16;
+      ctx.font = '900 66px system-ui, sans-serif';
+      ctx.fillText((profile.displayName || 'Champion').slice(0, 18), W / 2, 668);
+      ctx.shadowBlur = 0;
+
+      // Divider wing lines around player ID
+      const idLine = `${profile.playerCode}${profile.ffIgn ? `  •  IGN: ${profile.ffIgn}` : ''}`.slice(0, 38);
+      ctx.fillStyle = activeTheme.accentSoft;
+      ctx.font = '800 25px system-ui, sans-serif';
+      ctx.fillText(idLine, W / 2, 712);
 
       if (profile.isVerified) {
-        ctx.fillStyle = profile.verifiedType === 'creator' ? '#fbbf24' : '#38bdf8';
-        ctx.font = '700 24px system-ui, sans-serif';
+        drawRoundedRect(ctx, W / 2 - 140, 730, 280, 38, 19);
+        ctx.fillStyle = profile.verifiedType === 'creator' ? 'rgba(245,158,11,0.2)' : 'rgba(56,189,248,0.2)';
+        ctx.fill();
+        ctx.strokeStyle = profile.verifiedType === 'creator' ? '#fbbf24' : '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = profile.verifiedType === 'creator' ? '#fde68a' : '#bae6fd';
+        ctx.font = '800 18px system-ui, sans-serif';
         ctx.fillText(
           profile.verifiedType === 'creator' ? '✔ VERIFIED CREATOR' : '✔ VERIFIED PLAYER',
           W / 2,
-          692
+          756
         );
       }
 
-      ctx.fillStyle = activeTheme.accentSoft;
-      ctx.font = '700 26px system-ui, sans-serif';
-      const subIdLine = `${profile.playerCode}${profile.ffIgn ? `  •  IGN: ${profile.ffIgn}` : ''}`;
-      ctx.fillText(subIdLine.slice(0, 38), W / 2, profile.isVerified ? 732 : 700);
+      // 10. Match Title Plaque
+      const matchY = profile.isVerified ? 802 : 776;
+      ctx.strokeStyle = `${activeTheme.accent}66`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(150, matchY - 9);
+      ctx.lineTo(290, matchY - 9);
+      ctx.moveTo(W - 290, matchY - 9);
+      ctx.lineTo(W - 150, matchY - 9);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      ctx.font = '800 23px system-ui, sans-serif';
+      ctx.fillText(activeOption.matchTitle, W / 2, matchY);
 
-      // 9. Match Title / Tagline
-      ctx.fillStyle = 'rgba(255,255,255,0.68)';
-      ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText(activeOption.matchTitle, W / 2, 792);
-
-      // 10. Big Prize Box
-      drawRoundedRect(ctx, 110, 824, W - 220, 178, 30);
-      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      // 11. Metallic Hero Prize Card
+      drawRoundedRect(ctx, 102, 830, W - 204, 182, 30);
+      const prizeCardGrad = ctx.createLinearGradient(102, 830, W - 102, 1012);
+      prizeCardGrad.addColorStop(0, `${activeTheme.accent}2c`);
+      prizeCardGrad.addColorStop(0.5, 'rgba(0,0,0,0.65)');
+      prizeCardGrad.addColorStop(1, `${activeTheme.accent2}2c`);
+      ctx.fillStyle = prizeCardGrad;
       ctx.fill();
-      ctx.strokeStyle = `${activeTheme.accent}aa`;
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = activeTheme.accent;
+      ctx.lineWidth = 3.5;
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(255,255,255,0.6)';
-      ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText(activeOption.id === 'career' ? 'TOTAL PRIZE EARNED' : 'PRIZE WON', W / 2, 876);
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.font = '800 22px system-ui, sans-serif';
+      ctx.fillText(activeOption.id === 'career' ? 'TOTAL PRIZE EARNED' : 'CHAMPION PRIZE WON', W / 2, 878);
 
-      ctx.fillStyle = activeTheme.accentSoft;
-      ctx.font = '900 84px system-ui, sans-serif';
-      ctx.fillText(`৳${activeOption.prizeAmount.toLocaleString()} BDT`, W / 2, 964);
+      const prizeGrad = ctx.createLinearGradient(W / 2 - 220, 900, W / 2 + 220, 980);
+      prizeGrad.addColorStop(0, '#ffffff');
+      prizeGrad.addColorStop(0.45, activeTheme.accentSoft);
+      prizeGrad.addColorStop(1, activeTheme.accent);
+      ctx.fillStyle = prizeGrad;
+      ctx.font = '900 88px system-ui, sans-serif';
+      ctx.fillText(`৳${activeOption.prizeAmount.toLocaleString()} BDT`, W / 2, 968);
 
-      // 11. 3-Column Stat Boxes
+      // 12. 3-Column Tactical Stat Deck
       const stats = [
         { label: activeOption.stat1Label, value: activeOption.stat1Value },
         { label: activeOption.stat2Label, value: activeOption.stat2Value },
         { label: activeOption.stat3Label, value: activeOption.stat3Value },
       ];
-      const boxW = 264;
-      const gap = 34;
+      const boxW = 272;
+      const gap = 30;
       const startX = (W - (boxW * 3 + gap * 2)) / 2;
       stats.forEach((st, idx) => {
         const bx = startX + idx * (boxW + gap);
-        const by = 1038;
-        drawRoundedRect(ctx, bx, by, boxW, 138, 24);
-        ctx.fillStyle = 'rgba(255,255,255,0.045)';
+        const by = 1044;
+        drawRoundedRect(ctx, bx, by, boxW, 134, 24);
+        ctx.fillStyle = 'rgba(255,255,255,0.05)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.strokeStyle = `${activeTheme.accent}55`;
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(255,255,255,0.55)';
-        ctx.font = '700 20px system-ui, sans-serif';
+        // Top accent bar inside each stat card
+        drawRoundedRect(ctx, bx + boxW / 2 - 34, by, 68, 5, 3);
+        ctx.fillStyle = idx === 1 ? activeTheme.accentSoft : activeTheme.accent;
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255,255,255,0.58)';
+        ctx.font = '800 19px system-ui, sans-serif';
         ctx.fillText(st.label, bx + boxW / 2, by + 48);
 
         ctx.fillStyle = '#ffffff';
-        ctx.font = '900 50px system-ui, sans-serif';
+        ctx.font = '900 52px system-ui, sans-serif';
         ctx.fillText(st.value, bx + boxW / 2, by + 106);
       });
 
-      // 12. Footer tagline
-      ctx.fillStyle = activeTheme.accent;
-      ctx.font = '800 24px system-ui, sans-serif';
-      ctx.fillText((tagline.trim() || 'BOOYAH CHAMPION').toUpperCase().slice(0, 38), W / 2, 1236);
+      // 13. Footer Tagline & Official App Watermark Strip
+      ctx.fillStyle = activeTheme.accentSoft;
+      ctx.font = '900 24px system-ui, sans-serif';
+      ctx.fillText((tagline.trim() || 'BOOYAH CHAMPION').toUpperCase().slice(0, 38), W / 2, 1228);
 
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.font = '600 18px system-ui, sans-serif';
-      ctx.fillText(`Play & Win Daily • ${appTitle.toUpperCase()}`, W / 2, 1274);
+      // Decorative footer barcode-style bar + date + app mark
+      const dateStr = new Date().toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = '700 18px system-ui, sans-serif';
+      ctx.fillText(`${cleanAppName}  •  ${dateStr}  •  VERIFIED RESULT CARD`, W / 2, 1272);
 
       setRendering(false);
     };
@@ -430,7 +609,7 @@ export function MvpPosterModal({
     return () => {
       cancelled = true;
     };
-  }, [open, activeTheme, activeOption, profile, tagline, appTitle]);
+  }, [open, activeTheme, activeOption, profile, tagline, appTitle, appLogoUrl]);
 
   const handleDownload = () => {
     const canvas = canvasRef.current;
@@ -442,7 +621,7 @@ export function MvpPosterModal({
       link.href = dataUrl;
       link.click();
       playSound('success');
-      setStatusMsg('পোস্টার PNG ডাউনলোড হয়েছে!');
+      setStatusMsg('পোস্টার HD PNG ডাউনলোড হয়েছে!');
     } catch {
       playSound('error');
       setStatusMsg('ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।');
@@ -475,7 +654,7 @@ export function MvpPosterModal({
         handleDownload();
       }
     } catch {
-      // User cancelled share dialog or unsupported
+      // Cancelled share
     }
   };
 
@@ -488,19 +667,19 @@ export function MvpPosterModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#070b0a] border border-emerald-500/35 shadow-[0_24px_80px_rgba(0,0,0,0.92)] overflow-hidden max-h-[92dvh] flex flex-col"
+        className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#070b0a] border border-slate-200 dark:border-amber-500/35 shadow-[0_24px_80px_rgba(0,0,0,0.65)] overflow-hidden max-h-[92dvh] flex flex-col"
       >
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-500 dark:text-amber-300 shrink-0">
               <Trophy className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-extrabold text-white truncate">
-                MVP Winner Poster Generator
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-white truncate">
+                MVP Winner Poster Studio
               </h2>
-              <p className="text-[11px] text-emerald-200/60 truncate">
-                Story-ready HD Esports Poster (1080×1350)
+              <p className="text-[11px] text-slate-500 dark:text-emerald-200/60 truncate">
+                Official Logo &amp; HD Esports Broadcast Card
               </p>
             </div>
           </div>
@@ -508,7 +687,7 @@ export function MvpPosterModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-emerald-200/70 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-500 dark:text-emerald-200/70 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -516,22 +695,23 @@ export function MvpPosterModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           {/* Live Poster Preview */}
-          <div className="relative mx-auto max-w-[280px] rounded-2xl overflow-hidden border border-white/15 bg-black shadow-[0_12px_40px_rgba(0,0,0,0.8)]">
+          <div className="relative mx-auto max-w-[290px] rounded-2xl overflow-hidden border border-slate-300 dark:border-white/20 bg-black shadow-[0_14px_45px_rgba(0,0,0,0.6)]">
             <canvas ref={canvasRef} className="w-full h-auto block" />
             {rendering && (
               <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
-                <Loader2 className="w-6 h-6 text-emerald-400 animate-spin" />
+                <Loader2 className="w-6 h-6 text-amber-400 animate-spin" />
               </div>
             )}
           </div>
 
-          {/* Match / Career selector */}
           <label className="block space-y-1">
-            <span className="text-xs font-bold text-emerald-100/85">Select Victory / Card</span>
+            <span className="text-xs font-bold text-slate-700 dark:text-emerald-100/85">
+              Select Victory / Card
+            </span>
             <select
               value={selectedOptionId}
               onChange={(e) => setSelectedOptionId(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl bg-[#040807] border border-white/15 text-xs text-white focus:outline-none focus:border-emerald-400"
+              className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-[#040807] border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-400"
             >
               {options.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -541,13 +721,13 @@ export function MvpPosterModal({
             </select>
           </label>
 
-          {/* Theme Picker */}
+          {/* 4-Theme Swatch Picker */}
           <div className="space-y-1.5">
-            <div className="text-xs font-bold text-emerald-100/85 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+            <div className="text-xs font-bold text-slate-700 dark:text-emerald-100/85 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
               <span>Poster Theme</span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {POSTER_THEMES.map((t) => (
                 <button
                   key={t.id}
@@ -556,43 +736,44 @@ export function MvpPosterModal({
                     playSound('click');
                     setThemeId(t.id);
                   }}
-                  className={`py-2 px-2 rounded-xl text-[11px] font-bold cursor-pointer border transition-colors ${
+                  className={`py-2 px-3 rounded-xl text-[11px] font-bold cursor-pointer border transition-all flex items-center gap-2 ${
                     themeId === t.id
-                      ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                      : 'bg-white/[0.04] border-white/10 text-white/65 hover:text-white'
+                      ? 'bg-emerald-500/15 border-emerald-500 text-slate-900 dark:text-white'
+                      : 'bg-slate-50 dark:bg-white/[0.04] border-slate-200 dark:border-white/10 text-slate-600 dark:text-white/70'
                   }`}
                 >
-                  {t.label}
+                  <span className={`w-4 h-4 rounded-full bg-gradient-to-br ${t.swatch} shrink-0`} />
+                  <span className="truncate">{t.label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Custom Tagline */}
           <label className="block space-y-1">
-            <span className="text-xs font-bold text-emerald-100/85">Custom Footer Tagline</span>
+            <span className="text-xs font-bold text-slate-700 dark:text-emerald-100/85">
+              Custom Tagline
+            </span>
             <input
               type="text"
               maxLength={36}
               value={tagline}
               onChange={(e) => setTagline(e.target.value)}
               placeholder="BOOYAH CHAMPION • UNSTOPPABLE"
-              className="w-full px-3 py-2.5 rounded-xl bg-[#040807] border border-white/15 text-xs text-white uppercase focus:outline-none focus:border-emerald-400"
+              className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-[#040807] border border-slate-300 dark:border-white/15 text-xs text-slate-900 dark:text-white uppercase focus:outline-none focus:border-emerald-400"
             />
           </label>
 
           {statusMsg && (
-            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs text-emerald-200 text-center font-semibold">
+            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-700 dark:text-emerald-200 text-center font-semibold">
               {statusMsg}
             </div>
           )}
 
-          {/* Action Buttons */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={handleDownload}
-              className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#040807] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               <span>Download PNG</span>
@@ -600,7 +781,7 @@ export function MvpPosterModal({
             <button
               type="button"
               onClick={() => void handleShare()}
-              className="min-h-[46px] px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white/10 hover:opacity-90 border border-slate-800 dark:border-white/15 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Share2 className="w-4 h-4 text-emerald-400" />
               <span>Share Story</span>

@@ -54,6 +54,7 @@ import { PlayerProfileModal, SocialActions } from './components/PlayerProfileMod
 import { ProfileView } from './components/ProfileView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SplashScreen } from './components/SplashScreen';
+import { SupportAdminConsole } from './components/SupportAdminConsole';
 import { SupportCenterModal } from './components/SupportCenterModal';
 import { TournamentsView } from './components/TournamentsView';
 import {
@@ -89,6 +90,7 @@ import {
   NotificationItem,
   PaymentMethodConfig,
   sanitizeDisplayImageUrl,
+  SupportAdminRecord,
   Tournament,
   TournamentSubMode,
   TransactionRecord,
@@ -273,6 +275,7 @@ export default function App() {
   }, []);
 
   const [isListedAdmin, setIsListedAdmin] = useState(false);
+  const [supportAdminRecord, setSupportAdminRecord] = useState<SupportAdminRecord | null>(null);
 
   const [welcomePopupOpen, setWelcomePopupOpen] = useState(false);
   const [popupLinkNotice, setPopupLinkNotice] = useState<string | null>(null);
@@ -466,6 +469,7 @@ export default function App() {
       if (!user) {
         setProfile(null);
         setIsListedAdmin(false);
+        setSupportAdminRecord(null);
         setTournaments([]);
         setPlayers([]);
         setTransactions([]);
@@ -689,6 +693,21 @@ export default function App() {
       }
     );
 
+    const unsubSupportAdminDoc = onSnapshot(
+      doc(db, 'supportAdmins', uid),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as SupportAdminRecord;
+          setSupportAdminRecord(data.enabled ? { ...data, uid: snap.id } : null);
+        } else {
+          setSupportAdminRecord(null);
+        }
+      },
+      () => {
+        setSupportAdminRecord(null);
+      }
+    );
+
     const unsubFollowing = onSnapshot(
       query(collection(db, 'follows'), where('followerUid', '==', uid), limit(200)),
       (snap) => {
@@ -762,6 +781,7 @@ export default function App() {
 
     return () => {
       unsubAdminDoc();
+      unsubSupportAdminDoc();
       unsubFollowing();
       unsubFollowers();
       unsubReceivedInvites();
@@ -1027,7 +1047,8 @@ export default function App() {
     !showMaintenanceOverlay &&
     (previewUpdateScreen || (Boolean(appConfig.appUpdateEnabled) && !isFirebaseAdmin));
 
-  const appDataReady = authReady && (!firebaseUser || Boolean(profile));
+  const appDataReady =
+    authReady && (!firebaseUser || Boolean(profile) || Boolean(supportAdminRecord?.enabled));
 
   if (!splashDone || previewSplashScreen) {
     return (
@@ -1046,6 +1067,16 @@ export default function App() {
 
   if (!firebaseUser) {
     return <AuthGate />;
+  }
+
+  if (supportAdminRecord?.enabled && !isFirebaseAdmin) {
+    return (
+      <SupportAdminConsole
+        staffRecord={supportAdminRecord}
+        appConfig={appConfig}
+        onSignOut={() => void handleGlobalSignOut()}
+      />
+    );
   }
 
   if (!profile) {

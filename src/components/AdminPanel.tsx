@@ -84,6 +84,8 @@ import {
 } from '../lib/firebase';
 import { parsePaymentSms } from '../lib/smsParser';
 import { playSound } from '../lib/sound';
+import { AdminFreeMatchesSection } from './AdminFreeMatchesSection';
+import { AdminSupportAdminsSection } from './AdminSupportAdminsSection';
 import { AdminSupportSection } from './AdminSupportSection';
 import { CoinIcon, VerifiedBadge } from './VerifiedBadge';
 import {
@@ -187,7 +189,9 @@ export function AdminPanel({
     | 'home'
     | 'users'
     | 'admins'
+    | 'support_admins'
     | 'matches'
+    | 'free_matches'
     | 'match_payouts'
     | 'gateway'
     | 'deposits'
@@ -488,7 +492,9 @@ export function AdminPanel({
   const sectionTitleMap: Record<Exclude<typeof section, 'home'>, string> = {
     users: 'Users & UID',
     admins: 'Sub-Admins',
+    support_admins: 'Support Staff (Inbox Only)',
     matches: 'Add Matches',
+    free_matches: 'Free & Coin Matches',
     match_payouts: 'Match Payment',
     gateway: 'Gateway',
     deposits: 'Deposit Requests',
@@ -844,6 +850,40 @@ export function AdminPanel({
               </span>
             </a>
 
+            {/* Free & Coin Matches */}
+            <button
+              type="button"
+              onClick={() => setSection('free_matches')}
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
+            >
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <circle cx="32" cy="32" r="26" fill="#D1FAE5" />
+                <path d="M32 14l5.2 10.6 11.7 1.7-8.4 8.2 2 11.6L32 40.6l-10.5 5.5 2-11.6-8.4-8.2 11.7-1.7L32 14Z" fill="#10B981" />
+                <circle cx="32" cy="32" r="6" fill="#FDE047" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Free Match
+              </span>
+            </button>
+
+            {/* Support Staff (Inbox Only) */}
+            <button
+              type="button"
+              onClick={() => setSection('support_admins')}
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
+            >
+              <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-12 sm:h-12 shrink-0" fill="none" aria-hidden="true">
+                <circle cx="32" cy="32" r="26" fill="#CFFAFE" />
+                <path d="M18 35v-3a14 14 0 0 1 28 0v3" stroke="#0891B2" strokeWidth="5" strokeLinecap="round" />
+                <rect x="14" y="33" width="8" height="14" rx="4" fill="#06B6D4" />
+                <rect x="42" y="33" width="8" height="14" rx="4" fill="#06B6D4" />
+                <path d="M44 47c0 4-5 6-12 6" stroke="#0891B2" strokeWidth="3.5" strokeLinecap="round" />
+              </svg>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Support Staff
+              </span>
+            </button>
+
             {/* 12. Lock Session */}
             <button
               type="button"
@@ -939,6 +979,18 @@ export function AdminPanel({
           currentProfile={currentProfile}
           isPrimarySuperAdmin={isPrimarySuperAdmin}
           players={players}
+        />
+      )}
+
+      {section === 'support_admins' && (
+        <AdminSupportAdminsSection currentProfile={currentProfile} />
+      )}
+
+      {section === 'free_matches' && (
+        <AdminFreeMatchesSection
+          currentProfile={currentProfile}
+          tournaments={tournaments}
+          appConfig={appConfig}
         />
       )}
 

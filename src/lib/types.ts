@@ -158,7 +158,7 @@ export function sanitizeDepositPresets(raw?: number[] | string): number[] {
   return cleaned.length > 0 ? cleaned : [...DEFAULT_DEPOSIT_PRESETS];
 }
 
-export type ArenaCategoryId = 'cat_br' | 'cat_cs' | 'cat_lw' | 'cat_tournament';
+export type ArenaCategoryId = 'cat_br' | 'cat_cs' | 'cat_lw' | 'cat_tournament' | 'cat_free';
 
 export type TournamentSubMode =
   | 'br_solo'
@@ -171,7 +171,8 @@ export type TournamentSubMode =
   | 'lw_2v2'
   | 'lw_lose_to_win'
   | 'lw_headshot'
-  | 'tournament_special';
+  | 'tournament_special'
+  | 'free_match';
 
 export type POVType = 'TPP' | 'FPP';
 
@@ -738,6 +739,8 @@ export interface Tournament {
   mapName: string;
   imageUrl?: string;
   entryFee: number;
+  entryCurrency?: 'cash' | 'coin';
+  entryCoinFee?: number;
   prizePool: number;
   perKillPrize: number;
   coinsPerKill?: number;
@@ -926,6 +929,14 @@ export const ARENA_CATEGORIES: ArenaCategoryMeta[] = [
     subModes: ['tournament_special'],
     directSubMode: 'tournament_special',
   },
+  {
+    id: 'cat_free',
+    title: 'FREE MATCH',
+    subtitle: 'Free Entry • Coin Entry Matches',
+    imageUrl: './src/assets/images/badge_free_match.jpg',
+    subModes: ['free_match'],
+    directSubMode: 'free_match',
+  },
 ];
 
 export interface SubModeMeta {
@@ -1062,6 +1073,17 @@ export const SUB_MODE_META: Record<TournamentSubMode, SubModeMeta> = {
     badgeText: 'TOURNAMENT',
     imageUrl: './src/assets/images/badge_tourney_match_1795958957392.jpg',
   },
+  free_match: {
+    id: 'free_match',
+    categoryId: 'cat_free',
+    label: 'Free / Coin Match',
+    typeLabel: 'Free / Coin',
+    mode: 'br_solo',
+    teamSize: 1,
+    defaultSlots: 48,
+    badgeText: 'FREE MATCH',
+    imageUrl: './src/assets/images/badge_free_match.jpg',
+  },
 };
 
 export function resolveTournamentSubMode(t: Tournament): TournamentSubMode {
@@ -1128,7 +1150,7 @@ export function getCurrentMonthKey(date: Date = new Date()): string {
 
 export type SupportTicketCategory = 'deposit' | 'withdraw' | 'match' | 'account' | 'other';
 export type SupportTicketStatus = 'open' | 'admin_replied' | 'resolved' | 'closed';
-export type SupportSenderRole = 'user' | 'admin';
+export type SupportSenderRole = 'user' | 'admin' | 'system';
 
 export interface SupportTicket {
   id: string;
@@ -1144,7 +1166,22 @@ export interface SupportTicket {
   lastSenderRole: SupportSenderRole;
   unreadForAdmin: number;
   unreadForUser: number;
+  connectionState?: 'waiting' | 'connected' | 'closed';
+  assignedAdminUid?: string;
+  assignedAdminName?: string;
+  acceptedAt?: unknown;
   createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SupportAdminRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  playerCode: string;
+  enabled: boolean;
+  grantedBy: string;
+  grantedAt?: unknown;
   updatedAt?: unknown;
 }
 

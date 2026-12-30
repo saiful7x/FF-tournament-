@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import express from "express";
+import { GoogleGenAI } from "@google/genai";
 
 // src/lib/smsParser.ts
 var OUTGOING_OR_NON_PAYMENT_RE = /\b(you have sent|sent tk|cash\s*out|send money successful|payment\s+(?:of\s+)?tk|payment\s+successful|bill\s*pay|mobile\s*recharge|recharge\s+tk|purchase|withdraw(?:al)?|otp|one[- ]time password|verification code|secret code|your pin|do not share)\b/i;
@@ -151,6 +152,189 @@ function hasEnvAdminPassword() {
 }
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
+});
+var aiSupportRateTracker = /* @__PURE__ */ new Map();
+function isSupportChatRateLimited(ip) {
+  const now = Date.now();
+  const entry = aiSupportRateTracker.get(ip);
+  if (!entry || now > entry.resetAt) {
+    aiSupportRateTracker.set(ip, { count: 1, resetAt: now + 6e4 });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > 20;
+}
+var cachedGeminiClient = null;
+function getGeminiClient() {
+  const key = (process.env.GEMINI_API_KEY || "").trim();
+  if (!key || key === "MY_GEMINI_API_KEY") return null;
+  if (!cachedGeminiClient) {
+    cachedGeminiClient = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+  }
+  return cachedGeminiClient;
+}
+function applySupportCors(req, res) {
+  const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+  const allowedOrigin = !origin || origin === "https://localhost" || origin === "http://localhost" || origin.startsWith("http://localhost:") || origin === "capacitor://localhost" || origin.endsWith(".run.app") ? origin || "*" : "";
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+}
+app.options("/api/support/chat", (req, res) => {
+  applySupportCors(req, res);
+  res.status(204).end();
+});
+app.post("/api/support/chat", async (req, res) => {
+  applySupportCors(req, res);
+  const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+  if (isSupportChatRateLimited(clientIp)) {
+    res.status(429).json({
+      error: "\u0985\u09A8\u09C7\u0995 \u09AC\u09C7\u09B6\u09BF \u09AE\u09C7\u09B8\u09C7\u099C \u09AA\u09BE\u09A0\u09BE\u09A8\u09CB \u09B9\u09DF\u09C7\u099B\u09C7\u0964 \u0985\u09A8\u09C1\u0997\u09CD\u09B0\u09B9 \u0995\u09B0\u09C7 \u09E7 \u09AE\u09BF\u09A8\u09BF\u099F \u09AA\u09B0 \u0986\u09AC\u09BE\u09B0 \u099A\u09C7\u09B7\u09CD\u099F\u09BE \u0995\u09B0\u09C1\u09A8\u0964"
+    });
+    return;
+  }
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: "AI \u099A\u09CD\u09AF\u09BE\u099F\u09AC\u099F \u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0 \u098F\u0996\u09A8\u09CB \u09AA\u09CD\u09B0\u09B8\u09CD\u09A4\u09C1\u09A4 \u09B9\u09DF\u09A8\u09BF\u0964 \u09A8\u09BF\u099A\u09C7\u09B0 \u09AC\u09BE\u099F\u09A8\u09C7 \u099A\u09BE\u09AA \u09A6\u09BF\u09DF\u09C7 \u09B8\u09B0\u09BE\u09B8\u09B0\u09BF \u09B8\u09BE\u09AA\u09CB\u09B0\u09CD\u099F \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8\u09C7\u09B0 \u09B8\u09BE\u09A5\u09C7 \u0995\u09BE\u09A8\u09C7\u0995\u09CD\u099F \u0995\u09B0\u09C1\u09A8\u0964"
+    });
+    return;
+  }
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  if (!Array.isArray(body.messages) || body.messages.length === 0) {
+    res.status(400).json({ error: "\u0995\u09AE\u09AA\u0995\u09CD\u09B7\u09C7 \u098F\u0995\u099F\u09BF \u09AE\u09C7\u09B8\u09C7\u099C \u09B2\u09BF\u0996\u09C1\u09A8\u0964" });
+    return;
+  }
+  const safeHistory = body.messages.slice(-12).map((m) => {
+    const item = m && typeof m === "object" ? m : {};
+    const role = item.role === "assistant" ? "assistant" : "user";
+    const text = typeof item.text === "string" ? item.text.trim().slice(0, 600) : "";
+    return { role, text };
+  }).filter((m) => m.text.length > 0);
+  if (safeHistory.length === 0 || safeHistory[safeHistory.length - 1].role !== "user") {
+    res.status(400).json({ error: "\u09AC\u09C8\u09A7 \u0987\u0989\u099C\u09BE\u09B0 \u09AE\u09C7\u09B8\u09C7\u099C \u09AA\u09CD\u09B0\u09DF\u09CB\u099C\u09A8\u0964" });
+    return;
+  }
+  const safeFaqs = Array.isArray(body.faqs) ? body.faqs.slice(0, 15).map((f) => {
+    const item = f && typeof f === "object" ? f : {};
+    const q = typeof item.question === "string" ? item.question.trim().slice(0, 200) : "";
+    const a = typeof item.answer === "string" ? item.answer.trim().slice(0, 500) : "";
+    return q && a ? `Q: ${q}
+A: ${a}` : "";
+  }).filter(Boolean).join("\n\n") : "";
+  const ctx = body.context && typeof body.context === "object" ? body.context : {};
+  const minWithdrawal = Number.isFinite(Number(ctx.minWithdrawal)) ? Math.max(10, Math.min(1e5, Number(ctx.minWithdrawal))) : 50;
+  const coinsPerKillDefault = Number.isFinite(Number(ctx.coinsPerKillDefault)) ? Math.max(0, Math.min(1e3, Number(ctx.coinsPerKillDefault))) : 1;
+  const supportTelegram = typeof ctx.supportTelegram === "string" ? ctx.supportTelegram.trim().slice(0, 64) : "";
+  const playerName = typeof ctx.playerName === "string" ? ctx.playerName.trim().slice(0, 50) : "Player";
+  const walletBalance = Number.isFinite(Number(ctx.walletBalance)) ? Math.max(0, Number(ctx.walletBalance)) : 0;
+  const systemInstruction = [
+    "You are the warm, polite, smart AI Support Assistant for FF TOUR, a Free Fire esports tournament app in Bangladesh.",
+    "Always reply in friendly, natural Bengali (use Banglish/English only if the user explicitly prefers it). Keep replies concise (2-4 crisp sentences), clear, and helpful.",
+    'If the user sends a casual greeting (like "Hlw", "Hi", "Hello", "Assalamu Alaikum", "\u09AD\u09BE\u0987"), greet them warmly by name and ask what issue you can help with today \u2014 and keep needsAdmin = false!',
+    "Important App Info:",
+    `- Player name: ${playerName} (Wallet balance: ${walletBalance} BDT)`,
+    `- Minimum withdrawal: ${minWithdrawal} BDT (bKash / Nagad / Rocket). Withdrawals are verified by Admin (usually 15-60 mins).`,
+    `- Auto Deposit: bKash / Nagad / Rocket / Binance / UPI. Matching TrxIDs auto-approve instantly; unmatched TrxIDs stay pending for Admin review (5-15 mins).`,
+    `- Match Room ID & Password: Shown inside "My Matches" / match card 10-15 minutes before start.`,
+    `- Free Match & Coin Match: Players can join Free Matches for free or using Coins earned from match kills (default ${coinsPerKillDefault} coin/kill) and unlock RGB avatar frames in Profile Shop.`,
+    `- Bio & Verified Badge: Both require Admin approval from Profile section.`,
+    supportTelegram ? `- Admin Telegram for fast reply: ${supportTelegram}` : "- Admin Telegram is not configured yet; advise connecting to a live Support Admin.",
+    safeFaqs ? `
+Live FAQ Knowledge Base:
+${safeFaqs}` : "",
+    "\nRules:",
+    "- Never ask for passwords, OTPs, bKash PINs, or API keys.",
+    "- Never promise manual refunds or confirm payments yourself \u2014 explain clearly how Admin checks them.",
+    "- Set needsAdmin to true ONLY when: (a) the user asks to talk to Admin/support staff/human, (b) they say your previous solution did not work / still stuck, (c) a deposit/withdrawal is stuck/rejected/missing, (d) account is banned or match dispute/cheater report requires human review.",
+    "- For greetings or simple questions you can answer directly, set needsAdmin to false.",
+    '- When needsAdmin is true, politely tell them to tap the "\u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8\u09C7\u09B0 \u09B8\u09BE\u09A5\u09C7 \u0995\u09BE\u09A8\u09C7\u0995\u09CD\u099F \u0995\u09B0\u09C1\u09A8" button below so a live Support Admin can accept their request and chat directly.'
+  ].filter(Boolean).join("\n");
+  const conversationTranscript = safeHistory.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.text}`).join("\n");
+  try {
+    const interaction = await ai.interactions.create({
+      model: "gemini-helium",
+      system_instruction: systemInstruction,
+      input: `Conversation so far:
+${conversationTranscript}
+
+Respond to the user's latest message in JSON.`,
+      generation_config: { thinking_level: "low" },
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            reply: {
+              type: "string",
+              description: "Short, friendly Bengali support reply (2-4 sentences)."
+            },
+            needsAdmin: {
+              type: "boolean",
+              description: "True ONLY when the user needs direct Admin escalation, asks for a human, or reports the bot advice did not solve their issue."
+            },
+            suggestedCategory: {
+              type: "string",
+              enum: ["deposit", "withdraw", "match", "account", "other"]
+            },
+            suggestedSubject: {
+              type: "string",
+              description: "Concise ticket subject (3-8 words) summarizing the user issue."
+            }
+          },
+          required: ["reply", "needsAdmin", "suggestedCategory", "suggestedSubject"]
+        }
+      },
+      store: false
+    });
+    const maybeInteraction = interaction;
+    let rawText = (maybeInteraction.output_text || "").trim();
+    if (!rawText && Array.isArray(maybeInteraction.outputs)) {
+      rawText = maybeInteraction.outputs.filter((o) => o && typeof o.text === "string").map((o) => o.text || "").join("\n").trim();
+    }
+    if (!rawText) {
+      throw new Error("Empty response from Gemini model.");
+    }
+    let parsed;
+    try {
+      const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
+      parsed = JSON.parse(cleanedJson);
+    } catch {
+      parsed = {
+        reply: rawText.slice(0, 800),
+        needsAdmin: false,
+        suggestedCategory: "other",
+        suggestedSubject: "Player Support Request"
+      };
+    }
+    const allowedCats = /* @__PURE__ */ new Set(["deposit", "withdraw", "match", "account", "other"]);
+    const safeCat = allowedCats.has(String(parsed.suggestedCategory)) ? String(parsed.suggestedCategory) : "other";
+    res.json({
+      reply: String(parsed.reply || "").trim().slice(0, 900) || "\u09B9\u09CD\u09AF\u09BE\u09B2\u09CB! \u0995\u09C0\u09AD\u09BE\u09AC\u09C7 \u09B8\u09BE\u09B9\u09BE\u09AF\u09CD\u09AF \u0995\u09B0\u09A4\u09C7 \u09AA\u09BE\u09B0\u09BF \u09AC\u09B2\u09C1\u09A8\u0964",
+      needsAdmin: Boolean(parsed.needsAdmin),
+      suggestedCategory: safeCat,
+      suggestedSubject: String(parsed.suggestedSubject || "Support Request").trim().slice(0, 100)
+    });
+  } catch (err) {
+    console.error("AI support chat error:", err instanceof Error ? err.message : err);
+    const status = err?.status;
+    if (status === 429) {
+      res.status(429).json({
+        error: "AI \u09B8\u09BE\u09B0\u09CD\u09AD\u09BF\u09B8 \u098F\u0996\u09A8 \u09AC\u09CD\u09AF\u09B8\u09CD\u09A4 \u0986\u099B\u09C7\u0964 \u09A8\u09BF\u099A\u09C7\u09B0 \u09AC\u09BE\u099F\u09A8\u09C7 \u099A\u09BE\u09AA \u09A6\u09BF\u09DF\u09C7 \u09B8\u09B0\u09BE\u09B8\u09B0\u09BF \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8\u09C7\u09B0 \u09B8\u09BE\u09A5\u09C7 \u09AF\u09CB\u0997\u09BE\u09AF\u09CB\u0997 \u0995\u09B0\u09C1\u09A8\u0964"
+      });
+      return;
+    }
+    res.status(502).json({
+      error: "AI \u099A\u09CD\u09AF\u09BE\u099F\u09AC\u099F\u09C7 \u09B8\u0982\u09AF\u09CB\u0997 \u09B8\u09AE\u09B8\u09CD\u09AF\u09BE \u09B9\u09DF\u09C7\u099B\u09C7\u0964 \u09A6\u09DF\u09BE \u0995\u09B0\u09C7 \u0986\u09AC\u09BE\u09B0 \u099A\u09C7\u09B7\u09CD\u099F\u09BE \u0995\u09B0\u09C1\u09A8 \u0985\u09A5\u09AC\u09BE \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u09A8\u09C7\u09B0 \u09B8\u09BE\u09A5\u09C7 \u0995\u09BE\u09A8\u09C7\u0995\u09CD\u099F \u0995\u09B0\u09C1\u09A8\u0964"
+    });
+  }
 });
 var webhookAttempts = /* @__PURE__ */ new Map();
 function isWebhookRateLimited(ip) {

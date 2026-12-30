@@ -973,7 +973,7 @@ service cloud.firestore {
               // Action: Atomic pending deposit lock (only allowed if no deposit is currently pending)
               (
                 existing().isBlocked == false &&
-                (!('pendingDepositTxId' in existing()) || existing().pendingDepositTxId == '') &&
+                (!('pendingDepositTxId' in existing()) || existing().pendingDepositTxId == null || existing().pendingDepositTxId == '') &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['pendingDepositTxId', 'lastTxId', 'updatedAt']) &&
                 incoming().walletBalance == existing().walletBalance &&
                 incoming().matchesPlayed == existing().matchesPlayed &&
@@ -1241,6 +1241,7 @@ service cloud.firestore {
                 incoming().amount <= 100000 &&
                 'trxKey' in incoming() &&
                 (!('pendingDepositTxId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+                  get(/databases/$(database)/documents/users/$(request.auth.uid)).data.pendingDepositTxId == null ||
                   get(/databases/$(database)/documents/users/$(request.auth.uid)).data.pendingDepositTxId == '') &&
                 getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.pendingDepositTxId == txId &&
                 existsAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)) &&

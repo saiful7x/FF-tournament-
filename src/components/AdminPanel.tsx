@@ -5184,7 +5184,27 @@ function AdminGatewaySection({
   const isLocalNativeOrigin =
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' || window.location.protocol === 'capacitor:');
-  const cleanCustomBase = customWebhookBase.trim().replace(/\/+$/, '');
+
+  const normalizeWebhookBaseUrl = (raw: string): string => {
+    let val = raw.trim();
+    if (!val) return '';
+    // Unwrap accidental Google redirect links (e.g. https://www.google.com/url?sa=E&q=https://...)
+    try {
+      const parsed = new URL(val);
+      if (parsed.hostname.includes('google.') && parsed.pathname === '/url') {
+        const target = parsed.searchParams.get('q') || parsed.searchParams.get('url');
+        if (target) val = target.trim();
+      }
+    } catch {
+      // Keep raw value while user is still typing
+    }
+    return val
+      .replace(/\/api\/webhooks\/sms\/?$/i, '')
+      .replace(/\/+$/, '');
+  };
+
+  const hasGoogleRedirectInBase = /google\.[^/]+\/url\?/i.test(customWebhookBase);
+  const cleanCustomBase = normalizeWebhookBaseUrl(customWebhookBase);
   const effectiveBaseUrl =
     cleanCustomBase ||
     (typeof window !== 'undefined' && !isLocalNativeOrigin ? window.location.origin : '');
@@ -5194,9 +5214,10 @@ function AdminGatewaySection({
   const webhookBodySample = '{"sender":"%from%","message":"%text%"}';
 
   const handleCustomBaseChange = (val: string) => {
-    setCustomWebhookBase(val);
+    const cleaned = normalizeWebhookBaseUrl(val);
+    setCustomWebhookBase(cleaned);
     try {
-      window.localStorage.setItem('fftour_webhook_base_url', val.trim());
+      window.localStorage.setItem('fftour_webhook_base_url', cleaned);
     } catch {
       // Ignore storage failures
     }
@@ -5615,6 +5636,14 @@ function AdminGatewaySection({
             <div className="text-[11px] text-emerald-200/70">
               Request Type: <strong className="text-white">POST</strong> · Header: <strong className="text-white">x-webhook-secret</strong>
             </div>
+            <div className="text-[10px] text-amber-200/85 leading-relaxed">
+              সতর্কতা: SMS Forwarder-এ সরাসরি এই URL-টি পেস্ট করুন। <code className="text-amber-100">google.com/url?sa=E&amp;q=</code> যুক্ত কোনো লিংক দিলে Forwarder-এ <strong>Success</strong> দেখালেও SMS সার্ভারে পৌঁছাবে না।
+            </div>
+            {hasGoogleRedirectInBase && (
+              <div className="text-[10px] text-red-300 font-semibold">
+                Google redirect লিংক শনাক্ত হয়েছিল — অটোমেটিক পরিষ্কার করা হয়েছে।
+              </div>
+            )}
           </div>
 
           <div className="p-3.5 rounded-xl glass-subpanel space-y-2">

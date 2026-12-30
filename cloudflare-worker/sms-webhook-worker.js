@@ -284,18 +284,45 @@ async function createGatewayReceiptDoc(env, receipt) {
   return 'created';
 }
 
+function sanitizeRawJsonText(rawText) {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < rawText.length; i += 1) {
+    const ch = rawText[i];
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === '\\') {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        out += ch;
+        inString = false;
+      } else if (ch === '\n') {
+        out += '\\n';
+      } else if (ch === '\r') {
+        out += '\\r';
+      } else if (ch === '\t') {
+        out += '\\t';
+      } else {
+        out += ch;
+      }
+    } else {
+      if (ch === '"') inString = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+
 async function extractIncomingFields(request) {
   const contentType = (request.headers.get('content-type') || '').toLowerCase();
+  const reqUrl = new URL(request.url);
   let bodyObj = {};
 
-  if (contentType.includes('application/json')) {
-    try {
-      const parsed = await request.json();
-      bodyObj = parsed && typeof parsed === 'object' ? parsed : { message: String(parsed || '') };
-    } catch {
-      bodyObj = {};
-    }
-  } else if (contentType.includes('application/x-www-form-urlencoded')) {
+  if (contentType.includes('application/x-www-form-urlencoded')) {
     const text = await request.text();
     const params = new URLSearchParams(text);
     for (const [k, v] of params.entries()) {
@@ -308,18 +335,39 @@ async function extractIncomingFields(request) {
         const parsed = JSON.parse(rawText);
         bodyObj = parsed && typeof parsed === 'object' ? parsed : { message: rawText };
       } catch {
-        bodyObj = { message: rawText };
+        try {
+          const repaired = JSON.parse(sanitizeRawJsonText(rawText));
+          bodyObj = repaired && typeof repaired === 'object' ? repaired : { message: rawText };
+        } catch {
+          bodyObj = { message: rawText };
+        }
       }
-    } else {
+    } else if (rawText.length > 0) {
       bodyObj = { message: rawText };
     }
   }
 
   const rawMessage = String(
-    bodyObj.message ?? bodyObj.msg ?? bodyObj.text ?? bodyObj.sms ?? bodyObj.body ?? bodyObj.content ?? ''
+    bodyObj.message ??
+      bodyObj.msg ??
+      bodyObj.text ??
+      bodyObj.sms ??
+      bodyObj.body ??
+      bodyObj.content ??
+      reqUrl.searchParams.get('message') ??
+      reqUrl.searchParams.get('text') ??
+      reqUrl.searchParams.get('msg') ??
+      ''
   ).trim();
   const rawSender = String(
-    bodyObj.sender ?? bodyObj.from ?? bodyObj.phone ?? bodyObj.address ?? bodyObj.number ?? ''
+    bodyObj.sender ??
+      bodyObj.from ??
+      bodyObj.phone ??
+      bodyObj.address ??
+      bodyObj.number ??
+      reqUrl.searchParams.get('sender') ??
+      reqUrl.searchParams.get('from') ??
+      ''
   ).trim();
 
   return { rawMessage, rawSender };
@@ -387,6 +435,12 @@ export default {
       }
 
       const { rawMessage, rawSender } = await extractIncomingFields(request);
+      if (!rawMessage) {
+        return jsonResponse(
+          { ok: false, error: 'SMS text is empty. Check JSON body template: {"sender":"%from%","message":"%text%"}' },
+          400
+        );
+      }
       const parsed = parsePaymentSms(rawMessage, rawSender);
       if (!parsed.ok) {
         // Return 200 so SMS Forwarder does not infinitely retry OTP / promo / outgoing SMS

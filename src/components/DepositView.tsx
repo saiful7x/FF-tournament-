@@ -103,6 +103,56 @@ function extractShortErrorCode(err: unknown): string {
   return 'network-error';
 }
 
+const ALLOWED_USER_KEYS = new Set([
+  'uid', 'playerCode', 'displayName', 'ffIgn', 'ffUid', 'photoURL',
+  'bio', 'bioColor', 'bioFont', 'lastActiveAt', 'activeMatchIds',
+  'walletBalance', 'totalEarned', 'matchesPlayed', 'wins', 'kills',
+  'isBlocked', 'isChatMuted', 'blockReason', 'role',
+  'referredByUid', 'referredByCode', 'referralEarnings',
+  'pendingDepositTxId', 'weeklyEarned', 'weeklyMatches', 'weekKey',
+  'monthlyEarned', 'monthlyMatches', 'monthKey',
+  'lastMatchId', 'lastTxId',
+  'coins', 'unlockedFrames', 'equippedFrame', 'isVerified', 'verifiedType',
+  'createdAt', 'updatedAt',
+]);
+
+function diagnoseDepositUserDoc(data: Record<string, unknown> | undefined): string | null {
+  if (!data) return 'missing-profile';
+  if (data.isBlocked === true) return 'account-blocked';
+  if (typeof data.isBlocked !== 'boolean') return 'invalid-isBlocked';
+  if (typeof data.displayName !== 'string' || data.displayName.length < 1 || data.displayName.length > 50) {
+    return 'invalid-displayName';
+  }
+  if (typeof data.photoURL === 'string' && data.photoURL.length > 500) {
+    return 'photoURL>500';
+  }
+  if (typeof data.bio === 'string' && data.bio.length > 50) {
+    return 'bio>50';
+  }
+  if (Array.isArray(data.activeMatchIds) && data.activeMatchIds.length > 20) {
+    return 'activeMatchIds>20';
+  }
+  if (Array.isArray(data.unlockedFrames) && data.unlockedFrames.length > 20) {
+    return 'unlockedFrames>20';
+  }
+  if (
+    'equippedFrame' in data &&
+    data.equippedFrame !== undefined &&
+    !['rgb', 'gold', 'cyber', 'inferno', 'royal', 'diamond', 'crown'].includes(String(data.equippedFrame))
+  ) {
+    return `invalid-frame:${String(data.equippedFrame).slice(0, 16)}`;
+  }
+  if (typeof data.walletBalance !== 'number' || !Number.isFinite(data.walletBalance) || data.walletBalance < 0) {
+    return 'invalid-walletBalance';
+  }
+  for (const key of Object.keys(data)) {
+    if (!ALLOWED_USER_KEYS.has(key)) {
+      return `extra-field:${key.slice(0, 20)}`;
+    }
+  }
+  return null;
+}
+
 interface VerifyPopupState {
   kind: 'success' | 'duplicate' | 'invalid_trx' | 'server_pending' | 'server_error';
   badge: string;
@@ -590,52 +640,62 @@ export function DepositView({
           }
 
           // Exact Match -> Instant Auto-Approve
-          const batch = writeBatch(db);
           const freshUserSnap = await getDoc(doc(db, 'users', profile.uid));
           const freshUserData = freshUserSnap.exists()
             ? (freshUserSnap.data() as UserProfile)
             : profile;
+          if (freshUserData.isBlocked) {
+            setModalError('Blocked accounts cannot submit deposits.');
+            return;
+          }
           const currentBalance = Number(freshUserData.walletBalance || 0);
 
-          batch.set(doc(db, 'trxLocks', trxKey), {
-            trxKey,
-            uid: profile.uid,
-            txId,
-            method: effectiveSelectedId,
-            amount,
-            status: 'approved',
-            createdAt: serverTimestamp(),
-          });
+          const buildCoreAutoApproveBatch = () => {
+            const b = writeBatch(db);
+            b.set(doc(db, 'trxLocks', trxKey), {
+              trxKey,
+              uid: profile.uid,
+              txId,
+              method: effectiveSelectedId,
+              amount,
+              status: 'approved',
+              createdAt: serverTimestamp(),
+            });
 
-          batch.update(doc(db, 'gatewayReceipts', trxKey), {
-            claimed: true,
-            claimedBy: profile.uid,
-            claimedAt: serverTimestamp(),
-          });
+            b.update(doc(db, 'gatewayReceipts', trxKey), {
+              claimed: true,
+              claimedBy: profile.uid,
+              claimedAt: serverTimestamp(),
+            });
 
-          batch.set(doc(db, 'transactions', txId), {
-            id: txId,
-            uid: profile.uid,
-            playerCode: safePlayerCode,
-            accountName: safeAccountName,
-            type: 'deposit',
-            amount,
-            method: effectiveSelectedId,
-            accountNumber: safeAccountNumber,
-            trxReference: `AUTO-${trxKey}`.slice(0, 60),
-            trxKey,
-            status: 'approved',
-            adminNote: 'Auto Payment Gateway Verified',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+            b.set(doc(db, 'transactions', txId), {
+              id: txId,
+              uid: profile.uid,
+              playerCode: safePlayerCode,
+              accountName: safeAccountName,
+              type: 'deposit',
+              amount,
+              method: effectiveSelectedId,
+              accountNumber: safeAccountNumber,
+              trxReference: `AUTO-${trxKey}`.slice(0, 60),
+              trxKey,
+              status: 'approved',
+              adminNote: 'Auto Payment Gateway Verified',
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
 
-          // Exact floating-point addition matching Firestore rule (existing + tx.amount)
-          batch.update(doc(db, 'users', profile.uid), {
-            walletBalance: currentBalance + amount,
-            lastTxId: txId,
-            updatedAt: serverTimestamp(),
-          });
+            // Exact floating-point addition matching Firestore rule (existing + tx.amount)
+            b.update(doc(db, 'users', profile.uid), {
+              walletBalance: currentBalance + amount,
+              lastTxId: txId,
+              updatedAt: serverTimestamp(),
+            });
+            return b;
+          };
+
+          const batch = buildCoreAutoApproveBatch();
+          let includedReferralWrites = false;
 
           // Atomic 5% Referral Commission credit if depositor redeemed a referral code
           const referrerUid = freshUserData.referredByUid || '';
@@ -689,13 +749,23 @@ export function DepositView({
                     updatedAt: serverTimestamp(),
                   });
                 }
+                includedReferralWrites = true;
               }
             } catch (refErr) {
               console.warn('Referral commission lookup skipped:', refErr);
             }
           }
 
-          await batch.commit();
+          try {
+            await batch.commit();
+          } catch (autoErr) {
+            if (includedReferralWrites && extractShortErrorCode(autoErr) === 'permission-denied') {
+              console.warn('Auto-approve batch failed with referral writes; retrying core deposit only:', autoErr);
+              await buildCoreAutoApproveBatch().commit();
+            } else {
+              throw autoErr;
+            }
+          }
           clearTrxServerError(trxKey);
           setGatewayModalOpen(false);
           setTrxInput('');
@@ -843,18 +913,38 @@ export function DepositView({
         // Ignore recheck failure
       }
 
-      const errCode = extractShortErrorCode(err);
-      console.error('Deposit verify error:', err);
+      let errCode = extractShortErrorCode(err);
+      let profileDiag: string | null = null;
+      if (errCode === 'permission-denied') {
+        try {
+          const diagSnap = await getDoc(doc(db, 'users', profile.uid));
+          const diagData = diagSnap.exists() ? (diagSnap.data() as Record<string, unknown>) : undefined;
+          profileDiag = diagnoseDepositUserDoc(diagData);
+          if (!profileDiag && diagData && typeof diagData.pendingDepositTxId === 'string' && diagData.pendingDepositTxId.trim().length > 0) {
+            profileDiag = 'pending-locked';
+          }
+          if (profileDiag) {
+            errCode = `${errCode}: ${profileDiag}`;
+          }
+        } catch {
+          // Ignore diagnostic read failure
+        }
+      }
+      console.error('Deposit verify error:', err, { trxKey, errCode, profileDiag });
       markTrxAsServerError(trxKey);
+      const isPendingLock = profileDiag === 'pending-locked';
       setVerifyPopup({
         kind: 'server_error',
-        badge: 'সার্ভার সমস্যা',
-        title: 'রিকোয়েস্ট সম্পন্ন করা যায়নি',
-        message:
-          'সার্ভার বা ইন্টারনেট সংযোগের সমস্যার কারণে আপনার ডিপোজিট রিকোয়েস্ট জমা হয়নি। একই TrxID দিয়ে আবার Submit করলে এটি অটোমেটিক Pending হয়ে যাবে।',
-        detail: `সমস্যাটি আপনার TrxID নয় (${errCode})। নিচের বাটনে চাপ দিন অথবা একই TrxID দিয়ে আবার Submit করুন।`,
+        badge: isPendingLock ? 'পেন্ডিং ডিপোজিট আছে' : 'সার্ভার সমস্যা',
+        title: isPendingLock ? 'আগের ডিপোজিট এখনো পেন্ডিং' : 'রিকোয়েস্ট সম্পন্ন করা যায়নি',
+        message: isPendingLock
+          ? 'আপনার আগের একটি ডিপোজিট রিকোয়েস্ট এখনো পেন্ডিং আছে। অ্যাডমিন সেটি Approve বা Reject না করা পর্যন্ত নতুন ডিপোজিট জমা দেওয়া যাবে না।'
+          : 'সার্ভার বা ইন্টারনেট সংযোগের সমস্যার কারণে আপনার ডিপোজিট রিকোয়েস্ট জমা হয়নি। একই TrxID দিয়ে আবার Submit করলে এটি অটোমেটিক Pending হয়ে যাবে।',
+        detail: isPendingLock
+          ? `সমস্যাটি আপনার TrxID নয় (${errCode})।`
+          : `সমস্যাটি আপনার TrxID নয় (${errCode})। নিচের বাটনে চাপ দিন অথবা একই TrxID দিয়ে আবার Submit করুন।`,
         trxKey,
-        canRetryPending: true,
+        canRetryPending: !isPendingLock,
       });
     } finally {
       setVerifying(false);

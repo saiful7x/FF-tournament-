@@ -1185,6 +1185,20 @@ export interface SupportAdminRecord {
   updatedAt?: unknown;
 }
 
+export interface SmsSyncAgentRecord {
+  uid: string;
+  username: string;
+  email: string;
+  displayName: string;
+  enabled: boolean;
+  syncCount: number;
+  lastSyncAt?: unknown;
+  lastTrxKey?: string;
+  grantedBy: string;
+  grantedAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface SupportMessage {
   id: string;
   ticketId: string;

@@ -85,6 +85,7 @@ import {
 import { parsePaymentSms } from '../lib/smsParser';
 import { playSound } from '../lib/sound';
 import { AdminFreeMatchesSection } from './AdminFreeMatchesSection';
+import { AdminSmsSyncAgentsSection } from './AdminSmsSyncAgentsSection';
 import { AdminSupportAdminsSection } from './AdminSupportAdminsSection';
 import { AdminSupportSection } from './AdminSupportSection';
 import { CoinIcon, VerifiedBadge } from './VerifiedBadge';
@@ -1015,7 +1016,11 @@ export function AdminPanel({
       )}
 
       {section === 'gateway' && (
-        <AdminGatewaySection paymentMethods={paymentMethods} adminToken={adminToken} />
+        <AdminGatewaySection
+          paymentMethods={paymentMethods}
+          adminToken={adminToken}
+          currentProfile={currentProfile}
+        />
       )}
 
       {section === 'deposits' && (
@@ -5046,9 +5051,11 @@ function AdminAlertsSection({ players }: { players: UserProfile[] }) {
 function AdminGatewaySection({
   paymentMethods,
   adminToken,
+  currentProfile,
 }: {
   paymentMethods: PaymentMethodConfig[];
   adminToken: string;
+  currentProfile: UserProfile;
 }) {
   const [drafts, setDrafts] = useState<
     Record<
@@ -5839,6 +5846,9 @@ function AdminGatewaySection({
           )}
         </div>
       </section>
+
+      {/* Dedicated Companion App SMS Sync Accounts (direct Firebase write, zero Cloudflare needed) */}
+      <AdminSmsSyncAgentsSection currentProfile={currentProfile} />
     </div>
   );
 }

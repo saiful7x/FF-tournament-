@@ -45,6 +45,16 @@ service cloud.firestore {
         get(/databases/$(database)/documents/supportAdmins/$(request.auth.uid)).data.enabled == true;
     }
 
+    function isSmsSyncAgent() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/smsSyncAgents/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/smsSyncAgents/$(request.auth.uid)).data.enabled == true;
+    }
+
+    function canSyncGatewayReceipt() {
+      return isAdmin() || isSmsSyncAgent();
+    }
+
     function isSupportStaff() {
       return isAdmin() || isSupportAdmin();
     }
@@ -500,6 +510,27 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSmsSyncAgent(data) {
+      return data.keys().hasAll([
+          'uid', 'username', 'email', 'displayName', 'enabled', 'syncCount', 'grantedBy', 'grantedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'username', 'email', 'displayName', 'enabled', 'syncCount',
+          'lastSyncAt', 'lastTrxKey', 'grantedBy', 'grantedAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 32 && data.username.matches('^[a-z0-9._\\-]+$') &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        data.enabled is bool &&
+        data.syncCount is number && data.syncCount >= 0 && data.syncCount <= 10000000 &&
+        (!('lastSyncAt' in data) || data.lastSyncAt is timestamp) &&
+        (!('lastTrxKey' in data) || (data.lastTrxKey is string && data.lastTrxKey.size() <= 40)) &&
+        isValidId(data.grantedBy) &&
+        data.grantedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidSupportTicket(data) {
       return data.keys().hasAll([
           'id', 'uid', 'playerCode', 'displayName', 'subject', 'category',
@@ -710,7 +741,7 @@ service cloud.firestore {
       allow list: if isAdmin();
 
       allow create: if isValidId(trxKey) &&
-        isAdmin() &&
+        canSyncGatewayReceipt() &&
         isValidGatewayReceipt(incoming()) &&
         incoming().trxKey == trxKey &&
         incoming().claimed == false &&
@@ -1542,6 +1573,45 @@ service cloud.firestore {
         incoming().uid == supportAdminId &&
         incoming().updatedAt == request.time;
       allow delete: if isValidId(supportAdminId) && isAdmin();
+    }
+
+    // Dedicated SMS Sync Companion App agents (can ONLY create gatewayReceipts & update own sync heartbeat)
+    match /smsSyncAgents/{agentId} {
+      allow get: if isValidId(agentId) && isVerified() && (
+        isAdmin() ||
+        request.auth.uid == agentId
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(agentId) &&
+        isAdmin() &&
+        isValidSmsSyncAgent(incoming()) &&
+        incoming().uid == agentId &&
+        incoming().syncCount == 0 &&
+        incoming().grantedAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(agentId) &&
+        isVerified() &&
+        isValidSmsSyncAgent(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().username == existing().username &&
+        incoming().email == existing().email &&
+        incoming().grantedBy == existing().grantedBy &&
+        incoming().grantedAt == existing().grantedAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            request.auth.uid == agentId &&
+            existing().enabled == true &&
+            incoming().enabled == existing().enabled &&
+            incoming().displayName == existing().displayName &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastSyncAt', 'lastTrxKey', 'syncCount', 'updatedAt']) &&
+            'lastSyncAt' in incoming() &&
+            incoming().lastSyncAt == request.time &&
+            incoming().syncCount >= existing().syncCount &&
+            incoming().syncCount <= existing().syncCount + 1
+          )
+        );
+      allow delete: if isValidId(agentId) && isAdmin();
     }
 
     // Live FAQ items (publicly readable by signed-in users, managed by Admin or Support Staff)

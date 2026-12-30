@@ -33,7 +33,8 @@ data class SyncSettings(
     val allowNagad: Boolean = true,
     val allowRocket: Boolean = true,
     val totalSyncedCount: Int = 0,
-    val cachedUsername: String = ""
+    val cachedUsername: String = "",
+    val wizardCompleted: Boolean = false
 )
 
 object LocalSyncStore {
@@ -44,6 +45,7 @@ object LocalSyncStore {
     private const val KEY_ROCKET = "allow_rocket"
     private const val KEY_TOTAL_COUNT = "total_synced_count"
     private const val KEY_USERNAME = "cached_username"
+    private const val KEY_WIZARD_DONE = "wizard_completed"
     private const val KEY_HISTORY = "sync_history_json"
     private const val KEY_QUEUE = "offline_queue_json"
     private const val MAX_HISTORY = 80
@@ -71,7 +73,8 @@ object LocalSyncStore {
                 allowNagad = prefs.getBoolean(KEY_NAGAD, true),
                 allowRocket = prefs.getBoolean(KEY_ROCKET, true),
                 totalSyncedCount = prefs.getInt(KEY_TOTAL_COUNT, 0),
-                cachedUsername = prefs.getString(KEY_USERNAME, "") ?: ""
+                cachedUsername = prefs.getString(KEY_USERNAME, "") ?: "",
+                wizardCompleted = prefs.getBoolean(KEY_WIZARD_DONE, false)
             )
             _historyFlow.value = decodeHistory(prefs.getString(KEY_HISTORY, "[]") ?: "[]")
             _queueCountFlow.value = decodeQueue(prefs.getString(KEY_QUEUE, "[]") ?: "[]").size
@@ -96,6 +99,7 @@ object LocalSyncStore {
             .putBoolean(KEY_ROCKET, next.allowRocket)
             .putInt(KEY_TOTAL_COUNT, next.totalSyncedCount)
             .putString(KEY_USERNAME, next.cachedUsername)
+            .putBoolean(KEY_WIZARD_DONE, next.wizardCompleted)
             .apply()
     }
 

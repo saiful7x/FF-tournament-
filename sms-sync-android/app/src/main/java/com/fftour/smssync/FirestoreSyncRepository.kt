@@ -67,16 +67,26 @@ object FirestoreSyncRepository {
             LocalSyncStore.updateSettings(context) { it.copy(cachedUsername = displayUsername) }
             SignInOutcome.Success(user, displayUsername)
         } catch (e: Exception) {
+            val rawMsg = (e.message ?: "").lowercase()
+            val className = e.javaClass.simpleName
             val msg = when {
-                e.message?.contains("INVALID_LOGIN_CREDENTIALS", true) == true ||
-                    e.message?.contains("wrong-password", true) == true ||
-                    e.message?.contains("invalid-credential", true) == true ->
-                    "Username বা Password ভুল হয়েছে।"
-                e.message?.contains("user-not-found", true) == true ->
-                    "এই Username-এ কোনো অ্যাকাউন্ট পাওয়া যায়নি।"
-                e.message?.contains("network", true) == true ->
-                    "ইন্টারনেট সংযোগ চেক করুন।"
-                else -> e.localizedMessage ?: "লগইন ব্যর্থ হয়েছে।"
+                className.contains("InvalidUser") ||
+                    rawMsg.contains("user-not-found") ||
+                    rawMsg.contains("no user record") ->
+                    "এই Username ($cleanUser) এখনো তৈরি করা হয়নি। FF TOUR Admin Panel → Payment Gateway → SMS Sync App Accounts থেকে আগে অ্যাকাউন্ট তৈরি করুন।"
+                className.contains("InvalidCredentials") ||
+                    rawMsg.contains("invalid_login_credentials") ||
+                    rawMsg.contains("invalid-credential") ||
+                    rawMsg.contains("malformed or has expired") ||
+                    rawMsg.contains("wrong-password") ->
+                    "Username ($cleanUser) বা Password সঠিক নয়। নিশ্চিত করুন Admin Panel → Payment Gateway থেকে এই অ্যাকাউন্টটি তৈরি করা হয়েছে এবং পাসওয়ার্ডটি হুবহু মিলছে (অথবা আপনার Admin Gmail ও পাসওয়ার্ড দিয়ে লগইন করুন)।"
+                rawMsg.contains("too-many-requests") ->
+                    "অনেকবার ভুল চেষ্টা হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।"
+                rawMsg.contains("operation-not-allowed") ->
+                    "Firebase Console-এ Email/Password Sign-in চালু নেই।"
+                rawMsg.contains("network") || rawMsg.contains("unable to resolve host") ->
+                    "ইন্টারনেট সংযোগ চেক করে আবার চেষ্টা করুন।"
+                else -> e.localizedMessage ?: "লগইন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।"
             }
             SignInOutcome.Failure(msg)
         }

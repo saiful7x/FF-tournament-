@@ -21,6 +21,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,9 +38,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -49,10 +52,10 @@ import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -63,6 +66,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -74,6 +78,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -88,7 +93,10 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -97,6 +105,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -147,6 +157,11 @@ private fun SmsSyncRootScreen() {
     val settings by LocalSyncStore.settingsFlow.collectAsState()
     var loggedInUser by remember { mutableStateOf(FirebaseProvider.auth(context).currentUser) }
     var activeUsername by remember { mutableStateOf(settings.cachedUsername) }
+    var forceShowWizard by remember { mutableStateOf(false) }
+
+    val missingCore = !checkSmsPermission(context) ||
+        !checkBatteryOptimizationIgnored(context) ||
+        !checkPostNotificationsPermission(context)
 
     LaunchedEffect(loggedInUser?.uid) {
         if (loggedInUser != null) {
@@ -168,21 +183,318 @@ private fun SmsSyncRootScreen() {
                 )
             )
     ) {
-        if (loggedInUser == null) {
-            LoginScreen(
-                onSignedIn = { username ->
-                    activeUsername = username
-                    loggedInUser = FirebaseProvider.auth(context).currentUser
-                }
+        when {
+            loggedInUser == null -> {
+                LoginScreen(
+                    onSignedIn = { username ->
+                        activeUsername = username
+                        loggedInUser = FirebaseProvider.auth(context).currentUser
+                        // Automatically open the guided setup wizard on first login or when core perms are missing
+                        if (!LocalSyncStore.getSettings(context).wizardCompleted ||
+                            !checkSmsPermission(context) ||
+                            !checkBatteryOptimizationIgnored(context)
+                        ) {
+                            forceShowWizard = true
+                        }
+                    }
+                )
+            }
+            forceShowWizard || (!settings.wizardCompleted && missingCore) -> {
+                PermissionSetupScreen(
+                    onContinue = {
+                        LocalSyncStore.updateSettings(context) { it.copy(wizardCompleted = true) }
+                        forceShowWizard = false
+                        if (LocalSyncStore.getSettings(context).syncEnabled) {
+                            runCatching { SyncForegroundService.start(context) }
+                        }
+                    }
+                )
+            }
+            else -> {
+                DashboardScreen(
+                    username = activeUsername.ifBlank { loggedInUser?.email ?: "Agent" },
+                    onOpenWizard = { forceShowWizard = true },
+                    onSignOut = {
+                        FirestoreSyncRepository.signOut(context)
+                        forceShowWizard = false
+                        loggedInUser = null
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppLogoBadge(sizeDp: Int, cornerDp: Int) {
+    Image(
+        painter = painterResource(id = R.drawable.app_logo),
+        contentDescription = "FF TOUR SMS Sync Logo",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .clip(RoundedCornerShape(cornerDp.dp))
+            .border(1.5.dp, EmeraldPrimary.copy(alpha = 0.7f), RoundedCornerShape(cornerDp.dp))
+    )
+}
+
+@Composable
+private fun PermissionSetupScreen(onContinue: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var hasSms by remember { mutableStateOf(checkSmsPermission(context)) }
+    var hasPostNotif by remember { mutableStateOf(checkPostNotificationsPermission(context)) }
+    var hasNotifListener by remember { mutableStateOf(checkNotificationListenerEnabled(context)) }
+    var hasBattery by remember { mutableStateOf(checkBatteryOptimizationIgnored(context)) }
+
+    val refreshAll = {
+        hasSms = checkSmsPermission(context)
+        hasPostNotif = checkPostNotificationsPermission(context)
+        hasNotifListener = checkNotificationListenerEnabled(context)
+        hasBattery = checkBatteryOptimizationIgnored(context)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshAll()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val smsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { refreshAll() }
+
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { refreshAll() }
+
+    val grantedCount = listOf(hasSms, hasPostNotif, hasNotifListener, hasBattery).count { it }
+    val allReady = grantedCount == 4
+    val coreReady = hasSms && hasBattery
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        AppLogoBadge(sizeDp = 72, cornerDp = 20)
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "অল-টাইম রান পারমিশন সেটআপ",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Black
             )
-        } else {
-            DashboardScreen(
-                username = activeUsername.ifBlank { loggedInUser?.email ?: "Agent" },
-                onSignOut = {
-                    FirestoreSyncRepository.signOut(context)
-                    loggedInUser = null
-                }
+            Text(
+                text = "২৪/৭ ব্যাকগ্রাউন্ডে পেমেন্ট SMS অটো রিড করতে নিচের বাটনগুলোতে ট্যাপ করে পারমিশন দিন।",
+                color = TextMuted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
             )
+        }
+
+        // Progress Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(CardGlass)
+                .border(1.dp, EmeraldPrimary.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    text = if (allReady) "সব পারমিশন রেডি!" else "সেটআপ অগ্রগতি",
+                    color = if (allReady) EmeraldBright else Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "$grantedCount / 4 Ready",
+                    color = if (allReady) EmeraldBright else GoldAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
+            LinearProgressIndicator(
+                progress = { grantedCount / 4f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(6.dp)),
+                color = if (allReady) EmeraldBright else GoldAccent,
+                trackColor = CardGlassSoft
+            )
+        }
+
+        WizardPermissionCard(
+            step = "১",
+            icon = Icons.Rounded.Sms,
+            title = "SMS Read & Receive (জরুরি)",
+            desc = "bKash, Nagad ও Rocket-এর পেমেন্ট SMS আসা মাত্রই অটো রিড করে Firebase-এ পাঠাবে।",
+            granted = hasSms,
+            buttonText = "Allow SMS",
+            onClick = {
+                smsLauncher.launch(
+                    arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+                )
+            }
+        )
+
+        WizardPermissionCard(
+            step = "২",
+            icon = Icons.Rounded.Notifications,
+            title = "App Notifications (জরুরি)",
+            desc = "অ্যাপটিকে ২৪/৭ ব্যাকগ্রাউন্ডে সচল রাখতে একটি ছোট লাইভ নোটিফিকেশন দেখাবে।",
+            granted = hasPostNotif,
+            buttonText = "Allow Notification",
+            onClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    refreshAll()
+                }
+            }
+        )
+
+        WizardPermissionCard(
+            step = "৩",
+            icon = Icons.Rounded.NotificationsActive,
+            title = "Notification Listener (ব্যাকআপ)",
+            desc = "ফোন যদি কখনো SMS ব্রডকাস্ট ব্লক করে, তখন নোটিফিকেশন থেকে পেমেন্ট ধরবে।",
+            granted = hasNotifListener,
+            buttonText = "Open Settings",
+            onClick = {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
+            }
+        )
+
+        WizardPermissionCard(
+            step = "৪",
+            icon = Icons.Rounded.BatteryChargingFull,
+            title = "Unrestricted Battery (২৪/৭ চালু)",
+            desc = "স্ক্রিন লক থাকলেও সিস্টেম যেন অ্যাপটি বন্ধ না করে — 'Allow / No restrictions' দিন।",
+            granted = hasBattery,
+            buttonText = "Allow Always Run",
+            onClick = {
+                runCatching {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    }
+                    context.startActivity(intent)
+                }
+            }
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Button(
+            onClick = onContinue,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (coreReady) EmeraldPrimary else CardGlassSoft,
+                contentColor = if (coreReady) BgObsidian else Color.White
+            )
+        ) {
+            Text(
+                text = if (allReady) "ড্যাশবোর্ডে যান →" else if (coreReady) "ড্যাশবোর্ডে যান ($grantedCount/4)" else "পরে সেট করে ড্যাশবোর্ডে যান",
+                fontWeight = FontWeight.Black,
+                fontSize = 14.sp
+            )
+        }
+
+        Text(
+            text = "Redmi/Xiaomi/Realme/Vivo ফোনে App Info থেকে Autostart ON করে রাখলে আরও ভালো কাজ করে।",
+            color = TextMuted,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
+    }
+}
+
+@Composable
+private fun WizardPermissionCard(
+    step: String,
+    icon: ImageVector,
+    title: String,
+    desc: String,
+    granted: Boolean,
+    buttonText: String,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CardGlass)
+            .border(
+                1.2.dp,
+                if (granted) EmeraldPrimary.copy(alpha = 0.55f) else BorderSubtle,
+                RoundedCornerShape(18.dp)
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (granted) EmeraldPrimary.copy(alpha = 0.16f) else GoldAccent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (granted) EmeraldBright else GoldAccent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("$step. $title", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Text(desc, color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+            }
+            if (granted) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Granted",
+                    tint = EmeraldBright,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+        if (!granted) {
+            Button(
+                onClick = onClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GoldAccent,
+                    contentColor = BgObsidian
+                )
+            ) {
+                Text(buttonText, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+            }
         }
     }
 }
@@ -205,26 +517,8 @@ private fun LoginScreen(onSignedIn: (String) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Crest Badge
-        Box(
-            modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF0D2E22), Color(0xFF061610))
-                    )
-                )
-                .border(1.5.dp, EmeraldPrimary.copy(alpha = 0.65f), RoundedCornerShape(24.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Security,
-                contentDescription = "FF TOUR SMS Sync",
-                tint = EmeraldBright,
-                modifier = Modifier.size(42.dp)
-            )
-        }
+        // Custom FF TOUR SMS Sync Logo Crest
+        AppLogoBadge(sizeDp = 96, cornerDp = 26)
 
         Spacer(modifier = Modifier.height(18.dp))
 
@@ -397,8 +691,13 @@ private fun LoginScreen(onSignedIn: (String) -> Unit) {
 }
 
 @Composable
-private fun DashboardScreen(username: String, onSignOut: () -> Unit) {
+private fun DashboardScreen(
+    username: String,
+    onOpenWizard: () -> Unit,
+    onSignOut: () -> Unit
+) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
     val settings by LocalSyncStore.settingsFlow.collectAsState()
@@ -412,23 +711,25 @@ private fun DashboardScreen(username: String, onSignOut: () -> Unit) {
     var syncingQueue by remember { mutableStateOf(false) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
 
-    val smsPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
+    val refreshPermissions = {
         hasSmsPerm = checkSmsPermission(context)
+        hasNotifAccess = checkNotificationListenerEnabled(context)
+        hasBatteryUnrestricted = checkBatteryOptimizationIgnored(context)
     }
 
-    val notifPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
-
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshPermissions()
             }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    val smsPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { refreshPermissions() }
 
     val syncedToday = remember(history) { LocalSyncStore.countSyncedToday(history) }
 
@@ -457,20 +758,26 @@ private fun DashboardScreen(username: String, onSignOut: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "FF TOUR SMS SYNC",
-                        color = Color.White,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp
-                    )
-                    Text(
-                        text = "Signed in as @$username",
-                        color = EmeraldBright,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppLogoBadge(sizeDp = 42, cornerDp = 12)
+                    Column {
+                        Text(
+                            text = "FF TOUR SMS SYNC",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.6.sp
+                        )
+                        Text(
+                            text = "Signed in as @$username",
+                            color = EmeraldBright,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IconButton(
@@ -680,7 +987,22 @@ private fun DashboardScreen(username: String, onSignOut: () -> Unit) {
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Device Permissions", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Device Permissions", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (!hasSmsPerm || !hasNotifAccess || !hasBatteryUnrestricted) {
+                        Text(
+                            text = "Open Guide →",
+                            color = GoldAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.clickable { onOpenWizard() }
+                        )
+                    }
+                }
 
                 PermissionRow(
                     icon = Icons.Rounded.Sms,
@@ -1005,6 +1327,13 @@ private fun TestSmsDialog(onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
 private fun checkSmsPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+
+private fun checkPostNotificationsPermission(context: Context): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
 
 private fun checkNotificationListenerEnabled(context: Context): Boolean {
     val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false

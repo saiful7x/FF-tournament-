@@ -3,6 +3,7 @@ import { deleteApp, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
   getAuth,
+  signInWithEmailAndPassword,
   signOut,
   updateProfile,
 } from 'firebase/auth';
@@ -12,11 +13,14 @@ import {
   doc,
   onSnapshot,
   serverTimestamp,
+  setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import {
   Check,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
   Plus,
   Power,
@@ -60,6 +64,7 @@ export function AdminSmsSyncAgentsSection({
   const [displayName, setDisplayName] = useState('Main Payment Phone');
   const [usernameInput, setUsernameInput] = useState('7xsaiful');
   const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [creating, setCreating] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -119,13 +124,26 @@ export function AdminSmsSyncAgentsSection({
     const secAuth = getAuth(secApp);
 
     try {
-      const cred = await createUserWithEmailAndPassword(secAuth, mappedEmail, passwordInput);
-      const newUid = cred.user.uid;
-      await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+      let targetUid = '';
+      let linkedExisting = false;
+      try {
+        const cred = await createUserWithEmailAndPassword(secAuth, mappedEmail, passwordInput);
+        targetUid = cred.user.uid;
+        await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+      } catch (createErr: unknown) {
+        const createCode = (createErr as { code?: string })?.code || '';
+        if (createCode === 'auth/email-already-in-use') {
+          // If the user already exists in Firebase Auth with this password, link their smsSyncAgents role doc cleanly
+          const existingCred = await signInWithEmailAndPassword(secAuth, mappedEmail, passwordInput);
+          targetUid = existingCred.user.uid;
+          linkedExisting = true;
+        } else {
+          throw createErr;
+        }
+      }
 
-      const { setDoc } = await import('firebase/firestore');
-      await setDoc(doc(db, 'smsSyncAgents', newUid), {
-        uid: newUid,
+      await setDoc(doc(db, 'smsSyncAgents', targetUid), {
+        uid: targetUid,
         username: cleanUsername,
         email: mappedEmail,
         displayName: cleanName,
@@ -140,15 +158,17 @@ export function AdminSmsSyncAgentsSection({
       setPasswordInput('');
       setFeedback({
         type: 'ok',
-        text: `SMS Sync অ্যাকাউন্ট তৈরি হয়েছে! FF TOUR SMS Sync অ্যাপে Username: "${cleanUsername}" ও আপনার দেওয়া পাসওয়ার্ড দিয়ে লগইন করুন।`,
+        text: linkedExisting
+          ? `"${cleanUsername}" অ্যাকাউন্টটি আগে থেকেই Firebase-এ ছিল — SMS Sync পারমিশন চালু করে লিংক করা হয়েছে! এখন অ্যাপে Username "${cleanUsername}" ও ওই পাসওয়ার্ড দিয়ে লগইন করুন।`
+          : `SMS Sync অ্যাকাউন্ট তৈরি হয়েছে! FF TOUR SMS Sync অ্যাপে Username: "${cleanUsername}" ও আপনার দেওয়া পাসওয়ার্ড দিয়ে লগইন করুন।`,
       });
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : String(err);
-      if (code === 'auth/email-already-in-use') {
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
         setFeedback({
           type: 'err',
-          text: `"${cleanUsername}" ইউজারনেমটি আগে থেকেই তৈরি আছে। অন্য ইউজারনেম ব্যবহার করুন।`,
+          text: `"${cleanUsername}" (${mappedEmail}) অ্যাকাউন্টটি আগে থেকেই ভিন্ন পাসওয়ার্ডে তৈরি আছে। সঠিক পাসওয়ার্ড দিন অথবা Firebase Console → Authentication → Users থেকে রিসেট/ডিলিট করুন।`,
         });
       } else if (code === 'auth/operation-not-allowed') {
         setFeedback({
@@ -259,15 +279,25 @@ export function AdminSmsSyncAgentsSection({
             <KeyRound className="w-3 h-3 text-amber-300" />
             <span>Password (min 6 chars)</span>
           </span>
-          <input
-            type="password"
-            required
-            minLength={6}
-            value={passwordInput}
-            onChange={(e) => setPasswordInput(e.target.value)}
-            placeholder="Enter password"
-            className="w-full px-3 py-2.5 rounded-xl bg-[#040807]/90 border border-emerald-500/30 text-white focus:outline-none focus:border-cyan-400"
-          />
+          <div className="relative">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              required
+              minLength={6}
+              value={passwordInput}
+              onChange={(e) => setPasswordInput(e.target.value)}
+              placeholder="Enter password"
+              className="w-full pl-3 pr-9 py-2.5 rounded-xl bg-[#040807]/90 border border-emerald-500/30 text-white focus:outline-none focus:border-cyan-400"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-200/70 hover:text-white cursor-pointer"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
         </label>
 
         <button
@@ -280,8 +310,21 @@ export function AdminSmsSyncAgentsSection({
         </button>
       </form>
 
-      <div className="p-3 rounded-xl bg-amber-950/35 border border-amber-400/30 text-[11px] text-amber-100/85 leading-relaxed">
-        একবারই করণীয়: Firebase Console → <strong>Authentication</strong> → <strong>Sign-in method</strong> → <strong>Email/Password</strong> চালু করে নিন। এরপর উপরের ফর্ম থেকে Username (<code className="text-amber-200">7xsaiful</code>) ও আপনার পছন্দের পাসওয়ার্ড দিয়ে তৈরি করুন এবং Android <strong>FF TOUR SMS Sync</strong> অ্যাপে লগইন করুন।
+      <div className="p-3 rounded-xl bg-amber-950/35 border border-amber-400/30 text-[11px] text-amber-100/85 leading-relaxed space-y-1">
+        <div>
+          একবারই করণীয়: Firebase Console → <strong>Authentication</strong> → <strong>Sign-in method</strong> → <strong>Email/Password</strong> চালু করে নিন। এরপর উপরের ফর্ম থেকে Username (<code className="text-amber-200">{usernameInput || '7xsaiful'}</code>) ও আপনার পছন্দের পাসওয়ার্ড দিয়ে <strong>Create Sync Login</strong> চাপুন।
+        </div>
+        <div className="text-cyan-200/90 flex flex-wrap items-center gap-1.5">
+          <span>Auth Email (auto-mapped): <code className="text-white">{usernameToSmsSyncEmail(usernameInput || '7xsaiful')}</code></span>
+          <button
+            type="button"
+            onClick={() => void handleCopy('mapped_email', usernameToSmsSyncEmail(usernameInput || '7xsaiful'))}
+            className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] font-bold text-cyan-200 cursor-pointer inline-flex items-center gap-1"
+          >
+            {copiedKey === 'mapped_email' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+            <span>{copiedKey === 'mapped_email' ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
       </div>
 
       {agents.length === 0 ? (

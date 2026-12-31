@@ -717,10 +717,19 @@ private fun DashboardScreen(
         hasBatteryUnrestricted = checkBatteryOptimizationIgnored(context)
     }
 
+    LaunchedEffect(Unit) {
+        scope.launch {
+            SmsInboxScanner.scanAndSyncMissedSms(context)
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshPermissions()
+                scope.launch {
+                    SmsInboxScanner.scanAndSyncMissedSms(context)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -787,8 +796,13 @@ private fun DashboardScreen(
                             hasBatteryUnrestricted = checkBatteryOptimizationIgnored(context)
                             syncingQueue = true
                             scope.launch {
-                                val count = FirestoreSyncRepository.flushQueue(context)
-                                toastMsg = if (count > 0) "$count টি কিউ পেমেন্ট সিঙ্ক হয়েছে!" else "সব কিছু আপ-টু-ডেট আছে।"
+                                val res = SmsInboxScanner.scanAndSyncMissedSms(context)
+                                toastMsg = when {
+                                    res.syncedNew > 0 && res.queued > 0 -> "${res.syncedNew} টি সিঙ্ক হয়েছে, ${res.queued} টি কিউতে আছে।"
+                                    res.syncedNew > 0 -> "${res.syncedNew} টি মিসড/কিউ পেমেন্ট সিঙ্ক হয়েছে!"
+                                    res.queued > 0 -> "${res.queued} টি পেমেন্ট কিউতে সেভ আছে (নেট চেক করুন)।"
+                                    else -> "সব অফিসিয়াল SMS আপ-টু-ডেট আছে।"
+                                }
                                 syncingQueue = false
                             }
                         },
@@ -908,7 +922,7 @@ private fun DashboardScreen(
 
                 Text(
                     text = if (settings.syncEnabled) {
-                        "পেমেন্ট SMS আসা মাত্রই সরাসরি Firebase Firestore-এ সেভ হয়ে প্লেয়ারের ডিপোজিট অটো-ভেরিফাই হবে।"
+                        "শুধু অফিসিয়াল bKash / Nagad / Rocket (16247 / 16167 / 16216) SMS রিড হবে। অফলাইনে মিস হওয়া পেমেন্ট নেট এলেই অটো ক্যাচ-আপ হবে।"
                     } else {
                         "সিঙ্ক সাময়িকভাবে বন্ধ আছে। নতুন SMS পাঠাতে উপরের সুইচটি চালু করুন।"
                     },
@@ -916,6 +930,15 @@ private fun DashboardScreen(
                     fontSize = 12.sp,
                     lineHeight = 18.sp
                 )
+
+                if (settings.lastCatchUpNote.isNotBlank()) {
+                    Text(
+                        text = settings.lastCatchUpNote,
+                        color = CyanAccent.copy(alpha = 0.9f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -930,8 +953,12 @@ private fun DashboardScreen(
                         onClick = {
                             syncingQueue = true
                             scope.launch {
-                                val count = FirestoreSyncRepository.flushQueue(context)
-                                toastMsg = if (count > 0) "$count টি পেন্ডিং পেমেন্ট সিঙ্ক হয়েছে!" else "কোনো পেন্ডিং কিউ নেই।"
+                                val res = SmsInboxScanner.scanAndSyncMissedSms(context)
+                                toastMsg = when {
+                                    res.syncedNew > 0 -> "${res.syncedNew} টি মিসড/পেন্ডিং পেমেন্ট সিঙ্ক হয়েছে!"
+                                    res.queued > 0 -> "${res.queued} টি কিউতে অপেক্ষমাণ আছে।"
+                                    else -> "সব অফিসিয়াল SMS আপ-টু-ডেট আছে।"
+                                }
                                 syncingQueue = false
                             }
                         },
@@ -943,7 +970,7 @@ private fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            if (queueCount > 0) "Retry Queue ($queueCount)" else "Queue Clear",
+                            if (queueCount > 0) "Sync Now ($queueCount)" else "Check Missed",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.sp
                         )
@@ -1103,12 +1130,20 @@ private fun DashboardScreen(
             onDismiss = { showTestDialog = false },
             onSubmit = { raw ->
                 showTestDialog = false
-                val parsed = PaymentSmsParser.parse(raw, "bKash")
+                val parsed = PaymentSmsParser.parse(
+                    rawMessage = raw,
+                    rawSender = "",
+                    requireOfficialSender = false
+                )
                 if (parsed is ParseResult.Ignored) {
                     toastMsg = "Skipped: ${parsed.reason}"
                 } else if (parsed is ParseResult.Success) {
                     scope.launch {
-                        val out = FirestoreSyncRepository.pushPayment(context, parsed.payment)
+                        val out = FirestoreSyncRepository.pushPayment(
+                            context = context,
+                            payment = parsed.payment,
+                            advanceCheckpoint = false
+                        )
                         toastMsg = when (out) {
                             is PushOutcome.Synced -> "সিঙ্ক সফল! TrxID: ${out.trxKey}"
                             is PushOutcome.Duplicate -> "আগেই সিঙ্ক আছে: ${out.trxKey}"

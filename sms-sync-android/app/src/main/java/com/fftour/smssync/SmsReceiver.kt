@@ -18,8 +18,14 @@ class SmsReceiver : BroadcastReceiver() {
         if (messages.isEmpty()) return
 
         val sender = messages.firstOrNull()?.originatingAddress ?: ""
+        val smsTs = messages.firstOrNull()?.timestampMillis?.takeIf { it > 0L } ?: System.currentTimeMillis()
         val fullBody = messages.joinToString(separator = "") { it.messageBody ?: "" }
-        val result = PaymentSmsParser.parse(fullBody, sender)
+        val result = PaymentSmsParser.parse(
+            rawMessage = fullBody,
+            rawSender = sender,
+            smsTimestampMs = smsTs,
+            requireOfficialSender = true
+        )
         if (result !is ParseResult.Success) return
         if (!LocalSyncStore.isMethodAllowed(context, result.payment.method)) return
 
@@ -29,6 +35,7 @@ class SmsReceiver : BroadcastReceiver() {
             try {
                 FirestoreSyncRepository.pushPayment(appContext, result.payment)
                 FirestoreSyncRepository.flushQueue(appContext)
+                SmsInboxScanner.scanAndSyncMissedSms(appContext)
             } finally {
                 pendingResult.finish()
             }

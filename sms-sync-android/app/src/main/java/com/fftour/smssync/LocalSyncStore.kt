@@ -34,7 +34,10 @@ data class SyncSettings(
     val allowRocket: Boolean = true,
     val totalSyncedCount: Int = 0,
     val cachedUsername: String = "",
-    val wizardCompleted: Boolean = false
+    val wizardCompleted: Boolean = false,
+    val lastSyncedSmsTimestampMs: Long = 0L,
+    val lastCatchUpAtMs: Long = 0L,
+    val lastCatchUpNote: String = ""
 )
 
 object LocalSyncStore {
@@ -46,9 +49,14 @@ object LocalSyncStore {
     private const val KEY_TOTAL_COUNT = "total_synced_count"
     private const val KEY_USERNAME = "cached_username"
     private const val KEY_WIZARD_DONE = "wizard_completed"
+    private const val KEY_LAST_SMS_TS = "last_synced_sms_ts"
+    private const val KEY_LAST_CATCHUP_AT = "last_catchup_at"
+    private const val KEY_LAST_CATCHUP_NOTE = "last_catchup_note"
+    private const val KEY_PROCESSED_TRX = "processed_trx_keys_json"
     private const val KEY_HISTORY = "sync_history_json"
     private const val KEY_QUEUE = "offline_queue_json"
     private const val MAX_HISTORY = 80
+    private const val MAX_PROCESSED_TRX = 250
 
     private val _historyFlow = MutableStateFlow<List<SyncHistoryItem>>(emptyList())
     val historyFlow: StateFlow<List<SyncHistoryItem>> = _historyFlow.asStateFlow()
@@ -58,6 +66,8 @@ object LocalSyncStore {
 
     private val _queueCountFlow = MutableStateFlow(0)
     val queueCountFlow: StateFlow<Int> = _queueCountFlow.asStateFlow()
+
+    private val processedTrxOrder = LinkedHashSet<String>()
 
     @Volatile
     private var loaded = false
@@ -74,8 +84,13 @@ object LocalSyncStore {
                 allowRocket = prefs.getBoolean(KEY_ROCKET, true),
                 totalSyncedCount = prefs.getInt(KEY_TOTAL_COUNT, 0),
                 cachedUsername = prefs.getString(KEY_USERNAME, "") ?: "",
-                wizardCompleted = prefs.getBoolean(KEY_WIZARD_DONE, false)
+                wizardCompleted = prefs.getBoolean(KEY_WIZARD_DONE, false),
+                lastSyncedSmsTimestampMs = prefs.getLong(KEY_LAST_SMS_TS, 0L),
+                lastCatchUpAtMs = prefs.getLong(KEY_LAST_CATCHUP_AT, 0L),
+                lastCatchUpNote = prefs.getString(KEY_LAST_CATCHUP_NOTE, "") ?: ""
             )
+            processedTrxOrder.clear()
+            processedTrxOrder.addAll(decodeStringList(prefs.getString(KEY_PROCESSED_TRX, "[]") ?: "[]"))
             _historyFlow.value = decodeHistory(prefs.getString(KEY_HISTORY, "[]") ?: "[]")
             _queueCountFlow.value = decodeQueue(prefs.getString(KEY_QUEUE, "[]") ?: "[]").size
             loaded = true
@@ -100,7 +115,57 @@ object LocalSyncStore {
             .putInt(KEY_TOTAL_COUNT, next.totalSyncedCount)
             .putString(KEY_USERNAME, next.cachedUsername)
             .putBoolean(KEY_WIZARD_DONE, next.wizardCompleted)
+            .putLong(KEY_LAST_SMS_TS, next.lastSyncedSmsTimestampMs)
+            .putLong(KEY_LAST_CATCHUP_AT, next.lastCatchUpAtMs)
+            .putString(KEY_LAST_CATCHUP_NOTE, next.lastCatchUpNote)
             .apply()
+    }
+
+    fun getLastSyncedSmsTimestamp(context: Context): Long {
+        ensureLoaded(context)
+        return _settingsFlow.value.lastSyncedSmsTimestampMs
+    }
+
+    fun advanceLastSyncedSmsTimestamp(context: Context, smsTimestampMs: Long) {
+        if (smsTimestampMs <= 0L) return
+        ensureLoaded(context)
+        val current = _settingsFlow.value.lastSyncedSmsTimestampMs
+        if (smsTimestampMs > current) {
+            updateSettings(context) { it.copy(lastSyncedSmsTimestampMs = smsTimestampMs) }
+        }
+    }
+
+    fun recordCatchUpStatus(context: Context, note: String) {
+        updateSettings(context) {
+            it.copy(
+                lastCatchUpAtMs = System.currentTimeMillis(),
+                lastCatchUpNote = note.take(120)
+            )
+        }
+    }
+
+    fun isProcessed(context: Context, trxKey: String): Boolean {
+        ensureLoaded(context)
+        return synchronized(this) { trxKey in processedTrxOrder }
+    }
+
+    fun markProcessed(context: Context, trxKey: String) {
+        if (trxKey.isBlank()) return
+        ensureLoaded(context)
+        val snapshot = synchronized(this) {
+            processedTrxOrder.remove(trxKey)
+            processedTrxOrder.add(trxKey)
+            while (processedTrxOrder.size > MAX_PROCESSED_TRX) {
+                val it = processedTrxOrder.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                }
+            }
+            processedTrxOrder.toList()
+        }
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_PROCESSED_TRX, encodeStringList(snapshot)).apply()
     }
 
     fun isMethodAllowed(context: Context, method: String): Boolean {
@@ -167,6 +232,23 @@ object LocalSyncStore {
         }
     }
 
+    private fun encodeStringList(items: List<String>): String {
+        val arr = JSONArray()
+        items.forEach { arr.put(it) }
+        return arr.toString()
+    }
+
+    private fun decodeStringList(raw: String): List<String> {
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                arr.optString(idx).takeIf { it.isNotBlank() }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     private fun encodeHistory(items: List<SyncHistoryItem>): String {
         val arr = JSONArray()
         items.forEach { i ->
@@ -217,6 +299,7 @@ object LocalSyncStore {
                     .put("trxKey", p.trxKey)
                     .put("senderNumber", p.senderNumber)
                     .put("rawMessage", p.rawMessage)
+                    .put("smsTimestampMs", p.smsTimestampMs)
             )
         }
         return arr.toString()
@@ -232,7 +315,8 @@ object LocalSyncStore {
                     amount = obj.optInt("amount", 0),
                     trxKey = obj.optString("trxKey"),
                     senderNumber = obj.optString("senderNumber"),
-                    rawMessage = obj.optString("rawMessage")
+                    rawMessage = obj.optString("rawMessage"),
+                    smsTimestampMs = obj.optLong("smsTimestampMs", System.currentTimeMillis())
                 )
             }
         } catch (_: Exception) {

@@ -93,14 +93,14 @@ service cloud.firestore {
         isValidId(data.uid) &&
         data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 && data.playerCode.matches('^[A-Z0-9\\-]+$') &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
-        (!('ffIgn' in data) || (data.ffIgn is string && data.ffIgn.size() <= 40)) &&
-        (!('ffUid' in data) || (data.ffUid is string && data.ffUid.size() <= 30)) &&
-        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
-        (!('bio' in data) || (data.bio is string && data.bio.size() <= 50)) &&
-        (!('bioColor' in data) || data.bioColor in ['emerald', 'cyan', 'gold', 'crimson', 'violet', 'pink', 'orange', 'white']) &&
-        (!('bioFont' in data) || data.bioFont in ['rajdhani', 'orbitron', 'bebas', 'pacifico', 'playfair', 'mono']) &&
-        (!('lastActiveAt' in data) || data.lastActiveAt is timestamp) &&
-        (!('activeMatchIds' in data) || (
+        (!('ffIgn' in data) || data.ffIgn == null || (data.ffIgn is string && data.ffIgn.size() <= 40)) &&
+        (!('ffUid' in data) || data.ffUid == null || (data.ffUid is string && data.ffUid.size() <= 30)) &&
+        (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 50)) &&
+        (!('bioColor' in data) || data.bioColor == null || data.bioColor in ['emerald', 'cyan', 'gold', 'crimson', 'violet', 'pink', 'orange', 'white']) &&
+        (!('bioFont' in data) || data.bioFont == null || data.bioFont in ['rajdhani', 'orbitron', 'bebas', 'pacifico', 'playfair', 'mono']) &&
+        (!('lastActiveAt' in data) || data.lastActiveAt == null || data.lastActiveAt is timestamp) &&
+        (!('activeMatchIds' in data) || data.activeMatchIds == null || (
           data.activeMatchIds is list &&
           data.activeMatchIds.size() <= 20 &&
           (data.activeMatchIds.size() == 0 || (data.activeMatchIds[0] is string && data.activeMatchIds[0].size() <= 128))
@@ -111,30 +111,30 @@ service cloud.firestore {
         data.wins is number && data.wins >= 0 && data.wins <= 100000 &&
         data.kills is number && data.kills >= 0 && data.kills <= 1000000 &&
         data.isBlocked is bool &&
-        (!('isChatMuted' in data) || data.isChatMuted is bool) &&
-        (!('blockReason' in data) || (data.blockReason is string && data.blockReason.size() <= 200)) &&
+        (!('isChatMuted' in data) || data.isChatMuted == null || data.isChatMuted is bool) &&
+        (!('blockReason' in data) || data.blockReason == null || (data.blockReason is string && data.blockReason.size() <= 200)) &&
         data.role in ['player', 'admin'] &&
-        (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
-        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 20)) &&
-        (!('referralEarnings' in data) || (data.referralEarnings is number && data.referralEarnings >= 0 && data.referralEarnings <= 10000000)) &&
-        (!('pendingDepositTxId' in data) || (data.pendingDepositTxId is string && data.pendingDepositTxId.size() <= 128)) &&
-        (!('weeklyEarned' in data) || (data.weeklyEarned is number && data.weeklyEarned >= 0 && data.weeklyEarned <= 10000000)) &&
-        (!('weeklyMatches' in data) || (data.weeklyMatches is number && data.weeklyMatches >= 0 && data.weeklyMatches <= 100000)) &&
-        (!('weekKey' in data) || (data.weekKey is string && data.weekKey.size() <= 12)) &&
-        (!('monthlyEarned' in data) || (data.monthlyEarned is number && data.monthlyEarned >= 0 && data.monthlyEarned <= 10000000)) &&
-        (!('monthlyMatches' in data) || (data.monthlyMatches is number && data.monthlyMatches >= 0 && data.monthlyMatches <= 100000)) &&
-        (!('monthKey' in data) || (data.monthKey is string && data.monthKey.size() <= 10)) &&
-        (!('lastMatchId' in data) || (data.lastMatchId is string && data.lastMatchId.size() <= 128)) &&
-        (!('lastTxId' in data) || (data.lastTxId is string && data.lastTxId.size() <= 128)) &&
-        (!('coins' in data) || (data.coins is number && data.coins >= 0 && data.coins <= 10000000)) &&
-        (!('unlockedFrames' in data) || (
+        (!('referredByUid' in data) || data.referredByUid == null || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
+        (!('referredByCode' in data) || data.referredByCode == null || (data.referredByCode is string && data.referredByCode.size() <= 20)) &&
+        (!('referralEarnings' in data) || data.referralEarnings == null || (data.referralEarnings is number && data.referralEarnings >= 0 && data.referralEarnings <= 10000000)) &&
+        (!('pendingDepositTxId' in data) || data.pendingDepositTxId == null || (data.pendingDepositTxId is string && data.pendingDepositTxId.size() <= 128)) &&
+        (!('weeklyEarned' in data) || data.weeklyEarned == null || (data.weeklyEarned is number && data.weeklyEarned >= 0 && data.weeklyEarned <= 10000000)) &&
+        (!('weeklyMatches' in data) || data.weeklyMatches == null || (data.weeklyMatches is number && data.weeklyMatches >= 0 && data.weeklyMatches <= 100000)) &&
+        (!('weekKey' in data) || data.weekKey == null || (data.weekKey is string && data.weekKey.size() <= 12)) &&
+        (!('monthlyEarned' in data) || data.monthlyEarned == null || (data.monthlyEarned is number && data.monthlyEarned >= 0 && data.monthlyEarned <= 10000000)) &&
+        (!('monthlyMatches' in data) || data.monthlyMatches == null || (data.monthlyMatches is number && data.monthlyMatches >= 0 && data.monthlyMatches <= 100000)) &&
+        (!('monthKey' in data) || data.monthKey == null || (data.monthKey is string && data.monthKey.size() <= 10)) &&
+        (!('lastMatchId' in data) || data.lastMatchId == null || (data.lastMatchId is string && data.lastMatchId.size() <= 128)) &&
+        (!('lastTxId' in data) || data.lastTxId == null || (data.lastTxId is string && data.lastTxId.size() <= 128)) &&
+        (!('coins' in data) || data.coins == null || (data.coins is number && data.coins >= 0 && data.coins <= 10000000)) &&
+        (!('unlockedFrames' in data) || data.unlockedFrames == null || (
           data.unlockedFrames is list &&
           data.unlockedFrames.size() <= 20 &&
           (data.unlockedFrames.size() == 0 || (data.unlockedFrames[0] is string && data.unlockedFrames[0].size() <= 30))
         )) &&
-        (!('equippedFrame' in data) || data.equippedFrame in ['rgb', 'gold', 'cyber', 'inferno', 'royal', 'diamond', 'crown']) &&
-        (!('isVerified' in data) || data.isVerified is bool) &&
-        (!('verifiedType' in data) || data.verifiedType in ['player', 'creator']) &&
+        (!('equippedFrame' in data) || data.equippedFrame == null || data.equippedFrame in ['rgb', 'gold', 'cyber', 'inferno', 'royal', 'diamond', 'crown']) &&
+        (!('isVerified' in data) || data.isVerified == null || data.isVerified is bool) &&
+        (!('verifiedType' in data) || data.verifiedType == null || data.verifiedType in ['player', 'creator']) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -738,7 +738,7 @@ service cloud.firestore {
     // Incoming TrxID receipts synced by Admin for instant auto verification
     match /gatewayReceipts/{trxKey} {
       allow get: if isValidId(trxKey) && isVerified();
-      allow list: if isAdmin();
+      allow list: if canSyncGatewayReceipt();
 
       allow create: if isValidId(trxKey) &&
         canSyncGatewayReceipt() &&

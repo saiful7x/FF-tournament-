@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.tasks.await
 
 sealed class SignInOutcome {
@@ -96,7 +97,29 @@ object FirestoreSyncRepository {
         FirebaseProvider.auth(context).signOut()
     }
 
-    suspend fun pushPayment(context: Context, payment: ParsedPayment): PushOutcome {
+    /**
+     * Reads the latest gatewayReceipts document timestamp from Firestore (1 read unit)
+     * so even after reinstalling or clearing data, the app knows where to resume catching up.
+     */
+    suspend fun fetchLatestReceiptTimestampMs(context: Context): Long? {
+        val user = FirebaseProvider.auth(context).currentUser ?: return null
+        return runCatching {
+            val snap = FirebaseProvider.firestore(context)
+                .collection("gatewayReceipts")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(1)
+                .get()
+                .await()
+            val doc = snap.documents.firstOrNull() ?: return@runCatching null
+            doc.getTimestamp("createdAt")?.toDate()?.time
+        }.getOrNull()
+    }
+
+    suspend fun pushPayment(
+        context: Context,
+        payment: ParsedPayment,
+        advanceCheckpoint: Boolean = true
+    ): PushOutcome {
         val now = System.currentTimeMillis()
         val auth = FirebaseProvider.auth(context)
         val user = auth.currentUser
@@ -124,6 +147,10 @@ object FirestoreSyncRepository {
             val existing = receiptRef.get().await()
             if (existing.exists()) {
                 LocalSyncStore.dequeue(context, payment.trxKey)
+                LocalSyncStore.markProcessed(context, payment.trxKey)
+                if (advanceCheckpoint) {
+                    LocalSyncStore.advanceLastSyncedSmsTimestamp(context, payment.smsTimestampMs)
+                }
                 LocalSyncStore.recordHistory(
                     context,
                     SyncHistoryItem(
@@ -167,6 +194,10 @@ object FirestoreSyncRepository {
             }
 
             LocalSyncStore.dequeue(context, payment.trxKey)
+            LocalSyncStore.markProcessed(context, payment.trxKey)
+            if (advanceCheckpoint) {
+                LocalSyncStore.advanceLastSyncedSmsTimestamp(context, payment.smsTimestampMs)
+            }
             LocalSyncStore.updateSettings(context) { it.copy(totalSyncedCount = it.totalSyncedCount + 1) }
             LocalSyncStore.recordHistory(
                 context,
@@ -184,6 +215,10 @@ object FirestoreSyncRepository {
         } catch (e: Exception) {
             if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.ALREADY_EXISTS) {
                 LocalSyncStore.dequeue(context, payment.trxKey)
+                LocalSyncStore.markProcessed(context, payment.trxKey)
+                if (advanceCheckpoint) {
+                    LocalSyncStore.advanceLastSyncedSmsTimestamp(context, payment.smsTimestampMs)
+                }
                 return PushOutcome.Duplicate(payment.trxKey)
             }
             LocalSyncStore.enqueue(context, payment)
@@ -208,7 +243,7 @@ object FirestoreSyncRepository {
         val pending = LocalSyncStore.getQueue(context)
         var syncedCount = 0
         for (payment in pending) {
-            val out = pushPayment(context, payment)
+            val out = pushPayment(context, payment, advanceCheckpoint = true)
             if (out is PushOutcome.Synced) syncedCount += 1
         }
         return syncedCount

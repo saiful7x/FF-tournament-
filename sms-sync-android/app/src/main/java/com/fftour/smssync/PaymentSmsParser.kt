@@ -7,7 +7,8 @@ data class ParsedPayment(
     val amount: Int,
     val trxKey: String,
     val senderNumber: String,
-    val rawMessage: String
+    val rawMessage: String,
+    val smsTimestampMs: Long = System.currentTimeMillis()
 )
 
 sealed class ParseResult {
@@ -16,11 +17,12 @@ sealed class ParseResult {
 }
 
 /**
- * Matches FF TOUR's server/web smsParser.ts rules for bKash, Nagad, and Rocket incoming SMS.
+ * Matches FF TOUR's server/web smsParser.ts rules for bKash, Nagad, and Rocket incoming SMS,
+ * with strict official sender ID verification to block fake/copied SMS from personal numbers.
  */
 object PaymentSmsParser {
     private val OUTGOING_OR_NON_PAYMENT = Regex(
-        """\b(you have sent|sent tk|cash\s*out|send money successful|payment\s+(?:of\s+)?tk|payment\s+successful|bill\s*pay|mobile\s*recharge|recharge\s+tk|purchase|withdraw(?:al)?|otp|one[- ]time password|verification code|secret code|your pin|do not share)\b""",
+        """\b(you have sent|sent tk|cash\s*out|send money successful|payment\s+(?:of\s+)?tk|payment\s+successful|bill\s*pay|mobile\s*recharge|recharge\s+tk|purchase|withdraw(?:al)?|otp|one[- ]time password|verification code|secret code|your pin|do not share|you can receive|win\s+tk|bonus\s+offer|congratulations)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -45,39 +47,72 @@ object PaymentSmsParser {
         RegexOption.IGNORE_CASE
     )
 
+    // Strict exact official sender allowlist (lowercased, alphanumeric only).
+    private val OFFICIAL_BKASH_SENDERS = setOf("bkash", "16247")
+    private val OFFICIAL_NAGAD_SENDERS = setOf("nagad", "16167")
+    private val OFFICIAL_ROCKET_SENDERS = setOf("rocket", "16216", "dbbl", "dbblmobile", "nexuspay")
+    private val PHONE_NUMBER_LIKE = Regex("""^\+?88?01\d{8,10}$|^\+?\d{7,}$""")
+
+    fun normalizeSender(rawSender: String): String =
+        rawSender.trim()
+            .lowercase(Locale.US)
+            .replace(Regex("""[\s\-_.()]"""), "")
+
+    /**
+     * Returns the official payment method ("bkash", "nagad", "rocket") if and only if
+     * [rawSender] is an exact official sender ID/shortcode — never a personal mobile number.
+     */
+    fun resolveOfficialSenderMethod(rawSender: String): String? {
+        val trimmed = rawSender.trim()
+        if (trimmed.isEmpty()) return null
+        val compact = trimmed.replace(Regex("""[\s\-().]"""), "")
+        if (PHONE_NUMBER_LIKE.matches(compact)) return null
+        val norm = normalizeSender(trimmed)
+        return when {
+            norm in OFFICIAL_BKASH_SENDERS -> "bkash"
+            norm in OFFICIAL_NAGAD_SENDERS -> "nagad"
+            norm in OFFICIAL_ROCKET_SENDERS -> "rocket"
+            else -> null
+        }
+    }
+
+    fun isOfficialSender(rawSender: String): Boolean =
+        resolveOfficialSenderMethod(rawSender) != null
+
     fun normalizeTrxKey(raw: String): String =
         raw.trim()
             .uppercase(Locale.US)
             .replace(Regex("[^A-Z0-9_-]"), "")
             .take(40)
 
-    private fun detectMethod(rawMessage: String, rawSender: String): String {
-        val senderLower = rawSender.lowercase(Locale.US)
+    private fun detectBodyMethod(rawMessage: String): String? {
         val bodyLower = rawMessage.lowercase(Locale.US)
-
-        if (senderLower.contains("nagad") || senderLower.contains("16167")) return "nagad"
-        if (senderLower.contains("rocket") || senderLower.contains("dbbl") || senderLower.contains("16216")) return "rocket"
-        if (senderLower.contains("bkash") || senderLower.contains("16247")) return "bkash"
-
         if (bodyLower.contains("nagad")) return "nagad"
         if (bodyLower.contains("rocket") || bodyLower.contains("dbbl")) return "rocket"
-        if (bodyLower.contains("binance") || bodyLower.contains("usdt")) return "binance"
-        if (bodyLower.contains("upi")) return "upi"
         if (bodyLower.contains("bkash")) return "bkash"
-
         if (bodyLower.contains("txnid:") && (bodyLower.contains("money received") || bodyLower.contains("uddokta"))) {
             return "nagad"
         }
         if (bodyLower.contains("txnid") && bodyLower.contains("a/c")) {
             return "rocket"
         }
-        return "bkash"
+        return null
     }
 
-    fun parse(rawMessage: String, rawSender: String = ""): ParseResult {
+    fun parse(
+        rawMessage: String,
+        rawSender: String = "",
+        smsTimestampMs: Long = System.currentTimeMillis(),
+        requireOfficialSender: Boolean = true
+    ): ParseResult {
         val text = rawMessage.trim()
         if (text.isEmpty()) return ParseResult.Ignored("SMS text is empty.")
         if (text.length > 1000) return ParseResult.Ignored("SMS text is too long.")
+
+        val officialMethod = resolveOfficialSenderMethod(rawSender)
+        if (requireOfficialSender && officialMethod == null) {
+            return ParseResult.Ignored("Blocked non-official sender: '${rawSender.take(24)}'")
+        }
 
         if (OUTGOING_OR_NON_PAYMENT.containsMatchIn(text)) {
             return ParseResult.Ignored("Ignored outgoing, OTP, or non-payment SMS.")
@@ -103,11 +138,16 @@ object PaymentSmsParser {
             return ParseResult.Ignored("Amount out of range (৳10–৳100,000).")
         }
 
+        val bodyMethod = detectBodyMethod(text)
+        if (officialMethod != null && bodyMethod != null && bodyMethod != officialMethod) {
+            return ParseResult.Ignored("Sender ($officialMethod) does not match SMS body ($bodyMethod).")
+        }
+
+        val method = officialMethod ?: bodyMethod ?: "bkash"
         val senderMatch = SENDER_NUMBER.find(text)
         val senderNumber = (senderMatch?.groupValues?.get(1) ?: rawSender)
             .trim()
             .take(40)
-        val method = detectMethod(text, rawSender)
 
         return ParseResult.Success(
             ParsedPayment(
@@ -115,7 +155,8 @@ object PaymentSmsParser {
                 amount = amount,
                 trxKey = trxKey,
                 senderNumber = senderNumber,
-                rawMessage = text.take(240)
+                rawMessage = text.take(240),
+                smsTimestampMs = smsTimestampMs
             )
         )
     }

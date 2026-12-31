@@ -116,18 +116,55 @@ const ALLOWED_USER_KEYS = new Set([
   'createdAt', 'updatedAt',
 ]);
 
+const REQUIRED_USER_KEYS = [
+  'uid', 'playerCode', 'displayName', 'walletBalance', 'totalEarned',
+  'matchesPlayed', 'wins', 'kills', 'isBlocked', 'role', 'createdAt', 'updatedAt',
+];
+
 function diagnoseDepositUserDoc(data: Record<string, unknown> | undefined): string | null {
   if (!data) return 'missing-profile';
+  for (const key of REQUIRED_USER_KEYS) {
+    if (!(key in data) || data[key] === undefined || data[key] === null) {
+      return `missing:${key}`;
+    }
+  }
   if (data.isBlocked === true) return 'account-blocked';
   if (typeof data.isBlocked !== 'boolean') return 'invalid-isBlocked';
+  if (typeof data.playerCode !== 'string' || !/^[A-Z0-9-]{4,20}$/.test(data.playerCode)) {
+    return `invalid-playerCode:${String(data.playerCode).slice(0, 12)}`;
+  }
   if (typeof data.displayName !== 'string' || data.displayName.length < 1 || data.displayName.length > 50) {
     return 'invalid-displayName';
+  }
+  if (data.role !== 'player' && data.role !== 'admin') {
+    return `invalid-role:${String(data.role).slice(0, 12)}`;
   }
   if (typeof data.photoURL === 'string' && data.photoURL.length > 500) {
     return 'photoURL>500';
   }
   if (typeof data.bio === 'string' && data.bio.length > 50) {
     return 'bio>50';
+  }
+  if (
+    data.bioColor !== undefined &&
+    data.bioColor !== null &&
+    !['emerald', 'cyan', 'gold', 'crimson', 'violet', 'pink', 'orange', 'white'].includes(String(data.bioColor))
+  ) {
+    return `invalid-bioColor:${String(data.bioColor).slice(0, 16)}`;
+  }
+  if (
+    data.bioFont !== undefined &&
+    data.bioFont !== null &&
+    !['rajdhani', 'orbitron', 'bebas', 'pacifico', 'playfair', 'mono'].includes(String(data.bioFont))
+  ) {
+    return `invalid-bioFont:${String(data.bioFont).slice(0, 16)}`;
+  }
+  if (
+    data.verifiedType !== undefined &&
+    data.verifiedType !== null &&
+    !['player', 'creator'].includes(String(data.verifiedType))
+  ) {
+    return `invalid-verifiedType:${String(data.verifiedType).slice(0, 16)}`;
   }
   if (Array.isArray(data.activeMatchIds) && data.activeMatchIds.length > 20) {
     return 'activeMatchIds>20';
@@ -136,14 +173,17 @@ function diagnoseDepositUserDoc(data: Record<string, unknown> | undefined): stri
     return 'unlockedFrames>20';
   }
   if (
-    'equippedFrame' in data &&
     data.equippedFrame !== undefined &&
+    data.equippedFrame !== null &&
     !['rgb', 'gold', 'cyber', 'inferno', 'royal', 'diamond', 'crown'].includes(String(data.equippedFrame))
   ) {
     return `invalid-frame:${String(data.equippedFrame).slice(0, 16)}`;
   }
   if (typeof data.walletBalance !== 'number' || !Number.isFinite(data.walletBalance) || data.walletBalance < 0) {
     return 'invalid-walletBalance';
+  }
+  if (typeof data.totalEarned !== 'number' || !Number.isFinite(data.totalEarned) || data.totalEarned < 0) {
+    return 'invalid-totalEarned';
   }
   for (const key of Object.keys(data)) {
     if (!ALLOWED_USER_KEYS.has(key)) {

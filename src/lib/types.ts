@@ -14,6 +14,7 @@ export type TransactionStatus = 'pending' | 'approved' | 'rejected';
 export type NotificationCategory = 'match' | 'finance' | 'security' | 'system';
 
 export type AppThemeId =
+  | 'navy_glass'
   | 'emerald_ops'
   | 'crimson_fury'
   | 'cyber_blue'
@@ -35,6 +36,14 @@ export const APP_THEMES: Array<{
   bgHex: string;
   isLight?: boolean;
 }> = [
+  {
+    id: 'navy_glass',
+    label: 'Navy Glass',
+    description: 'Dark navy blue glass glow esports theme',
+    accentHex: '#0EA5E9',
+    secondaryHex: '#2563EB',
+    bgHex: '#020617',
+  },
   {
     id: 'emerald_ops',
     label: 'Emerald Ops',
@@ -228,6 +237,7 @@ export interface AppConfig {
   devYoutube?: string;
   coinsPerKillDefault?: number;
   verifiedBadgeBenefits?: string;
+  headerTickerText?: string;
   updatedAt?: unknown;
 }
 
@@ -244,7 +254,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   supportGroupLabel: 'Support Group',
   supportGroupUrl: '',
   popupEnabled: true,
-  appTheme: 'emerald_ops',
+  appTheme: 'navy_glass',
   appDarkMode: true,
   appLogoUrl: DEFAULT_APP_LOGO_URL,
   splashTitle: 'FF TOUR',
@@ -293,6 +303,8 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   devYoutube: '',
   coinsPerKillDefault: 1,
   verifiedBadgeBenefits: DEFAULT_VERIFIED_BADGE_BENEFITS,
+  headerTickerText:
+    'স্বাগতম FF TOUR-এ! প্রতিদিন BR Solo, Duo, Lone Wolf ও Clash Squad ম্যাচ খেলুন, রুম আইডি My Match-এ পাবেন। হ্যাকার/প্যানেল ব্যবহার করলে পার্মানেন্ট ব্যান!',
 };
 
 export function sanitizeDisplayImageUrl(raw: string | undefined, fallback: string): string {

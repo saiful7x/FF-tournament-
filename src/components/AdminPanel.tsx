@@ -515,11 +515,11 @@ export function AdminPanel({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 admin-navy">
       {section === 'home' ? (
         <div className="max-w-3xl mx-auto space-y-6 py-2">
           {/* Centered Admin Panel Hero Icon + Title (Matches Reference Screenshot) */}
-          <div className="flex flex-col items-center justify-center text-center space-y-3 pt-1">
+          <div className="admin-hero-card flex items-center gap-4 text-left p-4 sm:p-5 rounded-3xl">
             <div className="w-20 h-20 flex items-center justify-center" aria-hidden="true">
               <svg viewBox="0 0 80 80" className="w-20 h-20 drop-shadow-md" fill="none">
                 <rect x="31" y="60" width="18" height="8" rx="2" fill="#475569" />
@@ -539,11 +539,11 @@ export function AdminPanel({
                 <rect x="55" y="47" width="8" height="4" rx="2" fill="#22C55E" />
               </svg>
             </div>
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">Admin Panel</h1>
+            <div><h1 className="text-2xl font-extrabold text-white tracking-tight">Admin Panel</h1><p className="text-xs text-sky-200/70 mt-1">Manage your app &amp; tournament</p></div>
           </div>
 
           {/* 3-Column Rounded-Square Colorful Icon-Tile Grid (Preserves Every Admin Option) */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-4 gap-2.5 sm:gap-4 admin-tile-grid">
             {/* 1. Users & UID */}
             <button
               type="button"
@@ -6058,7 +6058,7 @@ function AdminSettingsSection({
   const [bannerPreviewFailed, setBannerPreviewFailed] = useState(false);
 
   const [appTheme, setAppTheme] = useState<AppThemeId>(
-    appConfig.appTheme || DEFAULT_APP_CONFIG.appTheme || 'emerald_ops'
+    appConfig.appTheme || DEFAULT_APP_CONFIG.appTheme || 'navy_glass'
   );
   const [appDarkMode, setAppDarkMode] = useState<boolean>(
     appConfig.appDarkMode ?? DEFAULT_APP_CONFIG.appDarkMode ?? true
@@ -6081,6 +6081,9 @@ function AdminSettingsSection({
     appConfig.splashFooterText || DEFAULT_APP_CONFIG.splashFooterText || ''
   );
   const [supportTelegram, setSupportTelegram] = useState(appConfig.supportTelegram);
+  const [headerTickerText, setHeaderTickerText] = useState(
+    appConfig.headerTickerText || DEFAULT_APP_CONFIG.headerTickerText || ''
+  );
   const [popupEnabled, setPopupEnabled] = useState(appConfig.popupEnabled);
   const [welcomeTitle, setWelcomeTitle] = useState(appConfig.welcomeTitle);
   const [welcomeBody, setWelcomeBody] = useState(appConfig.welcomeBody);
@@ -6147,7 +6150,8 @@ function AdminSettingsSection({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    setAppTheme(appConfig.appTheme || DEFAULT_APP_CONFIG.appTheme || 'emerald_ops');
+    setAppTheme(appConfig.appTheme || DEFAULT_APP_CONFIG.appTheme || 'navy_glass');
+    setHeaderTickerText(appConfig.headerTickerText || DEFAULT_APP_CONFIG.headerTickerText || '');
     setAppDarkMode(appConfig.appDarkMode ?? DEFAULT_APP_CONFIG.appDarkMode ?? true);
     setAppLogoUrl(appConfig.appLogoUrl || defaultAppLogo);
     setLogoPreviewFailed(false);
@@ -6465,9 +6469,12 @@ function AdminSettingsSection({
       defaultMatchRules: sanitizeDefaultMatchRules(appConfig.defaultMatchRules),
       coinsPerKillDefault: Math.max(0, Math.min(1000, Math.round(Number(appConfig.coinsPerKillDefault ?? 1)))),
       verifiedBadgeBenefits:
-        Array.isArray(appConfig.verifiedBadgeBenefits) && appConfig.verifiedBadgeBenefits.length > 0
-          ? appConfig.verifiedBadgeBenefits
-          : DEFAULT_VERIFIED_BADGE_BENEFITS,
+        typeof appConfig.verifiedBadgeBenefits === 'string' && appConfig.verifiedBadgeBenefits
+          ? appConfig.verifiedBadgeBenefits.slice(0, 1500)
+          : Array.isArray(appConfig.verifiedBadgeBenefits)
+            ? (appConfig.verifiedBadgeBenefits as unknown[]).join('\n').slice(0, 1500)
+            : DEFAULT_VERIFIED_BADGE_BENEFITS,
+      headerTickerText: headerTickerText.trim().slice(0, 500),
       appUpdateEnabled: overrides?.appUpdateEnabled ?? Boolean(appUpdateEnabled),
       appUpdateVersion: cleanUpdateVersion,
       appUpdateTitle: cleanUpdateTitle,
@@ -6595,6 +6602,31 @@ function AdminSettingsSection({
     }
   };
 
+  const handleSaveTickerLive = async () => {
+    setFeedback(null);
+    setThemeError(null);
+    try {
+      const ref = doc(db, 'appSettings', 'public');
+      try {
+        await updateDoc(ref, {
+          headerTickerText: headerTickerText.trim().slice(0, 500),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (updateErr) {
+        const code = (updateErr as { code?: string })?.code;
+        if (code === 'not-found') {
+          await setDoc(ref, buildSettingsPayload(appTheme));
+        } else {
+          throw updateErr;
+        }
+      }
+      setFeedback('Header scrolling text (vasoman lekha) saved live!');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save ticker text.';
+      setThemeError(`Ticker text save hoyni: ${msg}`);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -6624,6 +6656,29 @@ function AdminSettingsSection({
           <span>{themeError}</span>
         </div>
       )}
+
+      <section className="p-5 rounded-2xl glass-panel space-y-3 text-xs">
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
+          <Megaphone className="w-4 h-4 text-sky-400" />
+          <span>Header Scrolling Text (Vasoman Lekha)</span>
+        </div>
+        <p className="text-sky-200/65">Header er niche vasoman lekha ekhan theke edit korun. Save dile sob player er app e live dekhabe.</p>
+        <textarea
+          value={headerTickerText}
+          onChange={(e) => setHeaderTickerText(e.target.value)}
+          maxLength={500}
+          rows={3}
+          className="w-full px-3.5 py-3 rounded-xl bg-[#0a1628]/90 border border-sky-500/25 text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-sky-400"
+          placeholder="স্বাগতম FF TOUR-এ! ..."
+        />
+        <button
+          type="button"
+          onClick={() => void handleSaveTickerLive()}
+          className="min-h-[44px] px-5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-white text-xs font-extrabold cursor-pointer"
+        >
+          Save Ticker Text Live
+        </button>
+      </section>
 
       {/* App Color Theme Selector + Dark / White Mode Toggle */}
       <section className="p-5 rounded-2xl glass-panel space-y-4 text-xs">

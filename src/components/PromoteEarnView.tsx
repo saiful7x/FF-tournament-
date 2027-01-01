@@ -164,7 +164,7 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
     'rounded-2xl bg-gradient-to-b from-[#0d1b33]/95 to-[#081426]/95 border border-sky-500/25 shadow-[0_16px_40px_-18px_rgba(14,165,233,0.45)]';
 
   return (
-    <div className="max-w-lg mx-auto space-y-4 pb-8 text-white">
+    <div className="max-w-lg mx-auto space-y-4 pb-8 text-white promote-navy">
       <header className="flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-2 font-extrabold tracking-wide">
           <Megaphone className="w-5 h-5 text-sky-400" />
@@ -179,9 +179,14 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
         <span className="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/40 text-[10px] font-extrabold tracking-widest text-sky-300">
           CREATOR REWARDS PROGRAM
         </span>
-        <h1 className="text-2xl font-extrabold leading-tight">
-          PROMOTE <span className="text-sky-400">&amp; EARN CASH</span>
-        </h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="text-3xl font-black leading-tight">
+            PROMOTE <span className="text-sky-400">&amp; EARN</span>
+          </h1>
+          <span className="px-2.5 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/45 text-[10px] font-extrabold text-amber-300 whitespace-nowrap inline-flex items-center gap-1">
+            <Trophy className="w-3.5 h-3.5" /> UP TO ৳{PROMO_MAX_REWARD} TK
+          </span>
+        </div>
         <p className="text-xs text-white/65 leading-relaxed">
           Promote FF TOUR on social media. Share your video link with stats and earn direct wallet
           cash upon admin review!

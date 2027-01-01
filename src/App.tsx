@@ -372,7 +372,8 @@ export default function App() {
   useBackHandler(previewSplashScreen, () => setPreviewSplashScreen(false), 60);
 
   useEffect(() => {
-    const activeTheme = appConfig.appTheme || 'emerald_ops';
+    const rawTheme = appConfig.appTheme || 'navy_glass';
+    const activeTheme = rawTheme === 'emerald_ops' ? 'navy_glass' : rawTheme;
     document.documentElement.dataset.theme = activeTheme;
   }, [appConfig.appTheme]);
 
@@ -392,7 +393,8 @@ export default function App() {
         };
         setAppConfig(merged);
         saveCachedAppConfig(merged);
-        const nextTheme = merged.appTheme || 'emerald_ops';
+        const nextThemeRaw = merged.appTheme || 'navy_glass';
+        const nextTheme = nextThemeRaw === 'emerald_ops' ? 'navy_glass' : nextThemeRaw;
         document.documentElement.dataset.theme = nextTheme;
         const adminDarkVal = nextTheme === 'pure_white' ? false : merged.appDarkMode !== false;
         const adminDarkStr = adminDarkVal ? 'dark' : 'light';
@@ -1039,7 +1041,8 @@ export default function App() {
     setNotifPromptOpen(false);
   };
 
-  const activeTheme = appConfig.appTheme || 'emerald_ops';
+  const activeThemeRaw = appConfig.appTheme || 'navy_glass';
+  const activeTheme = activeThemeRaw === 'emerald_ops' ? 'navy_glass' : activeThemeRaw;
   const resolvedAppLogo = sanitizeDisplayImageUrl(appConfig.appLogoUrl, DEFAULT_APP_LOGO_URL);
   const showMaintenanceOverlay =
     previewMaintenanceScreen || (Boolean(appConfig.appMaintenanceEnabled) && !isFirebaseAdmin);
@@ -1154,6 +1157,14 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => navigateTab('mymatch')}
+              aria-label="Open My Match"
+              className="hidden min-[420px]:inline-flex min-h-[40px] px-3 py-2 rounded-full glass-subpanel border border-sky-400/40 hover:border-sky-300/70 transition-colors items-center gap-1.5 cursor-pointer whitespace-nowrap text-xs font-extrabold text-white"
+            >
+              <Crosshair className="w-4 h-4 text-sky-400 shrink-0" /> My Match
+            </button>
+            <button
+              type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open Notifications"
               className="relative min-h-[40px] w-[40px] rounded-full glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center justify-center cursor-pointer shrink-0"
@@ -1177,6 +1188,12 @@ export default function App() {
                 ৳{profile.walletBalance.toLocaleString()}
               </span>
             </button>
+          </div>
+        </div>
+        <div className="header-ticker" aria-label="Announcement">
+          <div className="header-ticker-track">
+            <span>{appConfig.headerTickerText || DEFAULT_APP_CONFIG.headerTickerText}</span>
+            <span aria-hidden="true">{appConfig.headerTickerText || DEFAULT_APP_CONFIG.headerTickerText}</span>
           </div>
         </div>
       </header>

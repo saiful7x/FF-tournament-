@@ -799,7 +799,7 @@ service cloud.firestore {
           'appMaintenanceReason', 'appMaintenanceReopenIso',
           'devName', 'devRole', 'devPhotoUrl', 'devBio',
           'devTelegram', 'devWhatsapp', 'devEmail', 'devWebsite', 'devYoutube',
-          'coinsPerKillDefault', 'verifiedBadgeBenefits',
+          'coinsPerKillDefault', 'verifiedBadgeBenefits', 'headerTickerText',
           'updatedAt'
         ]) &&
         data.supportTelegram is string && data.supportTelegram.size() <= 64 &&
@@ -811,7 +811,7 @@ service cloud.firestore {
         data.supportGroupUrl is string && data.supportGroupUrl.size() <= 200 &&
         data.popupEnabled is bool &&
         (!('appTheme' in data) || data.appTheme in [
-          'emerald_ops', 'crimson_fury', 'cyber_blue', 'royal_gold', 'violet_storm',
+          'navy_glass', 'emerald_ops', 'crimson_fury', 'cyber_blue', 'royal_gold', 'violet_storm',
           'sunset_blaze', 'arctic_ice', 'neon_lime', 'obsidian_rose', 'cobalt_stealth',
           'pure_white'
         ]) &&
@@ -870,7 +870,8 @@ service cloud.firestore {
         (!('devWebsite' in data) || (data.devWebsite is string && data.devWebsite.size() <= 200)) &&
         (!('devYoutube' in data) || (data.devYoutube is string && data.devYoutube.size() <= 200)) &&
         (!('coinsPerKillDefault' in data) || (data.coinsPerKillDefault is number && data.coinsPerKillDefault >= 0 && data.coinsPerKillDefault <= 1000)) &&
-        (!('verifiedBadgeBenefits' in data) || (data.verifiedBadgeBenefits is string && data.verifiedBadgeBenefits.size() <= 1500)) &&
+        (!('verifiedBadgeBenefits' in data) || ((data.verifiedBadgeBenefits is string && data.verifiedBadgeBenefits.size() <= 1500) || (data.verifiedBadgeBenefits is list && data.verifiedBadgeBenefits.size() <= 20))) &&
+        (!('headerTickerText' in data) || (data.headerTickerText is string && data.headerTickerText.size() <= 500)) &&
         data.updatedAt is timestamp;
     }
 
@@ -894,6 +895,16 @@ service cloud.firestore {
     match /appSettings/{settingId} {
       allow get: if isValidId(settingId) && settingId == 'public';
       allow list: if isAdmin();
+      // Fast-path: admin partial updates (theme / ticker / toggles) without full validator
+      allow update: if settingId == 'public' && isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'appTheme', 'appDarkMode', 'headerTickerText', 'arenaBannerEnabled',
+          'supportCardEnabled', 'tutorialEnabled', 'disabledSubModes', 'depositPresets',
+          'appUpdateEnabled', 'appMaintenanceEnabled', 'minWithdrawal',
+          'dailyWithdrawLimitCount', 'dailyWithdrawLimitAmount',
+          'appMaintenanceReopenIso', 'verifiedBadgeBenefits', 'updatedAt'
+        ]) &&
+        incoming().updatedAt == request.time;
       allow create, update: if isValidId(settingId) &&
         settingId == 'public' &&
         isAdmin() &&

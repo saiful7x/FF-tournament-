@@ -1148,3 +1148,64 @@
 ::-webkit-scrollbar-thumb:hover {
   background: var(--theme-scroll-hover);
 }
+
+/* ==================== NAVY GLASS THEME (reference pics) ==================== */
+:root[data-theme="navy_glass"] {
+  --color-emerald-50: #eff6ff; --color-emerald-100: #dbeafe; --color-emerald-200: #bfdbfe;
+  --color-emerald-300: #93c5fd; --color-emerald-400: #38bdf8; --color-emerald-500: #0ea5e9;
+  --color-emerald-600: #0284c7; --color-emerald-700: #0369a1; --color-emerald-900: #0c2a4d;
+  --color-emerald-950: #04122b;
+  --color-cyan-200: #bae6fd; --color-cyan-300: #7dd3fc; --color-cyan-400: #38bdf8; --color-cyan-500: #2563eb;
+  --theme-bg: #020617; --theme-text: #eff6ff;
+  --theme-grid-rgba: rgba(56,189,248,.07);
+  --theme-panel-bg: linear-gradient(160deg, rgba(13,35,72,.88), rgba(4,18,43,.92));
+  --theme-panel-border: rgba(56,189,248,.35);
+  --theme-panel-inset: rgba(125,211,252,.14);
+  --theme-subpanel-bg: rgba(6,24,54,.85);
+  --theme-subpanel-border: rgba(56,189,248,.22);
+  --theme-scroll-thumb: #0c2a4d; --theme-scroll-hover: #0ea5e9;
+  --theme-accent: #0ea5e9; --theme-accent-2: #2563eb;
+}
+:root[data-theme="navy_glass"] body, :root[data-theme="navy_glass"] .cyber-grid-bg {
+  background: radial-gradient(900px 500px at 85% -10%, rgba(37,99,235,.28), transparent 60%),
+    radial-gradient(700px 450px at -10% 30%, rgba(14,165,233,.16), transparent 60%), #020617;
+}
+:root[data-theme="navy_glass"] header {
+  background: linear-gradient(180deg, rgba(4,18,43,.96), rgba(2,10,28,.92)) !important;
+  border-bottom-color: rgba(56,189,248,.3) !important;
+  box-shadow: 0 10px 34px -18px rgba(14,165,233,.65);
+}
+.glass-panel { box-shadow: 0 18px 44px -22px rgba(2,132,199,.55), inset 0 1px 0 rgba(186,230,253,.14); }
+
+/* Header scrolling ticker (vasoman lekha) */
+.header-ticker { overflow: hidden; border-top: 1px solid rgba(56,189,248,.22);
+  background: linear-gradient(90deg, rgba(2,20,48,.95), rgba(8,47,105,.9), rgba(2,20,48,.95)); }
+.header-ticker-track { display: flex; width: max-content; animation: ff-ticker 28s linear infinite; }
+.header-ticker-track span { padding: 6px 48px 6px 12px; white-space: nowrap; font-size: 12px;
+  font-weight: 700; color: #bae6fd; text-shadow: 0 0 12px rgba(56,189,248,.55); }
+.header-ticker:hover .header-ticker-track { animation-play-state: paused; }
+@keyframes ff-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+/* Admin Panel navy glass (pic style) */
+.admin-navy .glass-panel, .admin-navy .glass-subpanel {
+  background: linear-gradient(160deg, rgba(13,35,72,.9), rgba(4,18,43,.94)) !important;
+  border: 1px solid rgba(56,189,248,.32) !important;
+  box-shadow: 0 16px 40px -20px rgba(14,165,233,.6), inset 0 1px 0 rgba(186,230,253,.16) !important;
+  color: #eff6ff;
+}
+.admin-hero-card {
+  background: linear-gradient(120deg, rgba(14,60,130,.85), rgba(4,18,43,.95));
+  border: 1px solid rgba(56,189,248,.45);
+  box-shadow: 0 20px 48px -20px rgba(14,165,233,.75), inset 0 1px 0 rgba(186,230,253,.25);
+}
+.admin-tile-grid > button, .admin-tile-grid > a { border-radius: 18px; padding: 8px 4px; }
+.admin-tile-grid span { font-size: 10px; }
+@media (min-width: 640px) { .admin-tile-grid span { font-size: 12px; } }
+.admin-navy input, .admin-navy textarea, .admin-navy select {
+  background: rgba(4,20,46,.9) !important; border-color: rgba(56,189,248,.3) !important; color: #eff6ff !important;
+}
+
+/* Promote & Earn navy polish */
+.promote-navy section, .promote-navy form {
+  box-shadow: 0 20px 50px -22px rgba(37,99,235,.75), inset 0 1px 0 rgba(186,230,253,.18);
+}

@@ -73,9 +73,8 @@ service cloud.firestore {
         (!('isChatMuted' in u) || u.isChatMuted == null || u.isChatMuted == false);
     }
 
-    function autoReceiptMatchesApprovedLock(trxKey) {
-      let lockAfter = getAfter(/databases/$(database)/documents/trxLocks/$(trxKey)).data;
-      return lockAfter.status == 'approved';
+    function autoReceiptMatchesLockedBatch(trxKey) {
+      return existsAfter(/databases/$(database)/documents/trxLocks/$(trxKey));
     }
 
     function isValidAutoReceiptClaim(trxKey) {
@@ -89,28 +88,23 @@ service cloud.firestore {
         incoming().claimedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimedBy', 'claimedAt']) &&
         isNotBlocked() &&
-        autoReceiptMatchesApprovedLock(trxKey);
+        autoReceiptMatchesLockedBatch(trxKey);
     }
 
     function trxLockApprovedMatchesReceipt(trxKey) {
       let rec = get(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data;
-      let recAfter = getAfter(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data;
       return rec.claimed == false &&
         rec.amount >= incoming().amount - 0.01 &&
         rec.amount <= incoming().amount + 0.01 &&
-        rec.method == incoming().method &&
-        recAfter.claimed == true;
+        rec.method == incoming().method;
     }
 
-    function trxLockMatchesTx(trxKey) {
+    function trxLockPendingMatchesTx() {
       let tx = getAfter(/databases/$(database)/documents/transactions/$(incoming().txId)).data;
       return tx.uid == request.auth.uid &&
         tx.type == 'deposit' &&
         tx.amount == incoming().amount &&
-        tx.status == incoming().status && (
-          incoming().status == 'pending' ||
-          (incoming().status == 'approved' && trxLockApprovedMatchesReceipt(trxKey))
-        );
+        tx.status == 'pending';
     }
 
     function isValidTrxLockCreate(trxKey) {
@@ -119,8 +113,10 @@ service cloud.firestore {
         incoming().uid == request.auth.uid &&
         incoming().createdAt == request.time &&
         isNotBlocked() &&
-        !exists(/databases/$(database)/documents/trxLocks/$(trxKey)) &&
-        trxLockMatchesTx(trxKey);
+        !exists(/databases/$(database)/documents/trxLocks/$(trxKey)) && (
+          (incoming().status == 'approved' && trxLockApprovedMatchesReceipt(trxKey)) ||
+          (incoming().status == 'pending' && trxLockPendingMatchesTx())
+        );
     }
 
     function autoDepositUserMatchesTx(userId) {
@@ -141,12 +137,14 @@ service cloud.firestore {
         autoDepositUserMatchesTx(userId);
     }
 
-    function autoDepositTxMatchesLockAndUser(txId) {
-      let lock = getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data;
-      let uAfter = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-      return lock.status == 'approved' &&
-        lock.txId == txId &&
-        uAfter.lastTxId == txId;
+    function autoDepositTxMatchesReceiptAndLock() {
+      let rec = get(/databases/$(database)/documents/gatewayReceipts/$(incoming().trxKey)).data;
+      return !exists(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)) &&
+        existsAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)) &&
+        rec.claimed == false &&
+        rec.method == incoming().method &&
+        rec.amount >= incoming().amount - 0.01 &&
+        rec.amount <= incoming().amount + 0.01;
     }
 
     function isValidAutoDepositTxCreate(txId) {
@@ -158,7 +156,8 @@ service cloud.firestore {
         'trxKey' in incoming() &&
         incoming().trxKey is string &&
         isValidId(incoming().trxKey) &&
-        autoDepositTxMatchesLockAndUser(txId);
+        isValidId(txId) &&
+        autoDepositTxMatchesReceiptAndLock();
     }
 
     function cashJoinUserMatchesTournament(userId) {

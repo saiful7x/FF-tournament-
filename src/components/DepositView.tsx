@@ -1700,7 +1700,7 @@ export function DepositView({
               </div>
 
               {verifyPopup.detail && (
-                <div className="rounded-xl bg-[#040807]/90 border border-white/10 p-3 text-[11px] text-emerald-200/80 leading-relaxed">
+                <div className="rounded-xl bg-[#040807]/90 border border-white/10 p-3 text-[11px] text-emerald-200/80 leading-relaxed break-all whitespace-pre-wrap text-left">
                   {verifyPopup.detail}
                 </div>
               )}

@@ -1752,12 +1752,16 @@ function MatchInteractionOverlay({
           parts.push(`hb:${hbCode}`);
         }
         try {
-          const [tSnap, uSnap, rSnap] = await Promise.all([
+          const [tSnap, uSnap, rSnap, sSnap] = await Promise.all([
             getDocFromServer(doc(db, 'tournaments', tournament.id)),
             getDocFromServer(doc(db, 'users', profile.uid)),
             getDocFromServer(doc(db, 'tournaments', tournament.id, 'registrations', profile.uid)),
+            selectedSlot
+              ? getDocFromServer(doc(db, 'tournaments', tournament.id, 'slots', String(selectedSlot)))
+              : Promise.resolve(null),
           ]);
           parts.push(`re:${rSnap.exists() ? 1 : 0}`);
+          parts.push(`se:${sSnap && sSnap.exists() ? 1 : 0}`);
           if (tSnap.exists()) {
             const td = tSnap.data() as Record<string, unknown>;
             const allowedT = new Set([
@@ -1768,6 +1772,17 @@ function MatchInteractionOverlay({
             ]);
             const extraT = Object.keys(td).find((k) => !allowedT.has(k));
             if (extraT) parts.push(`te:${extraT}`);
+            const isTsT = (v: unknown) => Boolean(v && typeof v === 'object' && typeof (v as { toMillis?: unknown }).toMillis === 'function');
+            if (!isTsT(td.createdAt)) parts.push('tc:bad');
+            if (!isTsT(td.updatedAt)) parts.push('tu:bad');
+            if (td.startsAtIso === null) parts.push('tiso:null');
+            if (td.rulesText === null) parts.push('trul:null');
+            if (td.imageUrl === null) parts.push('timg:null');
+            if (td.subMode === null) parts.push('tsub:null');
+            if (td.pov === null) parts.push('tpov:null');
+            if (td.matchNumber === null) parts.push('tnum:null');
+            if (td.entryCoinFee === null) parts.push('tcf:null');
+            if (td.coinsPerKill === null) parts.push('tcpk:null');
             parts.push(`ts:${String(td.status)}/${String(td.joinedCount)}/${String(td.maxSlots)}/f:${String(td.entryFee)}/c:${String(td.entryCurrency ?? 'none')}`);
           } else {
             parts.push('t:miss');
@@ -2571,8 +2586,8 @@ function MatchInteractionOverlay({
           {joinError && (
             <div className="p-3.5 rounded-xl bg-red-950/70 border border-red-500/50 text-xs text-red-200 flex items-start gap-2">
               <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-              <div className="flex-1 space-y-1.5">
-                <div>{joinError}</div>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="break-all whitespace-pre-wrap leading-relaxed">{joinError}</div>
                 {!isCoinMatch && !isFreeMatch && walletBalanceNum < entryFeeNum && (
                   <button
                     type="button"

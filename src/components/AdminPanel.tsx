@@ -2723,6 +2723,15 @@ function AdminMatchesSection({
         </div>
       </form>
 
+      {(() => { const next = [...tournaments].filter((t) => t.status === 'upcoming' || t.status === 'live').sort((a,b)=>String(a.startsAtIso||a.scheduledAt).localeCompare(String(b.startsAtIso||b.scheduledAt)))[0]; return next ? (
+        <button type="button" onClick={() => setSelectedMatchId(next.id)} className="admin-next-match w-full text-left cursor-pointer">
+          <div className="relative z-10 flex items-center justify-between gap-3">
+            <div className="min-w-0"><div className="text-[10px] font-black tracking-[0.22em] text-sky-200">NEXT MATCH</div>
+            <div className="font-black text-base truncate">{next.title}</div>
+            <div className="text-[11px] text-sky-100/80">{next.mapName} • {next.joinedCount}/{next.maxSlots} joined • Prize ৳{next.prizePool}</div></div>
+            <span className="shrink-0 px-3 py-2 rounded-xl bg-white/15 border border-sky-200/50 text-[11px] font-black">{next.status === 'live' ? 'LIVE' : 'ROOM PENDING'}</span>
+          </div>
+        </button>) : null; })()}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-4 rounded-2xl glass-panel p-4 space-y-2.5 max-h-[680px] overflow-y-auto">
           <div className="text-xs font-semibold text-emerald-200/80 px-1 pb-2 border-b border-emerald-500/20 flex items-center justify-between">

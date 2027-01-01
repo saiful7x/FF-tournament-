@@ -147,7 +147,7 @@ export interface PaymentMethodConfig {
 }
 
 export const DEFAULT_APP_LOGO_URL =
-  './assets/aistudio/file_00000000334c92118e339244513cf7a8_c215c4f9.png';
+  './app-logo.png';
 
 export const DEFAULT_DEPOSIT_PRESETS: number[] = [100, 200, 500, 1000, 2000];
 

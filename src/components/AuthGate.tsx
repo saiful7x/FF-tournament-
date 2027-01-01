@@ -193,7 +193,7 @@ export function AuthGate() {
         <div className="flex justify-end"><PWAInstallButton /></div>
         <div className="text-center space-y-3 mt-2">
           <div className="mx-auto w-[118px] h-[118px] rounded-full border-2 border-dashed border-sky-500 p-1.5 shadow-[0_0_36px_rgba(37,99,235,0.55)]">
-            <img src={DEFAULT_APP_LOGO_URL} alt="FF TOUR Logo" className="w-full h-full rounded-full object-cover border border-sky-400/50" />
+            <img src={DEFAULT_APP_LOGO_URL} onError={(e)=>{(e.target as HTMLImageElement).src='./app-logo.png';}} alt="FF TOUR Logo" className="w-full h-full rounded-full object-cover border border-sky-400/50" />
           </div>
           <h1 className="text-[34px] font-black tracking-wide leading-none">FF TOUR</h1>
           <p className="text-sm text-white/60">{mode === 'login' ? 'Sign in to continue your journey' : 'Start your journey with us'}</p>

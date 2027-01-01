@@ -1218,3 +1218,38 @@
 .promote-navy section, .promote-navy form {
   box-shadow: 0 20px 50px -22px rgba(37,99,235,.75), inset 0 1px 0 rgba(186,230,253,.18);
 }
+
+/* Premium 3D admin: Match Add / Room / Payment */
+.admin-navy { perspective: 1200px; }
+.admin-navy .glass-panel, .admin-navy .glass-subpanel {
+  border-radius: 20px !important;
+  background: linear-gradient(155deg, rgba(23,58,120,.92), rgba(3,14,38,.97) 55%, rgba(2,8,28,.98)) !important;
+  border: 1px solid transparent !important;
+  background-clip: padding-box;
+  box-shadow: 0 24px 50px -18px rgba(0,0,0,.85), 0 10px 34px -12px rgba(14,165,233,.55), inset 0 1px 0 rgba(224,242,254,.28), inset 0 -14px 28px -18px rgba(56,189,248,.5) !important;
+  transform: translateZ(0);
+}
+.admin-navy button { transition: transform .16s ease, box-shadow .16s ease, filter .16s ease; }
+.admin-navy button:active { transform: translateY(2px) scale(.985); }
+.admin-navy button[type="submit"], .admin-navy .admin-3d-primary {
+  background: linear-gradient(180deg,#38bdf8,#2563eb 55%,#1d4ed8) !important; color:#fff !important;
+  border:1px solid rgba(186,230,253,.65) !important; border-radius:14px !important;
+  box-shadow: 0 6px 0 #172554, 0 18px 34px -10px rgba(37,99,235,.95), inset 0 1px 0 rgba(255,255,255,.55) !important;
+  text-shadow:0 1px 2px rgba(0,0,0,.45);
+}
+.admin-navy button[type="submit"]:active { box-shadow:0 2px 0 #172554,0 10px 22px -10px rgba(37,99,235,.95),inset 0 1px 0 rgba(255,255,255,.55) !important; }
+.admin-navy input, .admin-navy textarea, .admin-navy select {
+  border-radius:12px !important;
+  box-shadow: inset 0 3px 8px rgba(0,0,0,.65), inset 0 -1px 0 rgba(125,211,252,.25), 0 1px 0 rgba(186,230,253,.12) !important;
+}
+.admin-navy input:focus, .admin-navy textarea:focus, .admin-navy select:focus {
+  border-color:#38bdf8 !important; box-shadow: inset 0 3px 8px rgba(0,0,0,.6), 0 0 0 3px rgba(56,189,248,.25), 0 0 22px -4px rgba(56,189,248,.9) !important;
+}
+.admin-next-match {
+  border-radius:20px; padding:14px; color:#eff6ff; position:relative; overflow:hidden;
+  background:linear-gradient(125deg,rgba(14,116,233,.95),rgba(3,20,55,.98) 60%);
+  border:1px solid rgba(125,211,252,.7);
+  box-shadow:0 26px 54px -20px rgba(14,165,233,.9), inset 0 1px 0 rgba(255,255,255,.4), inset 0 -18px 32px -20px rgba(56,189,248,.8);
+}
+.admin-next-match::after{content:"";position:absolute;inset:0;background:radial-gradient(320px 120px at 85% -20%,rgba(125,211,252,.55),transparent 65%);pointer-events:none}
+@media (hover:hover){ .admin-navy .glass-panel:hover{ transform:translateY(-2px) rotateX(.6deg); } }

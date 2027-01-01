@@ -47,6 +47,7 @@ import { MatchChatModal } from './MatchChatModal';
 import { SocialActions } from './PlayerProfileModal';
 import { AvatarFrameWrap, CoinIcon, VerifiedBadge } from './VerifiedBadge';
 import { playSound } from '../lib/sound';
+import { diagnoseUserProfile } from '../lib/rulesDiag';
 import {
   auth,
   db,
@@ -1827,6 +1828,7 @@ function MatchInteractionOverlay({
             if (ud.isBlocked === true) parts.push('u:blk');
             const pc = String(ud.playerCode ?? '');
             const dn = String(ud.displayName ?? '');
+            parts.push(`ud:${diagnoseUserProfile(ud)}`);
             parts.push(`ub:${String(ud.walletBalance)}/mp:${String(ud.matchesPlayed)}/pc:${pc}/dn:${dn.length}/am:${Array.isArray(ud.activeMatchIds) ? ud.activeMatchIds.length : 'no'}`);
           }
         } catch {

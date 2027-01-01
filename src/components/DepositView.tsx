@@ -21,6 +21,7 @@ import {
   db,
   generateSafeId,
 } from '../lib/firebase';
+import { diagnoseGatewayReceipt, diagnoseUserProfile } from '../lib/rulesDiag';
 import {
   AppConfig,
   GATEWAY_METHODS_META,
@@ -1061,56 +1062,59 @@ export function DepositView({
           ) {
             profileDiag = 'pending-locked';
           }
-          if (!profileDiag && activeStage.startsWith('auto-approve')) {
-            profileDiag = diagnoseGatewayReceiptDoc(receiptData as unknown as Record<string, unknown> | null);
+          if (!profileDiag && (activeStage.startsWith('auto-approve') || activeStage === 'pending-commit')) {
+            const parts: string[] = [
+              `am:${auth.currentUser?.uid === profile.uid ? 1 : 0}`,
+              `ud:${diagnoseUserProfile(diagData)}`,
+            ];
+            if (activeStage.startsWith('auto-approve')) {
+              parts.push(`rd:${diagnoseGatewayReceipt(receiptData as unknown as Record<string, unknown> | null)}`);
+            }
             if (!profileDiag && diagData) {
-              if (diagData.uid !== profile.uid) profileDiag = 'uid-mismatch';
+              if (diagData.uid !== profile.uid) parts.push('uid-mismatch');
               else if (typeof diagData.walletBalance === 'number' && Number(diagData.walletBalance) > 9900000) {
-                profileDiag = 'wallet-overflow';
+                parts.push('wallet-overflow');
               }
             }
-            if (!profileDiag && safePlayerCode.length < 4) profileDiag = `bad-pcode:${safePlayerCode}`;
-            if (!profileDiag && safeAccountName.length < 1) profileDiag = 'bad-aname';
-            if (!profileDiag) {
-              const parts: string[] = [
-                `am:${auth.currentUser?.uid === profile.uid ? 1 : 0}`,
-              ];
-              try {
-                await updateDoc(doc(db, 'users', profile.uid), {
-                  lastActiveAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-                parts.push('hb:OK');
-              } catch (hbErr) {
-                const hbCode =
-                  hbErr && typeof hbErr === 'object' && 'code' in hbErr
-                    ? String((hbErr as { code: unknown }).code)
-                    : 'err';
-                parts.push(`hb:${hbCode}`);
-              }
-              try {
-                const wb = writeBatch(db);
-                wb.update(doc(db, 'users', profile.uid), {
-                  lastActiveAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-                await wb.commit();
-                parts.push('wb:OK');
-              } catch (wbErr) {
-                const wbCode =
-                  wbErr && typeof wbErr === 'object' && 'code' in wbErr
-                    ? String((wbErr as { code: unknown }).code)
-                    : 'err';
-                parts.push(`wb:${wbCode}`);
-              }
-              const updVal = diagData?.updatedAt;
-              parts.push(`u:${updVal === null ? 'null' : typeof updVal === 'object' && typeof (updVal as { toMillis?: unknown }).toMillis === 'function' ? 'ts' : typeof updVal}`);
-              parts.push(`pl:${safePlayerCode}/${safeAccountName.length}/${safeAccountNumber.length}/${txId.length}/${trxKey.length}`);
+            if (safePlayerCode.length < 4) parts.push(`bad-pcode:${safePlayerCode}`);
+            if (safeAccountName.length < 1) parts.push('bad-aname');
+            try {
+              await updateDoc(doc(db, 'users', profile.uid), {
+                lastActiveAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              parts.push('hb:OK');
+            } catch (hbErr) {
+              const hbCode =
+                hbErr && typeof hbErr === 'object' && 'code' in hbErr
+                  ? String((hbErr as { code: unknown }).code)
+                  : 'err';
+              parts.push(`hb:${hbCode}`);
+            }
+            try {
+              const wb = writeBatch(db);
+              wb.update(doc(db, 'users', profile.uid), {
+                lastActiveAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              await wb.commit();
+              parts.push('wb:OK');
+            } catch (wbErr) {
+              const wbCode =
+                wbErr && typeof wbErr === 'object' && 'code' in wbErr
+                  ? String((wbErr as { code: unknown }).code)
+                  : 'err';
+              parts.push(`wb:${wbCode}`);
+            }
+            const updVal = diagData?.updatedAt;
+            parts.push(`u:${updVal === null ? 'null' : typeof updVal === 'object' && typeof (updVal as { toMillis?: unknown }).toMillis === 'function' ? 'ts' : typeof updVal}`);
+            parts.push(`pl:${safePlayerCode}/${safeAccountName.length}/${safeAccountNumber.length}/${txId.length}/${trxKey.length}`);
+            if (receiptData) {
               parts.push(`rec:${String(receiptData?.method)}/${String(receiptData?.amount)}/${typeof receiptData?.amount}`);
-              parts.push(`bal:${String(diagData?.walletBalance)}/${typeof diagData?.walletBalance}`);
-              parts.push(`role:${String(diagData?.role)}/uid:${profile.uid.slice(0, 6)}`);
-              profileDiag = parts.join('|');
             }
+            parts.push(`bal:${String(diagData?.walletBalance)}/${typeof diagData?.walletBalance}`);
+            parts.push(`role:${String(diagData?.role)}/uid:${profile.uid.slice(0, 6)}`);
+            profileDiag = parts.join('|');
           }
           errCode = profileDiag
             ? `${errCode} [${activeStage}: ${profileDiag}]`

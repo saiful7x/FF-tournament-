@@ -84,6 +84,7 @@ import {
   OperationType,
 } from '../lib/firebase';
 import { parsePaymentSms } from '../lib/smsParser';
+import { diagnoseTransaction, diagnoseUserProfile } from '../lib/rulesDiag';
 import { playSound } from '../lib/sound';
 import { AdminFreeMatchesSection } from './AdminFreeMatchesSection';
 import { AdminSmsSyncAgentsSection } from './AdminSmsSyncAgentsSection';
@@ -4189,10 +4190,33 @@ function AdminFinanceSection({
       const code = e?.code || 'unknown';
       const msg = String(e?.message || '').replace(/\s+/g, ' ').slice(0, 180);
       const u = auth.currentUser;
+      let txDiag = 'skip';
+      let userDiag = 'skip';
+      let refInfo = '';
+      try {
+        const [dTxSnap, dUserSnap] = await Promise.all([
+          getDoc(doc(db, 'transactions', tx.id)),
+          getDoc(doc(db, 'users', tx.uid)),
+        ]);
+        const dTxData = dTxSnap.exists() ? (dTxSnap.data() as Record<string, unknown>) : null;
+        const dUserData = dUserSnap.exists() ? (dUserSnap.data() as Record<string, unknown>) : null;
+        txDiag = diagnoseTransaction(dTxData);
+        userDiag = diagnoseUserProfile(dUserData);
+        if (dUserData && typeof dUserData.referredByUid === 'string' && dUserData.referredByUid.trim()) {
+          refInfo = `ref=${dUserData.referredByUid.slice(0, 6)}`;
+        }
+      } catch {
+        txDiag = 'rd-err';
+      }
       const diag = [
         `code=${code}`,
         `op=${tx.type}/${decision}`,
         `id=${tx.id}`,
+        `txu=${tx.uid.slice(0, 6)}`,
+        `same=${tx.uid === u?.uid ? 1 : 0}`,
+        `txd=${txDiag}`,
+        `ud=${userDiag}`,
+        refInfo,
         `m=${tx.method}`,
         `amt=${tx.amount}`,
         `em=${u?.email || 'none'}`,

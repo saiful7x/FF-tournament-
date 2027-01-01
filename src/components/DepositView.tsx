@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, increment, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
   AlertTriangle,
   Check,
@@ -185,12 +185,26 @@ function diagnoseDepositUserDoc(data: Record<string, unknown> | undefined): stri
   if (typeof data.totalEarned !== 'number' || !Number.isFinite(data.totalEarned) || data.totalEarned < 0) {
     return 'invalid-totalEarned';
   }
+  for (const numField of ['matchesPlayed', 'wins', 'kills'] as const) {
+    const val = data[numField];
+    if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) {
+      return `invalid-${numField}`;
+    }
+  }
   for (const key of Object.keys(data)) {
     if (!ALLOWED_USER_KEYS.has(key)) {
       return `extra-field:${key.slice(0, 20)}`;
     }
   }
   return null;
+}
+
+async function getDocPreferServer(ref: ReturnType<typeof doc>) {
+  try {
+    return await getDocFromServer(ref);
+  } catch {
+    return await getDoc(ref);
+  }
 }
 
 interface VerifyPopupState {
@@ -583,11 +597,13 @@ export function DepositView({
     setFeedback(null);
 
     const txId = generateSafeId('tx');
+    let activeStage = 'read-lock';
+    let receiptData: GatewayReceipt | null = null;
     try {
-      // 1. Strict 1-time TrxID lock check (distinguish duplicate vs server error cleanly)
+      // 1. Strict 1-time TrxID lock check (prefer server to avoid stale cache)
       let lockExists = false;
       try {
-        const lockSnap = await getDoc(doc(db, 'trxLocks', trxKey));
+        const lockSnap = await getDocPreferServer(doc(db, 'trxLocks', trxKey));
         lockExists = lockSnap.exists();
       } catch (lockErr) {
         console.warn('trxLocks read error:', lockErr);
@@ -622,16 +638,18 @@ export function DepositView({
         return;
       }
 
-      let receiptData: GatewayReceipt | null = null;
       let receiptLookupFailed = false;
 
-      if (!shouldAutoPending) {
+      // Always check gatewayReceipts unless the user explicitly clicked "Pending পাঠান" (forcePending),
+      // so a previously failed TrxID still auto-verifies once the server/rules issue is resolved!
+      if (!forcePending) {
         // Brief live verification state
-        await new Promise((r) => window.setTimeout(r, 700));
+        await new Promise((r) => window.setTimeout(r, 450));
 
-        // 2. Check if incoming payment receipt exists (catch server errors separately)
+        // 2. Check if incoming payment receipt exists (prefer server to avoid stale cache)
+        activeStage = 'read-receipt';
         try {
-          const receiptSnap = await getDoc(doc(db, 'gatewayReceipts', trxKey));
+          const receiptSnap = await getDocPreferServer(doc(db, 'gatewayReceipts', trxKey));
           receiptData = receiptSnap.exists() ? (receiptSnap.data() as GatewayReceipt) : null;
         } catch (recErr) {
           console.warn('gatewayReceipts read error:', recErr);
@@ -679,8 +697,9 @@ export function DepositView({
             return;
           }
 
-          // Exact Match -> Instant Auto-Approve
-          const freshUserSnap = await getDoc(doc(db, 'users', profile.uid));
+          // Exact Match -> Instant Auto-Approve (prefer server read + atomic increment to prevent stale cache errors)
+          activeStage = 'auto-approve-read-user';
+          const freshUserSnap = await getDocPreferServer(doc(db, 'users', profile.uid));
           const freshUserData = freshUserSnap.exists()
             ? (freshUserSnap.data() as UserProfile)
             : profile;
@@ -688,7 +707,6 @@ export function DepositView({
             setModalError('Blocked accounts cannot submit deposits.');
             return;
           }
-          const currentBalance = Number(freshUserData.walletBalance || 0);
 
           const buildCoreAutoApproveBatch = () => {
             const b = writeBatch(db);
@@ -725,9 +743,9 @@ export function DepositView({
               updatedAt: serverTimestamp(),
             });
 
-            // Exact floating-point addition matching Firestore rule (existing + tx.amount)
+            // Atomic server-side increment so stale client cache or float drift never causes permission-denied
             b.update(doc(db, 'users', profile.uid), {
-              walletBalance: currentBalance + amount,
+              walletBalance: increment(amount),
               lastTxId: txId,
               updatedAt: serverTimestamp(),
             });
@@ -746,8 +764,6 @@ export function DepositView({
               if (referrerSnap.exists()) {
                 const referrerData = referrerSnap.data() as UserProfile;
                 const commTxId = generateSafeId('ref');
-                const prevBalance = Number(referrerData.walletBalance || 0);
-                const prevRefEarnings = Number(referrerData.referralEarnings || 0);
                 const refCodeSafe =
                   (referrerData.playerCode || 'FF-0000')
                     .trim()
@@ -773,19 +789,17 @@ export function DepositView({
                   updatedAt: serverTimestamp(),
                 });
 
-                // Exact floating-point addition matching Firestore rules (existing + tx.amount)
+                const refRecordSnap = await getDocPreferServer(doc(db, 'referrals', profile.uid));
                 batch.update(doc(db, 'users', referrerUid), {
-                  walletBalance: prevBalance + commission,
-                  referralEarnings: prevRefEarnings + commission,
+                  walletBalance: increment(commission),
+                  referralEarnings: increment(commission),
                   lastTxId: commTxId,
                   updatedAt: serverTimestamp(),
                 });
 
-                const refRecordSnap = await getDoc(doc(db, 'referrals', profile.uid));
                 if (refRecordSnap.exists()) {
-                  const prevEarned = Number(refRecordSnap.data().totalCommissionEarned || 0);
                   batch.update(doc(db, 'referrals', profile.uid), {
-                    totalCommissionEarned: prevEarned + commission,
+                    totalCommissionEarned: increment(commission),
                     updatedAt: serverTimestamp(),
                   });
                 }
@@ -796,11 +810,13 @@ export function DepositView({
             }
           }
 
+          activeStage = 'auto-approve-commit';
           try {
             await batch.commit();
           } catch (autoErr) {
             if (includedReferralWrites && extractShortErrorCode(autoErr) === 'permission-denied') {
               console.warn('Auto-approve batch failed with referral writes; retrying core deposit only:', autoErr);
+              activeStage = 'auto-approve-core-commit';
               await buildCoreAutoApproveBatch().commit();
             } else {
               throw autoErr;
@@ -912,6 +928,7 @@ export function DepositView({
         updatedAt: serverTimestamp(),
       });
 
+      activeStage = 'pending-commit';
       await batch.commit();
       clearTrxServerError(trxKey);
       setGatewayModalOpen(false);
@@ -936,7 +953,7 @@ export function DepositView({
     } catch (err) {
       // Check race-condition duplicate lock before showing generic server error
       try {
-        const recheckLock = await getDoc(doc(db, 'trxLocks', trxKey));
+        const recheckLock = await getDocPreferServer(doc(db, 'trxLocks', trxKey));
         if (recheckLock.exists()) {
           clearTrxServerError(trxKey);
           setVerifyPopup({
@@ -957,20 +974,36 @@ export function DepositView({
       let profileDiag: string | null = null;
       if (errCode === 'permission-denied') {
         try {
-          const diagSnap = await getDoc(doc(db, 'users', profile.uid));
+          const diagSnap = await getDocPreferServer(doc(db, 'users', profile.uid));
           const diagData = diagSnap.exists() ? (diagSnap.data() as Record<string, unknown>) : undefined;
           profileDiag = diagnoseDepositUserDoc(diagData);
-          if (!profileDiag && diagData && typeof diagData.pendingDepositTxId === 'string' && diagData.pendingDepositTxId.trim().length > 0) {
+          if (
+            !profileDiag &&
+            activeStage === 'pending-commit' &&
+            diagData &&
+            typeof diagData.pendingDepositTxId === 'string' &&
+            diagData.pendingDepositTxId.trim().length > 0
+          ) {
             profileDiag = 'pending-locked';
           }
-          if (profileDiag) {
-            errCode = `${errCode}: ${profileDiag}`;
+          if (!profileDiag && activeStage.startsWith('auto-approve') && receiptData) {
+            const allowedRecKeys = new Set([
+              'trxKey', 'method', 'amount', 'senderNumber', 'claimed', 'claimedBy', 'createdAt', 'claimedAt',
+            ]);
+            const extraRecKey = Object.keys(receiptData as unknown as Record<string, unknown>).find(
+              (k) => !allowedRecKeys.has(k)
+            );
+            if (extraRecKey) profileDiag = `receipt-extra:${extraRecKey.slice(0, 16)}`;
+            else if (receiptData.claimed === true) profileDiag = 'receipt-already-claimed';
           }
+          errCode = profileDiag
+            ? `${errCode} [${activeStage}: ${profileDiag}]`
+            : `${errCode} [${activeStage}]`;
         } catch {
-          // Ignore diagnostic read failure
+          errCode = `${errCode} [${activeStage}]`;
         }
       }
-      console.error('Deposit verify error:', err, { trxKey, errCode, profileDiag });
+      console.error('Deposit verify error:', err, { trxKey, activeStage, errCode, profileDiag });
       markTrxAsServerError(trxKey);
       const isPendingLock = profileDiag === 'pending-locked';
       setVerifyPopup({

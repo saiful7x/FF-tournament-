@@ -198,11 +198,11 @@ service cloud.firestore {
         data.trxKey is string && data.trxKey.size() >= 4 && data.trxKey.size() <= 40 && data.trxKey.matches('^[A-Z0-9_\\-]+$') &&
         data.method in ['bkash', 'nagad', 'rocket', 'binance', 'upi'] &&
         data.amount is number && data.amount >= 10 && data.amount <= 100000 &&
-        (!('senderNumber' in data) || (data.senderNumber is string && data.senderNumber.size() <= 40)) &&
+        (!('senderNumber' in data) || data.senderNumber == null || (data.senderNumber is string && data.senderNumber.size() <= 40)) &&
         data.claimed is bool &&
-        (!('claimedBy' in data) || (data.claimedBy is string && data.claimedBy.size() <= 128)) &&
+        (!('claimedBy' in data) || data.claimedBy == null || (data.claimedBy is string && data.claimedBy.size() <= 128)) &&
         data.createdAt is timestamp &&
-        (!('claimedAt' in data) || data.claimedAt is timestamp);
+        (!('claimedAt' in data) || data.claimedAt == null || data.claimedAt is timestamp);
     }
 
     function isValidTrxLock(data) {
@@ -792,7 +792,8 @@ service cloud.firestore {
             incoming().status == 'approved' &&
             exists(/databases/$(database)/documents/gatewayReceipts/$(trxKey)) &&
             get(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data.claimed == false &&
-            get(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data.amount == incoming().amount &&
+            get(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data.amount >= incoming().amount - 0.01 &&
+            get(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data.amount <= incoming().amount + 0.01 &&
             get(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data.method == incoming().method &&
             getAfter(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data.claimed == true
           )
@@ -999,7 +1000,8 @@ service cloud.firestore {
                 existsAfter(/databases/$(database)/documents/trxLocks/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.trxKey)) &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.trxKey)).data.status == 'approved' &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.trxKey)).data.txId == incoming().lastTxId &&
-                incoming().walletBalance == existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount
+                incoming().walletBalance >= existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount - 0.01 &&
+                incoming().walletBalance <= existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount + 0.01
               ) ||
               // Action: Atomic pending deposit lock (only allowed if no deposit is currently pending)
               (
@@ -1045,8 +1047,10 @@ service cloud.firestore {
             getAfter(/databases/$(database)/documents/transactions/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.sourceTxId)).data.type == 'deposit' &&
             getAfter(/databases/$(database)/documents/transactions/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.sourceTxId)).data.status == 'approved' &&
             getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount <= getAfter(/databases/$(database)/documents/transactions/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.sourceTxId)).data.amount * 0.05 + 0.01 &&
-            incoming().walletBalance == existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount &&
-            incoming().referralEarnings == (('referralEarnings' in existing() ? existing().referralEarnings : 0) + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount)
+            incoming().walletBalance >= existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount - 0.01 &&
+            incoming().walletBalance <= existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount + 0.01 &&
+            incoming().referralEarnings >= (('referralEarnings' in existing() && existing().referralEarnings != null ? existing().referralEarnings : 0) + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount - 0.01) &&
+            incoming().referralEarnings <= (('referralEarnings' in existing() && existing().referralEarnings != null ? existing().referralEarnings : 0) + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount + 0.01)
           )
         );
 
@@ -1290,7 +1294,8 @@ service cloud.firestore {
                 existsAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)) &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data.status == 'approved' &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data.txId == txId &&
-                getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance + incoming().amount
+                getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance >= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance + incoming().amount - 0.01 &&
+                getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance + incoming().amount + 0.01
               ) ||
               // Withdrawal request (must atomically hold funds in user profile and respect minWithdrawal)
               (

@@ -41,6 +41,7 @@ import {
   Eye,
   Gamepad2,
   Headphones,
+  History,
   HelpCircle,
   Image as ImageIcon,
   KeyRound,
@@ -210,6 +211,7 @@ export function AdminPanel({
     | 'settings'
   >('home');
   const [showGuide, setShowGuide] = useState(false);
+  const [historyUid, setHistoryUid] = useState<string | null>(null);
   const [allTransactions, setAllTransactions] = useState<TransactionRecord[]>([]);
   const [bioRequests, setBioRequests] = useState<BioRequest[]>([]);
   const [verificationRequests, setVerificationRequests] = useState<VerificationRequest[]>([]);
@@ -999,7 +1001,7 @@ export function AdminPanel({
       )}
 
       {section === 'users' && (
-        <AdminUsersSection players={players} allTransactions={allTransactions} />
+        <AdminUsersSection players={players} allTransactions={allTransactions} initialUid={historyUid} />
       )}
 
       {section === 'admins' && (
@@ -1066,6 +1068,7 @@ export function AdminPanel({
           transactions={allTransactions}
           players={players}
           lockedType="withdrawal"
+          onOpenHistory={(uid) => { setHistoryUid(uid); setSection('users'); }}
         />
       )}
 
@@ -1107,9 +1110,11 @@ export function AdminPanel({
 function AdminUsersSection({
   players,
   allTransactions,
+  initialUid,
 }: {
   players: UserProfile[];
   allTransactions: TransactionRecord[];
+  initialUid?: string | null;
 }) {
   const [searchUid, setSearchUid] = useState('');
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
@@ -1122,6 +1127,12 @@ function AdminUsersSection({
     text: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!initialUid) return;
+    const target = players.find((pl) => pl.uid === initialUid);
+    if (target) { setSearchUid(target.playerCode); setSelectedUid(target.uid); }
+  }, [initialUid, players]);
 
   const hasQuery = searchUid.trim().length > 0;
 
@@ -1160,7 +1171,7 @@ function AdminUsersSection({
 
   const userTransactions = useMemo(() => {
     if (!inspectedUser) return [];
-    return allTransactions.filter((t) => t.uid === inspectedUser.uid).slice(0, 10);
+    return allTransactions.filter((t) => t.uid === inspectedUser.uid).slice(0, 60);
   }, [allTransactions, inspectedUser]);
 
   const previewNewBalance = useMemo(() => {
@@ -1603,27 +1614,56 @@ function AdminUsersSection({
               </button>
             </div>
 
-            <div className="space-y-2 pt-3 border-t border-emerald-500/20">
-              <div className="text-xs font-semibold text-emerald-100/85">
-                Recent User Transactions
+            <div className="space-y-3 pt-3 border-t border-sky-400/25" id="user-history">
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <History className="w-4 h-4 text-sky-300" />
+                <span>User History — কোথা থেকে পেয়েছে, কোথায় খরচ</span>
               </div>
+              {(() => {
+                const earned = userTransactions.filter((t) => ['win_payout','promo_reward','referral_commission','deposit','refund'].includes(t.type) && t.status === 'approved').reduce((a, t) => a + t.amount, 0);
+                const spent = userTransactions.filter((t) => t.type === 'entry_fee').reduce((a, t) => a + t.amount, 0);
+                const withdrawn = userTransactions.filter((t) => t.type === 'withdrawal' && t.status === 'approved').reduce((a, t) => a + t.amount, 0);
+                return (
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30"><div className="text-[10px] text-emerald-200/70">মোট পেয়েছে</div><div className="text-emerald-300 font-black tabular-nums">৳{earned.toLocaleString()}</div></div>
+                    <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30"><div className="text-[10px] text-amber-200/70">Match Join খরচ</div><div className="text-amber-300 font-black tabular-nums">৳{spent.toLocaleString()}</div></div>
+                    <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-400/30"><div className="text-[10px] text-sky-200/70">Withdrawal</div><div className="text-sky-300 font-black tabular-nums">৳{withdrawn.toLocaleString()}</div></div>
+                  </div>
+                );
+              })()}
               {userTransactions.length === 0 ? (
-                <div className="text-xs text-emerald-200/55">No transactions yet.</div>
+                <div className="text-xs text-sky-200/60">No transactions yet.</div>
               ) : (
-                <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                  {userTransactions.map((tx) => (
-                    <div
-                      key={tx.id}
-                      className="flex items-center justify-between text-[11px] p-2 rounded glass-subpanel"
-                    >
-                      <span className="text-emerald-100/80 capitalize">
-                        {tx.type.replace('_', ' ')} · {tx.status}
-                      </span>
-                      <span className="text-white font-semibold tabular-nums">
-                        ৳{tx.amount}
-                      </span>
-                    </div>
-                  ))}
+                <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+                  {userTransactions.map((tx) => {
+                    const meta: Record<string, { label: string; plus: boolean; cls: string }> = {
+                      win_payout: { label: '🏆 Match Win Prize', plus: true, cls: 'text-emerald-300 border-emerald-400/30 bg-emerald-500/10' },
+                      promo_reward: { label: '📣 Promote & Earn Reward', plus: true, cls: 'text-sky-300 border-sky-400/30 bg-sky-500/10' },
+                      referral_commission: { label: '👥 Referral Commission', plus: true, cls: 'text-violet-300 border-violet-400/30 bg-violet-500/10' },
+                      deposit: { label: '⬇ Deposit', plus: true, cls: 'text-emerald-300 border-emerald-400/30 bg-emerald-500/10' },
+                      refund: { label: '↩ Refund', plus: true, cls: 'text-teal-300 border-teal-400/30 bg-teal-500/10' },
+                      entry_fee: { label: '🎮 Match Join Entry Fee', plus: false, cls: 'text-amber-300 border-amber-400/30 bg-amber-500/10' },
+                      withdrawal: { label: '⬆ Withdrawal', plus: false, cls: 'text-rose-300 border-rose-400/30 bg-rose-500/10' },
+                    };
+                    const m = meta[tx.type] || { label: tx.type, plus: true, cls: 'text-white border-white/20 bg-white/5' };
+                    const when = toTsMillis(tx.createdAt);
+                    return (
+                      <div key={tx.id} className={`p-3 rounded-2xl border ${m.cls}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold">{m.label}</span>
+                          <span className="font-black tabular-nums">{m.plus ? '+' : '−'}৳{tx.amount.toLocaleString()}</span>
+                        </div>
+                        <div className="mt-1 text-[10px] opacity-75 flex flex-wrap gap-x-2">
+                          <span className="uppercase">{tx.method}</span>
+                          <span>· {tx.status}</span>
+                          {when > 0 && <span>· {new Date(when).toLocaleString()}</span>}
+                          {tx.tournamentId && <span>· Match: {tx.tournamentId.slice(0, 14)}</span>}
+                          {tx.accountNumber && <span>· {tx.accountNumber}</span>}
+                        </div>
+                        {tx.adminNote && <div className="mt-0.5 text-[10px] opacity-60">{tx.adminNote}</div>}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -4133,14 +4173,28 @@ function AdminFinanceSection({
   transactions,
   players,
   lockedType,
+  onOpenHistory,
 }: {
   transactions: TransactionRecord[];
   players: UserProfile[];
   lockedType: 'deposit' | 'withdrawal';
+  onOpenHistory?: (uid: string) => void;
 }) {
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyText = async (key: string, value: string) => {
+    try { await navigator.clipboard.writeText(value); }
+    catch {
+      const ta = document.createElement('textarea');
+      ta.value = value; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); ta.remove();
+    }
+    setCopiedKey(key);
+    playSound('success');
+    window.setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 1600);
+  };
 
   const visibleTx = useMemo(() => {
     const relevant = transactions.filter((t) => t.type === lockedType);
@@ -4364,6 +4418,79 @@ function AdminFinanceSection({
       {visibleTx.length === 0 ? (
         <div className="p-8 text-center text-xs text-emerald-200/65">
           No {filter === 'pending' ? 'pending' : ''} {lockedType} requests.
+        </div>
+      ) : lockedType === 'withdrawal' ? (
+        <div className="p-3 sm:p-4 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {visibleTx.map((tx) => {
+            const user = players.find((pl) => pl.uid === tx.uid);
+            const balance = Number(user?.walletBalance ?? 0);
+            const when = toTsMillis(tx.createdAt);
+            const methodLabel = tx.method === 'bkash' ? 'bKash' : tx.method === 'nagad' ? 'Nagad' : tx.method === 'rocket' ? 'Rocket' : tx.method.toUpperCase();
+            const methodCls = tx.method === 'bkash' ? 'from-pink-500 to-rose-600' : tx.method === 'nagad' ? 'from-orange-500 to-red-600' : tx.method === 'rocket' ? 'from-violet-500 to-purple-700' : 'from-sky-500 to-blue-700';
+            return (
+              <article key={tx.id} className="withdraw-card">
+                <div className="flex items-start gap-3">
+                  {user?.photoURL ? (
+                    <img src={user.photoURL} alt="" className="w-12 h-12 rounded-2xl object-cover ring-2 ring-sky-400/70 shadow-[0_10px_24px_-8px_rgba(56,189,248,.9)]" />
+                  ) : (
+                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-700 ring-2 ring-sky-300/60 flex items-center justify-center text-white font-black text-lg shadow-[0_10px_24px_-8px_rgba(56,189,248,.9)]">{(tx.accountName || '?').trim().charAt(0).toUpperCase()}</div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-white font-black text-sm leading-tight break-words">{user?.displayName || tx.accountName}</div>
+                    <div className="text-[11px] text-sky-300 font-bold tabular-nums">ID: {tx.playerCode}{user?.ffIgn ? ` · IGN: ${user.ffIgn}` : ''}</div>
+                    <div className="text-[10px] text-sky-200/60">{when > 0 ? new Date(when).toLocaleString() : ''}</div>
+                  </div>
+                  <span className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wide border ${tx.status === 'pending' ? 'bg-amber-400/15 text-amber-300 border-amber-300/50' : tx.status === 'approved' ? 'bg-emerald-400/15 text-emerald-300 border-emerald-300/50' : 'bg-rose-500/15 text-rose-300 border-rose-400/50'}`}>{tx.status}</span>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2.5">
+                  <div className="withdraw-stat">
+                    <div className="text-[10px] text-sky-200/65 font-bold uppercase">Withdrawal Amount</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xl font-black text-white tabular-nums">৳{tx.amount.toLocaleString()}</span>
+                      <button type="button" aria-label="Copy amount" onClick={() => void copyText(`${tx.id}-amt`, String(tx.amount))} className="withdraw-copy">{copiedKey === `${tx.id}-amt` ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}</button>
+                    </div>
+                    {copiedKey === `${tx.id}-amt` && <div className="text-[10px] text-emerald-300 font-bold">Amount copied ✓</div>}
+                  </div>
+                  <div className="withdraw-stat">
+                    <div className="text-[10px] text-sky-200/65 font-bold uppercase">Current Balance</div>
+                    <div className="text-xl font-black text-sky-300 tabular-nums">৳{balance.toLocaleString()}</div>
+                    <div className="text-[10px] text-sky-200/55">wallet এ এখন আছে</div>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 withdraw-stat flex items-center gap-2.5">
+                  <span className={`shrink-0 px-2.5 py-1.5 rounded-xl bg-gradient-to-br ${methodCls} text-white text-[11px] font-black shadow-lg`}>{methodLabel}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] text-sky-200/65 font-bold uppercase">Account Number</div>
+                    <div className="text-white font-black tracking-wide tabular-nums break-all">{tx.accountNumber || '—'}</div>
+                  </div>
+                  {tx.accountNumber && (
+                    <button type="button" aria-label="Copy account number" onClick={() => void copyText(`${tx.id}-num`, tx.accountNumber || '')} className="withdraw-copy !w-10 !h-10">
+                      {copiedKey === `${tx.id}-num` ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                  )}
+                </div>
+                {copiedKey === `${tx.id}-num` && <div className="mt-1 text-[10px] text-emerald-300 font-bold text-right">Number copied ✓</div>}
+
+                <div className="mt-3 flex gap-2">
+                  <button type="button" onClick={() => onOpenHistory?.(tx.uid)} className="flex-1 min-h-[42px] rounded-xl bg-gradient-to-b from-sky-400 to-blue-700 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-[0_5px_0_#172554,0_14px_28px_-10px_rgba(37,99,235,.95)] active:translate-y-[2px] cursor-pointer">
+                    <History className="w-4 h-4" /> History
+                  </button>
+                  {tx.status === 'pending' && (
+                    <>
+                      <button type="button" disabled={processingId === tx.id} onClick={() => handleDecision(tx, 'approved')} className="flex-1 min-h-[42px] rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-[0_5px_0_#064e3b,0_14px_28px_-10px_rgba(16,185,129,.95)] active:translate-y-[2px] disabled:opacity-50 cursor-pointer">
+                        <CheckCircle2 className="w-4 h-4" /> Approve
+                      </button>
+                      <button type="button" disabled={processingId === tx.id} onClick={() => handleDecision(tx, 'rejected')} className="flex-1 min-h-[42px] rounded-xl bg-gradient-to-b from-rose-500 to-red-700 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-[0_5px_0_#4c0519,0_14px_28px_-10px_rgba(244,63,94,.95)] active:translate-y-[2px] disabled:opacity-50 cursor-pointer">
+                        <XCircle className="w-4 h-4" /> Reject
+                      </button>
+                    </>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       ) : (
         <div className="overflow-x-auto">

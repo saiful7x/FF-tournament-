@@ -1253,3 +1253,16 @@
 }
 .admin-next-match::after{content:"";position:absolute;inset:0;background:radial-gradient(320px 120px at 85% -20%,rgba(125,211,252,.55),transparent 65%);pointer-events:none}
 @media (hover:hover){ .admin-navy .glass-panel:hover{ transform:translateY(-2px) rotateX(.6deg); } }
+
+/* Premium withdrawal cards */
+.withdraw-card{position:relative;overflow:hidden;border-radius:22px;padding:14px;color:#eff6ff;
+ background:linear-gradient(155deg,rgba(23,58,120,.95),rgba(3,14,38,.98) 58%,rgba(2,8,28,.99));
+ border:1px solid rgba(125,211,252,.55);
+ box-shadow:0 28px 56px -20px rgba(0,0,0,.9),0 14px 38px -14px rgba(14,165,233,.75),inset 0 1px 0 rgba(224,242,254,.35),inset 0 -20px 34px -22px rgba(56,189,248,.75);
+ transform:translateZ(0);transition:transform .18s ease,box-shadow .18s ease}
+.withdraw-card::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(340px 140px at 88% -25%,rgba(125,211,252,.5),transparent 65%),linear-gradient(115deg,rgba(255,255,255,.09),transparent 42%)}
+.withdraw-card>*{position:relative}
+@media(hover:hover){.withdraw-card:hover{transform:translateY(-3px) rotateX(1deg);box-shadow:0 34px 64px -20px rgba(0,0,0,.92),0 20px 46px -14px rgba(14,165,233,.9),inset 0 1px 0 rgba(224,242,254,.4)}}
+.withdraw-stat{border-radius:16px;padding:10px 12px;background:linear-gradient(160deg,rgba(8,32,72,.9),rgba(2,10,30,.94));border:1px solid rgba(56,189,248,.32);box-shadow:inset 0 3px 10px rgba(0,0,0,.6),inset 0 -1px 0 rgba(125,211,252,.28),0 8px 20px -12px rgba(14,165,233,.8)}
+.withdraw-copy{width:30px;height:30px;flex-shrink:0;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;color:#bae6fd;background:linear-gradient(180deg,rgba(56,189,248,.35),rgba(37,99,235,.35));border:1px solid rgba(125,211,252,.6);box-shadow:0 4px 0 rgba(23,37,84,.9),0 10px 20px -8px rgba(56,189,248,.9),inset 0 1px 0 rgba(255,255,255,.45);cursor:pointer}
+.withdraw-copy:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(23,37,84,.9)}

@@ -75,6 +75,7 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { useBackHandler } from '../lib/backNavigation';
 import {
+  auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
   db,
   generatePlayerCode,
@@ -4051,6 +4052,7 @@ function AdminFinanceSection({
 }) {
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const visibleTx = useMemo(() => {
     const relevant = transactions.filter((t) => t.type === lockedType);
@@ -4063,6 +4065,7 @@ function AdminFinanceSection({
     tx: TransactionRecord,
     decision: 'approved' | 'rejected'
   ) => {
+    setActionError(null);
     setProcessingId(tx.id);
     try {
       const batch = writeBatch(db);
@@ -4181,7 +4184,28 @@ function AdminFinanceSection({
 
       await batch.commit();
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `transactions/${tx.id}`);
+      console.error('Transaction decision error:', err);
+      const e = err as { code?: string; message?: string };
+      const code = e?.code || 'unknown';
+      const msg = String(e?.message || '').replace(/\s+/g, ' ').slice(0, 180);
+      const u = auth.currentUser;
+      const diag = [
+        `code=${code}`,
+        `op=${tx.type}/${decision}`,
+        `id=${tx.id}`,
+        `m=${tx.method}`,
+        `amt=${tx.amount}`,
+        `em=${u?.email || 'none'}`,
+        `ev=${String(Boolean(u?.emailVerified))}`,
+        `uid=${u?.uid ? u.uid.slice(0, 6) : 'none'}`,
+        msg ? `msg=${msg}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      setActionError(
+        `${tx.type === 'deposit' ? 'Deposit' : 'Withdrawal'} ${decision} ব্যর্থ হয়েছে। [${diag}]`
+      );
+      playSound('error');
     } finally {
       setProcessingId(null);
     }
@@ -4218,6 +4242,13 @@ function AdminFinanceSection({
           </button>
         </div>
       </div>
+
+      {actionError && (
+        <div className="mx-4 mt-4 p-3.5 rounded-xl border bg-rose-950/60 border-rose-400/40 text-rose-200 text-xs flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">{actionError}</span>
+        </div>
+      )}
 
       {visibleTx.length === 0 ? (
         <div className="p-8 text-center text-xs text-emerald-200/65">

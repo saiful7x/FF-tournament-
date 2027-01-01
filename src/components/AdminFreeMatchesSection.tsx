@@ -6,7 +6,7 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { CheckCircle2, Coins, Gift, Plus, Trash2 } from 'lucide-react';
-import { db, generateSafeId } from '../lib/firebase';
+import { auth, db, generateSafeId } from '../lib/firebase';
 import { playSound } from '../lib/sound';
 import {
   AppConfig,
@@ -129,7 +129,25 @@ export function AdminFreeMatchesSection({
       });
     } catch (err) {
       console.error('Create free match error:', err);
-      setFeedback({ type: 'err', text: 'ম্যাচ তৈরি করা যায়নি। আবার চেষ্টা করুন।' });
+      const e = err as { code?: string; message?: string };
+      const code = e?.code || 'unknown';
+      const msg = String(e?.message || '').replace(/\s+/g, ' ').slice(0, 180);
+      const u = auth.currentUser;
+      const diag = [
+        `code=${code}`,
+        `em=${u?.email || 'none'}`,
+        `ev=${String(Boolean(u?.emailVerified))}`,
+        `um=${u ? (u.uid === currentProfile.uid ? '1' : '0') : 'none'}`,
+        `m=${mode}/${pov}/${entryCurrency}`,
+        `t=${cleanTitle.length}/map=${(mapName.trim().slice(0, 40) || 'Bermuda').length}/s=${cleanSlots}/sc=${schedLabel.slice(0, 40).length}`,
+        msg ? `msg=${msg}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      setFeedback({
+        type: 'err',
+        text: `ম্যাচ তৈরি করা যায়নি। [${diag}]`,
+      });
       playSound('error');
     } finally {
       setBusy(false);
@@ -141,8 +159,14 @@ export function AdminFreeMatchesSection({
       await deleteDoc(doc(db, 'tournaments', id));
       playSound('click');
       setFeedback({ type: 'ok', text: 'ম্যাচটি ডিলিট করা হয়েছে।' });
-    } catch {
-      setFeedback({ type: 'err', text: 'ডিলিট করা যায়নি।' });
+    } catch (err) {
+      const e = err as { code?: string; message?: string };
+      const code = e?.code || 'unknown';
+      const msg = String(e?.message || '').replace(/\s+/g, ' ').slice(0, 140);
+      setFeedback({
+        type: 'err',
+        text: `ডিলিট করা যায়নি। [code=${code}${msg ? ` | msg=${msg}` : ''}]`,
+      });
     }
   };
 
@@ -168,7 +192,7 @@ export function AdminFreeMatchesSection({
           }`}
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback.text}</span>
+          <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">{feedback.text}</span>
         </div>
       )}
 

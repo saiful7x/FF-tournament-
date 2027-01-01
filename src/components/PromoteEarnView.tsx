@@ -173,53 +173,53 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
     'rounded-2xl bg-gradient-to-b from-[#0d1b33]/95 to-[#081426]/95 border border-sky-500/25 shadow-[0_16px_40px_-18px_rgba(14,165,233,0.45)]';
 
   return (
-    <div className="max-w-lg mx-auto -mx-1 sm:mx-auto space-y-4 pb-8 px-1 text-white promote-navy rounded-[28px] bg-[#020617] bg-[radial-gradient(600px_320px_at_90%_-5%,rgba(37,99,235,0.35),transparent_60%),radial-gradient(500px_300px_at_-10%_25%,rgba(14,165,233,0.18),transparent_60%)]">
+    <div className="w-full max-w-lg mx-auto space-y-4 pb-8 px-3 overflow-x-hidden text-white promote-navy rounded-[28px] bg-[#020617] bg-[radial-gradient(600px_320px_at_90%_-5%,rgba(37,99,235,0.35),transparent_60%),radial-gradient(500px_300px_at_-10%_25%,rgba(14,165,233,0.18),transparent_60%)]">
       <section className="relative pt-2 pb-1 overflow-hidden">
         <div className="flex items-center gap-2 text-sky-400 text-[11px] font-extrabold tracking-[0.22em]">
           <span className="w-6 h-px bg-sky-400" /> CREATOR REWARDS
         </div>
-        <h1 className="mt-1 text-[42px] leading-[0.95] font-black italic tracking-tight drop-shadow-[0_6px_24px_rgba(37,99,235,0.45)]">
+        <h1 className="relative z-10 mt-1 text-[clamp(28px,8.5vw,42px)] leading-[1.02] font-black italic tracking-tight whitespace-nowrap drop-shadow-[0_6px_24px_rgba(37,99,235,0.45)]">
           PROMOTE <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-blue-600">&amp; EARN</span>
         </h1>
-        <p className="mt-2 text-[13px] text-white/70 leading-relaxed max-w-[270px]">
+        <p className="mt-2 text-[13px] text-white/70 leading-relaxed max-w-[62%] relative z-10">
           Submit your content, grow the community &amp; get rewarded.
         </p>
-        <div aria-hidden="true" className="absolute right-0 top-0 w-28 h-28 pointer-events-none">
+        <div aria-hidden="true" className="absolute right-0 top-2 w-20 h-20 opacity-70 pointer-events-none">
           <div className="absolute inset-2 rounded-[28px] rotate-12 bg-gradient-to-br from-blue-600/50 to-sky-400/10 border border-sky-400/40 shadow-[0_0_40px_rgba(37,99,235,0.55)]" />
-          <Trophy className="absolute inset-0 m-auto w-16 h-16 text-amber-300 drop-shadow-[0_0_18px_rgba(251,191,36,0.8)]" />
+          <Trophy className="absolute inset-0 m-auto w-11 h-11 text-amber-300 drop-shadow-[0_0_18px_rgba(251,191,36,0.8)]" />
           <span className="absolute -top-1 left-2 w-8 h-8 rounded-xl bg-blue-600 border border-sky-300/60 flex items-center justify-center rotate-[-10deg] shadow-lg"><Video className="w-4 h-4 text-white" /></span>
           <Heart className="absolute bottom-2 right-1 w-5 h-5 text-pink-400 fill-pink-400/60" />
         </div>
       </section>
 
-      <section className={`${cardCls} p-5 space-y-4 relative overflow-hidden`}>
-        <div className="flex items-start gap-3">
+      <section className={`${cardCls} p-4 space-y-4 relative overflow-hidden`}>
+        <div className="flex items-start gap-3 flex-wrap">
           <span className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-600 to-sky-400 border border-sky-300/60 shadow-[0_0_24px_rgba(37,99,235,0.7)] flex items-center justify-center shrink-0">
             <Gift className="w-6 h-6 text-white" />
           </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[17px] font-extrabold leading-tight">Creator Rewards Program</h2>
+          <div className="min-w-[170px] flex-1">
+            <h2 className="text-[16px] font-extrabold leading-snug">Creator Rewards Program</h2>
             <p className="text-xs text-white/65 leading-relaxed mt-0.5">Earn TK by promoting FF TOUR on your social platforms.</p>
           </div>
           <span className="px-2.5 py-1.5 rounded-lg bg-amber-400/10 border border-amber-400/60 text-[10px] font-extrabold text-amber-300 whitespace-nowrap inline-flex items-center gap-1 shrink-0">
             <Trophy className="w-3.5 h-3.5" /> UP TO {PROMO_MAX_REWARD} TK
           </span>
         </div>
-        <div className="grid grid-cols-3 divide-x divide-white/10 text-center pt-1">
+        <div className="grid grid-cols-3 divide-x divide-white/10 text-center pt-1 min-w-0">
           <div className="px-1 space-y-1">
             <Coins className="w-5 h-5 mx-auto text-sky-400" />
             <div className="text-[11px] text-white/60">Earned</div>
-            <div className="text-xl font-extrabold tabular-nums">{earned.toLocaleString()} <span className="text-[11px] font-bold">TK</span></div>
+            <div className="text-[17px] font-extrabold tabular-nums break-words leading-tight">{earned.toLocaleString()} <span className="text-[11px] font-bold">TK</span></div>
           </div>
           <div className="px-1 space-y-1">
             <CheckCircle2 className="w-5 h-5 mx-auto text-emerald-400" />
             <div className="text-[11px] text-white/60">Approved</div>
-            <div className="text-xl font-extrabold tabular-nums">{approvedCount}</div>
+            <div className="text-[17px] font-extrabold tabular-nums break-words leading-tight">{approvedCount}</div>
           </div>
           <div className="px-1 space-y-1">
             <BadgeCheck className="w-5 h-5 mx-auto text-sky-300" />
-            <div className="text-[11px] text-white/60">Today&apos;s Used</div>
-            <div className="text-xl font-extrabold tabular-nums">{todayUsed}/{PROMO_DAILY_LIMIT}</div>
+            <div className="text-[11px] text-white/60">Today Used</div>
+            <div className="text-[17px] font-extrabold tabular-nums break-words leading-tight">{todayUsed}/{PROMO_DAILY_LIMIT}</div>
           </div>
         </div>
       </section>

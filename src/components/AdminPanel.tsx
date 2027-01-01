@@ -1848,6 +1848,8 @@ function AdminMatchesSection({
     }
   };
 
+  const [matchView, setMatchView] = useState<'list' | 'add' | 'detail'>('list');
+  const [editOpen, setEditOpen] = useState(false);
   const [matchSearch, setMatchSearch] = useState('');
   const [matchStatusFilter, setMatchStatusFilter] = useState<'all' | 'room' | 'payment' | 'done'>('all');
   const isRoomPending = (t: Tournament) => t.status === 'upcoming'; // room publish flips status to live
@@ -2116,7 +2118,7 @@ function AdminMatchesSection({
       setMatchNumber('');
       setSelectedMatchId(id);
       setStatusError(null);
-      setStatusFeedback('New tournament created and announced to all players.');
+      setStatusFeedback('New tournament created and announced to all players.'); setMatchView('list');
     } catch (err) {
       setStatusError(
         err instanceof Error ? err.message : 'Unable to create match. Check fields and try again.'
@@ -2299,91 +2301,8 @@ function AdminMatchesSection({
         </div>
       )}
 
-      {/* Saved Reusable Default Match Rules Manager */}
-      <div className="p-5 rounded-2xl glass-panel space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setRuleEditorOpen((v) => !v)}
-            className="flex items-center gap-2 text-sm font-bold text-white cursor-pointer"
-          >
-            <ScrollText className="w-4 h-4 text-amber-300 shrink-0" />
-            <span>Saved Default Match Rules</span>
-            <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-[10px] font-bold text-amber-300 tabular-nums">
-              {savedRulesCount}/{Object.keys(SUB_MODE_META).length} saved
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRuleEditorOpen((v) => !v)}
-            className="px-3 py-1.5 rounded-lg glass-subpanel border border-emerald-500/25 text-[11px] font-semibold text-emerald-300 hover:text-white cursor-pointer"
-          >
-            {ruleEditorOpen ? 'Hide Editor' : 'Manage Saved Rules'}
-          </button>
-        </div>
-
-        {ruleEditorOpen && (
-          <div className="space-y-3 pt-1">
-            <p className="text-[11px] text-emerald-100/75 leading-relaxed">
-              Save reusable rules once per match type. When creating a new match, rules auto-fill from here — and you can still edit or override rules for any individual match.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <label className="block space-y-1">
-                <span className="text-emerald-100/80">Select Match Type / Sub-Mode</span>
-                <select
-                  value={ruleEditorSubMode}
-                  onChange={(e) => setRuleEditorSubMode(e.target.value as TournamentSubMode)}
-                  className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-white focus:outline-none focus:border-emerald-400"
-                >
-                  {(Object.keys(SUB_MODE_META) as TournamentSubMode[]).map((key) => (
-                    <option key={key} value={key}>
-                      {SUB_MODE_META[key].label}
-                      {savedDefaultRules[key] ? ' ✓' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="sm:col-span-2 flex items-end gap-2">
-                <button
-                  type="button"
-                  disabled={savingDefaultRule}
-                  onClick={() => void persistDefaultMatchRule(ruleEditorSubMode, ruleEditorText)}
-                  className="min-h-[38px] px-4 py-2 rounded-lg bg-amber-400 text-[#040807] text-xs font-extrabold hover:bg-amber-300 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>
-                    {savingDefaultRule
-                      ? 'Saving...'
-                      : `Save Default for ${SUB_MODE_META[ruleEditorSubMode].label}`}
-                  </span>
-                </button>
-                {savedDefaultRules[ruleEditorSubMode] && (
-                  <button
-                    type="button"
-                    disabled={savingDefaultRule}
-                    onClick={() => {
-                      setRuleEditorText('');
-                      void persistDefaultMatchRule(ruleEditorSubMode, '');
-                    }}
-                    className="min-h-[38px] px-3 py-2 rounded-lg border border-rose-500/35 text-rose-300 text-xs font-semibold hover:bg-rose-500/10 cursor-pointer disabled:opacity-50"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
-            <textarea
-              rows={4}
-              maxLength={1000}
-              value={ruleEditorText}
-              onChange={(e) => setRuleEditorText(e.target.value)}
-              placeholder={`Enter reusable default rules for ${SUB_MODE_META[ruleEditorSubMode].label}...`}
-              className="w-full px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white leading-relaxed focus:outline-none focus:border-emerald-400"
-            />
-          </div>
-        )}
-      </div>
-
+      {matchView === 'add' && (<>
+      <button type="button" onClick={() => setMatchView('list')} className="px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-400/40 text-xs font-extrabold text-sky-200 cursor-pointer">← Back to Matches</button>
       <form
         onSubmit={handleCreateMatch}
         className="p-5 rounded-2xl glass-panel space-y-4"
@@ -2778,9 +2697,12 @@ function AdminMatchesSection({
           </button>
         </div>
       </form>
+      </>)}
 
-      {(() => { const next = [...tournaments].filter((t) => t.status === 'upcoming' || t.status === 'live').sort((a,b)=>String(a.startsAtIso||a.scheduledAt).localeCompare(String(b.startsAtIso||b.scheduledAt)))[0]; return next ? (
-        <button type="button" onClick={() => setSelectedMatchId(next.id)} className="admin-next-match w-full text-left cursor-pointer">
+      {matchView !== 'add' && (<>
+      {matchView === 'list' && (<div className="flex items-center justify-between gap-2"><div className="text-sm font-black text-white">Matches</div><button type="button" onClick={() => setMatchView('add')} className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 text-xs font-extrabold text-white cursor-pointer shadow-[0_10px_24px_-10px_rgba(14,165,233,.9)]">+ Add Match</button></div>)}
+      {(() => { const next = [...tournaments].filter((t) => t.status === 'upcoming' || t.status === 'live').sort((a,b)=>String(a.startsAtIso||a.scheduledAt).localeCompare(String(b.startsAtIso||b.scheduledAt)))[0]; return next && matchView === 'list' ? (
+        <button type="button" onClick={() => { setSelectedMatchId(next.id); setMatchView('detail'); }} className="admin-next-match w-full text-left cursor-pointer">
           <div className="relative z-10 flex items-center justify-between gap-3">
             <div className="min-w-0"><div className="text-[10px] font-black tracking-[0.22em] text-sky-200">NEXT MATCH</div>
             <div className="font-black text-base truncate">{next.title}</div>
@@ -2789,8 +2711,8 @@ function AdminMatchesSection({
             <span className="shrink-0 px-3 py-2 rounded-xl bg-white/15 border border-sky-200/50 text-[11px] font-black">{next.status === 'live' ? 'LIVE' : 'ROOM PENDING'}</span>
           </div>
         </button>) : null; })()}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-4 rounded-2xl glass-panel p-4 space-y-2.5 max-h-[680px] overflow-y-auto">
+      <div className="space-y-4">
+        {matchView === 'list' && (<div className="rounded-2xl glass-panel p-3 space-y-2.5">
           <div className="text-xs font-semibold text-emerald-200/80 px-1 pb-2 border-b border-emerald-500/20 flex items-center justify-between">
             <span>All Matches ({tournaments.length})</span>
             <span className="text-[11px] text-emerald-400/80 tabular-nums">
@@ -2824,7 +2746,7 @@ function AdminMatchesSection({
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setSelectedMatchId(t.id)}
+                onClick={() => { setSelectedMatchId(t.id); setEditOpen(false); setMatchView('detail'); }}
                 className={`w-full text-left p-2.5 rounded-xl border text-xs transition-all cursor-pointer ${
                   selectedMatch?.id === t.id
                     ? 'bg-emerald-500/20 border-emerald-400/60 text-white'
@@ -2843,9 +2765,9 @@ function AdminMatchesSection({
               </button>
             ))
           )}
-        </div>
-
-        <div className="lg:col-span-8 rounded-2xl glass-panel p-5 space-y-6">
+        </div>)}
+        {matchView === 'detail' && (<div className="rounded-2xl glass-panel p-4 space-y-5">
+          <button type="button" onClick={() => setMatchView('list')} className="px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-400/40 text-xs font-extrabold text-sky-200 cursor-pointer">← Back to Matches</button>
           {selectedMatch ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-emerald-500/20">
@@ -2915,7 +2837,9 @@ function AdminMatchesSection({
                 </div>
               )}
 
-              {/* Edit Existing / Default Match Cover, 1st/2nd/3rd Prizes, Countdown & Rules */}
+              <button type="button" onClick={() => setEditOpen((v) => !v)} className="w-full px-4 py-3 rounded-2xl bg-sky-500/12 border border-sky-400/35 text-xs font-extrabold text-sky-200 cursor-pointer">{editOpen ? 'Hide Edit Match' : '✏️ Edit Match (Cover, Prize, Time, Rules)'}</button>
+              {editOpen && (<>
+              {/* Edit Existing Match */}
               <form
                 onSubmit={handleSaveMatchDetails}
                 className="p-4 rounded-xl glass-subpanel space-y-3 text-xs border border-emerald-500/25"
@@ -3214,6 +3138,7 @@ function AdminMatchesSection({
                 </div>
               </form>
 
+              </>)}
               <form
                 onSubmit={handlePublishRoomCredentials}
                 className="p-4 rounded-xl glass-subpanel space-y-3"
@@ -3325,11 +3250,12 @@ function AdminMatchesSection({
             </>
           ) : (
             <div className="text-xs text-emerald-200/65">
-              Create a tournament above to begin managing lobbies.
+              Kono match nai. + Add Match diye notun match add kro.
             </div>
           )}
-        </div>
+        </div>)}
       </div>
+      </>)}
     </div>
   );
 }
@@ -3995,33 +3921,12 @@ function AdminMatchPaymentSection({
                   </label>
                   <button
                     type="button"
-                    disabled={registrations.length === 0 || completingAll || refundingAll}
-                    onClick={handleAutoCalcPrizes}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg glass-subpanel border border-emerald-400/35 text-xs font-semibold text-emerald-300 hover:text-white cursor-pointer disabled:opacity-50"
-                  >
-                    Auto-Calc Kills &amp; Rank
-                  </button>
-                  <button
-                    type="button"
                     disabled={completingAll || refundingAll}
                     onClick={() => setConfirmRefundOpen((v) => !v)}
                     className="min-h-[40px] px-3.5 py-2 rounded-lg bg-rose-500/20 border border-rose-400/55 text-rose-200 text-xs font-bold hover:bg-rose-500/30 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Refund All</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={completingAll || refundingAll}
-                    onClick={handleCompleteAndDistributeAll}
-                    className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-500 text-[#040807] text-xs font-bold hover:bg-emerald-400 transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-[0_0_20px_rgba(16,185,129,0.28)]"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>
-                      {completingAll
-                        ? 'Completing & Paying...'
-                        : 'Complete Match & Send All Prizes'}
-                    </span>
                   </button>
                 </div>
               </div>

@@ -986,7 +986,7 @@ export function TournamentsView({
                 const isMatchStarted = hasMatchStarted(t, nowMs);
                 const isCoinMatch = t.entryCurrency === 'coin';
                 const coinFee = Math.max(0, Math.round(Number(t.entryCoinFee || 0)));
-                const isFreeMatch = !isCoinMatch && t.entryFee === 0;
+                const isFreeMatch = !isCoinMatch && Math.max(0, Number(t.entryFee || 0)) === 0;
                 const thumbSrc = sanitizeDisplayImageUrl(t.imageUrl, subMeta.imageUrl);
 
                 return (
@@ -1410,11 +1410,13 @@ function MatchInteractionOverlay({
   const matchNumber = getTournamentMatchNumber(tournament);
   const isCoinMatch = tournament.entryCurrency === 'coin';
   const coinFee = Math.max(0, Math.round(Number(tournament.entryCoinFee || 0)));
-  const isFreeMatch = !isCoinMatch && tournament.entryFee === 0;
+  const entryFeeNum = Math.max(0, Number(tournament.entryFee || 0));
+  const walletBalanceNum = Math.max(0, Number(profile.walletBalance || 0));
+  const isFreeMatch = !isCoinMatch && entryFeeNum === 0;
   const userCoins = Math.max(0, Math.round(Number(profile.coins || 0)));
   const hasEnoughJoinBalance = isCoinMatch
     ? userCoins >= coinFee
-    : profile.walletBalance >= tournament.entryFee;
+    : isFreeMatch || walletBalanceNum >= entryFeeNum;
 
   const myRegistration = useMemo(
     () => registrations.find((r) => r.uid === profile.uid) || null,
@@ -1611,9 +1613,21 @@ function MatchInteractionOverlay({
       const regRef = doc(db, 'tournaments', tournament.id, 'registrations', profile.uid);
 
       const nextBalance = isCoinMatch
-        ? profile.walletBalance
-        : Number((profile.walletBalance - tournament.entryFee).toFixed(2));
+        ? walletBalanceNum
+        : isFreeMatch
+          ? walletBalanceNum
+          : Number((walletBalanceNum - entryFeeNum).toFixed(2));
       const nextCoins = isCoinMatch ? Math.max(0, userCoins - coinFee) : userCoins;
+      const safePlayerCode =
+        (profile.playerCode || 'FF-0000')
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9-]/g, '')
+          .slice(0, 20) || 'FF-0000';
+      const safeAccountName = (profile.displayName || 'Player').trim().slice(0, 50) || 'Player';
+      const safeFfIgn = ffIgn.trim().slice(0, 40) || 'Player';
+      const safeFfUid = ffUid.trim().slice(0, 30) || '0';
+      const safePartnerIgn = partnerIgn.trim().slice(0, 40);
       const activeIdSet = new Set(
         tournaments
           .filter((t) => t.status === 'upcoming' || t.status === 'live')
@@ -1641,21 +1655,21 @@ function MatchInteractionOverlay({
         slotNumber: selectedSlot,
         tournamentId: tournament.id,
         uid: profile.uid,
-        playerCode: profile.playerCode,
-        ffIgn: ffIgn.trim(),
+        playerCode: safePlayerCode,
+        ffIgn: safeFfIgn,
         bookedAt: serverTimestamp(),
       });
 
       batch.set(regRef, {
         tournamentId: tournament.id,
         uid: profile.uid,
-        playerCode: profile.playerCode,
-        accountName: profile.displayName,
-        ffIgn: ffIgn.trim(),
-        ffUid: ffUid.trim(),
-        partnerIgn: partnerIgn.trim(),
+        playerCode: safePlayerCode,
+        accountName: safeAccountName,
+        ffIgn: safeFfIgn,
+        ffUid: safeFfUid,
+        partnerIgn: safePartnerIgn,
         slotNumber: selectedSlot,
-        entryPaid: isCoinMatch ? 0 : tournament.entryFee,
+        entryPaid: isCoinMatch ? 0 : entryFeeNum,
         placement: 0,
         kills: 0,
         prizeWon: 0,
@@ -1664,19 +1678,19 @@ function MatchInteractionOverlay({
         updatedAt: serverTimestamp(),
       });
 
-      if (!isCoinMatch && tournament.entryFee > 0) {
+      if (!isCoinMatch && entryFeeNum > 0) {
         const txId = generateSafeId('tx');
         batch.set(doc(db, 'transactions', txId), {
           id: txId,
           uid: profile.uid,
-          playerCode: profile.playerCode,
-          accountName: profile.displayName,
+          playerCode: safePlayerCode,
+          accountName: safeAccountName,
           type: 'entry_fee',
-          amount: tournament.entryFee,
+          amount: entryFeeNum,
           method: 'wallet',
           tournamentId: tournament.id,
           status: 'approved',
-          adminNote: `Slot #${selectedSlot} · ${tournament.title}`,
+          adminNote: `Slot #${selectedSlot} · ${tournament.title}`.slice(0, 200),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1714,11 +1728,20 @@ function MatchInteractionOverlay({
       onSwitchMode('room');
     } catch (err) {
       playSound('error');
-      handleFirestoreError(
-        err,
-        OperationType.WRITE,
-        `tournaments/${tournament.id}/registrations/${profile.uid}`
-      );
+      const code =
+        err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+          ? (err as { code: string }).code
+          : 'error';
+      console.error('Tournament join error:', err, {
+        tournamentId: tournament.id,
+        uid: profile.uid,
+        slot: selectedSlot,
+        entryFeeNum,
+        walletBalanceNum,
+        isFreeMatch,
+        isCoinMatch,
+      });
+      setJoinError(`ম্যাচে জয়েন করা যায়নি (${code})। অনুগ্রহ করে আবার চেষ্টা করুন।`);
     } finally {
       setJoining(false);
     }
@@ -2496,7 +2519,7 @@ function MatchInteractionOverlay({
               <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
               <div className="flex-1 space-y-1.5">
                 <div>{joinError}</div>
-                {!isCoinMatch && profile.walletBalance < tournament.entryFee && (
+                {!isCoinMatch && !isFreeMatch && walletBalanceNum < entryFeeNum && (
                   <button
                     type="button"
                     onClick={onNavigateDeposit}
@@ -2658,7 +2681,7 @@ function MatchInteractionOverlay({
                   </div>
                 </div>
 
-                {!isCoinMatch && profile.walletBalance < tournament.entryFee && (
+                {!isCoinMatch && !isFreeMatch && walletBalanceNum < entryFeeNum && (
                   <button
                     type="button"
                     onClick={onNavigateDeposit}

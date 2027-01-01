@@ -166,11 +166,17 @@ function diagnoseDepositUserDoc(data: Record<string, unknown> | undefined): stri
   ) {
     return `invalid-verifiedType:${String(data.verifiedType).slice(0, 16)}`;
   }
-  if (Array.isArray(data.activeMatchIds) && data.activeMatchIds.length > 20) {
-    return 'activeMatchIds>20';
+  if (Array.isArray(data.activeMatchIds)) {
+    if (data.activeMatchIds.length > 20) return 'activeMatchIds>20';
+    if (data.activeMatchIds.length > 0 && (typeof data.activeMatchIds[0] !== 'string' || data.activeMatchIds[0].length > 128)) {
+      return 'bad-activeMatchId0';
+    }
   }
-  if (Array.isArray(data.unlockedFrames) && data.unlockedFrames.length > 20) {
-    return 'unlockedFrames>20';
+  if (Array.isArray(data.unlockedFrames)) {
+    if (data.unlockedFrames.length > 20) return 'unlockedFrames>20';
+    if (data.unlockedFrames.length > 0 && (typeof data.unlockedFrames[0] !== 'string' || data.unlockedFrames[0].length > 30)) {
+      return 'bad-frame0';
+    }
   }
   if (
     data.equippedFrame !== undefined &&
@@ -191,10 +197,23 @@ function diagnoseDepositUserDoc(data: Record<string, unknown> | undefined): stri
       return `invalid-${numField}`;
     }
   }
-  for (const optStr of ['ffIgn', 'ffUid', 'blockReason', 'referredByUid', 'referredByCode', 'pendingDepositTxId', 'weekKey', 'monthKey', 'lastMatchId', 'lastTxId'] as const) {
+  const maxStrLens: Record<string, number> = {
+    ffIgn: 40,
+    ffUid: 30,
+    blockReason: 200,
+    referredByUid: 128,
+    referredByCode: 20,
+    pendingDepositTxId: 128,
+    weekKey: 12,
+    monthKey: 10,
+    lastMatchId: 128,
+    lastTxId: 128,
+  };
+  for (const [optStr, maxLen] of Object.entries(maxStrLens)) {
     const val = data[optStr];
-    if (val !== undefined && val !== null && typeof val !== 'string') {
-      return `non-str:${optStr}`;
+    if (val !== undefined && val !== null) {
+      if (typeof val !== 'string') return `non-str:${optStr}`;
+      if (val.length > maxLen) return `len>${maxLen}:${optStr}`;
     }
   }
   for (const optNum of ['referralEarnings', 'weeklyEarned', 'weeklyMatches', 'monthlyEarned', 'monthlyMatches', 'coins'] as const) {
@@ -208,6 +227,13 @@ function diagnoseDepositUserDoc(data: Record<string, unknown> | undefined): stri
     if (val !== undefined && val !== null && typeof val !== 'boolean') {
       return `non-bool:${optBool}`;
     }
+  }
+  const isFsTimestamp = (v: unknown) =>
+    Boolean(v && typeof v === 'object' && typeof (v as { toMillis?: unknown }).toMillis === 'function');
+  if (!isFsTimestamp(data.createdAt)) return 'bad-createdAt';
+  if (!isFsTimestamp(data.updatedAt)) return 'bad-updatedAt';
+  if (data.lastActiveAt !== undefined && data.lastActiveAt !== null && !isFsTimestamp(data.lastActiveAt)) {
+    return 'bad-lastActiveAt';
   }
   if (typeof data.uid !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(data.uid)) {
     return 'invalid-uid';
@@ -238,6 +264,7 @@ function diagnoseGatewayReceiptDoc(data: Record<string, unknown> | null): string
   }
   if (data.claimed === true) return 'receipt-already-claimed';
   if (typeof data.claimed !== 'boolean') return 'rec-bad-claimed';
+  if (typeof (data.createdAt as { toMillis?: unknown })?.toMillis !== 'function') return 'rec-bad-createdAt';
   return null;
 }
 

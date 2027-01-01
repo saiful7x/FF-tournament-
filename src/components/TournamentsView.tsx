@@ -2077,14 +2077,26 @@ function MatchInteractionOverlay({
 
   /* -------------------- 1. PRIZES BOTTOM SHEET -------------------- */
   if (modeType === 'prizes') {
+    const prizeAmount = (raw?: string) => {
+      const n = Number(String(raw || '').replace(/[^0-9.]/g, ''));
+      return Number.isFinite(n) ? n : 0;
+    };
+    // Only show positions that actually have a prize set (e.g. only 1st set -> only 1st shown).
     const prizeRows = [
-      { rank: '1', label: '1st Winner', val: tournament.prize1st || '—', tint: 'text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/20 border-amber-300 dark:border-amber-400/40' },
-      { rank: '2', label: '2nd Position', val: tournament.prize2nd || '—', tint: 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-white/10 border-slate-300 dark:border-white/25' },
-      { rank: '3', label: '3rd Position', val: tournament.prize3rd || '—', tint: 'text-orange-700 dark:text-orange-300 bg-orange-100 dark:bg-orange-500/15 border-orange-300 dark:border-orange-400/35' },
-      { rank: '4', label: '4th Position', val: tournament.prize4th || '—', tint: 'text-sky-700 dark:text-sky-300 bg-sky-100 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/35' },
-      { rank: '5', label: '5th Position', val: tournament.prize5th || '—', tint: 'text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-400/35' },
-      { rank: 'skull', label: 'Per Kill', val: `${tournament.perKillPrize} TK`, tint: 'text-rose-700 dark:text-rose-300 bg-rose-100 dark:bg-rose-500/15 border-rose-300 dark:border-rose-400/35' },
-    ];
+      { rank: '1', label: '1st Winner', val: tournament.prize1st || '', tint: 'text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/20 border-amber-300 dark:border-amber-400/40' },
+      { rank: '2', label: '2nd Position', val: tournament.prize2nd || '', tint: 'text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-white/10 border-slate-300 dark:border-white/25' },
+      { rank: '3', label: '3rd Position', val: tournament.prize3rd || '', tint: 'text-orange-700 dark:text-orange-300 bg-orange-100 dark:bg-orange-500/15 border-orange-300 dark:border-orange-400/35' },
+      { rank: '4', label: '4th Position', val: tournament.prize4th || '', tint: 'text-sky-700 dark:text-sky-300 bg-sky-100 dark:bg-sky-500/15 border-sky-300 dark:border-sky-400/35' },
+      { rank: '5', label: '5th Position', val: tournament.prize5th || '', tint: 'text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-400/35' },
+    ].filter((row) => prizeAmount(row.val) > 0);
+    if (tournament.perKillPrize > 0) {
+      prizeRows.push({
+        rank: 'skull',
+        label: 'Per Kill',
+        val: `${tournament.perKillPrize} TK`,
+        tint: 'text-rose-700 dark:text-rose-300 bg-rose-100 dark:bg-rose-500/15 border-rose-300 dark:border-rose-400/35',
+      });
+    }
 
     return (
       <div

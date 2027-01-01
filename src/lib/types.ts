@@ -6,7 +6,8 @@ export type TransactionType =
   | 'entry_fee'
   | 'win_payout'
   | 'refund'
-  | 'referral_commission';
+  | 'referral_commission'
+  | 'promo_reward';
 export type GatewayMethodId = 'bkash' | 'nagad' | 'rocket' | 'binance' | 'upi';
 export type PaymentMethod = GatewayMethodId | 'card' | 'wallet' | 'admin_payout' | 'referral';
 export type TransactionStatus = 'pending' | 'approved' | 'rejected';
@@ -1281,6 +1282,15 @@ export const DEFAULT_FAQS: Array<Omit<FaqItem, 'updatedAt'>> = [
       'Profile > Update Bio থেকে স্টাইলিশ বায়ো (সর্বোচ্চ ৫০ অক্ষর) রিকোয়েস্ট পাঠাতে পারবেন। আর Verified Badge অপশনে গিয়ে প্লেয়ার বা ক্রিয়েটর (YouTube/TikTok) ফর্ম পূরণ করলে অ্যাডমিন যাচাই করে ব্যাজ চালু করবেন।',
     category: 'account',
     order: 5,
+    enabled: true,
+  },
+  {
+    id: 'faq_promote_earn',
+    question: 'Promote & Earn এ ভিডিও সাবমিট করে কীভাবে টাকা পাবো?',
+    answer:
+      'Profile থেকে Promote & Earn এ গিয়ে YouTube/TikTok/Facebook/Instagram ভিডিওর লিংক, ভিউ, লাইক, কমেন্ট ও চ্যানেলের নাম সাবমিট করুন। সর্বনিম্ন ১,০০০ ভিউ লাগবে, প্রতি ১,০০০ ভিউতে ৳15 (সর্বোচ্চ ৳150)। দিনে সর্বোচ্চ ২টি সাবমিশন। অ্যাডমিন যাচাই করে অ্যাপ্রুভ করলে টাকা সরাসরি ওয়ালেটে যোগ হবে।',
+    category: 'general',
+    order: 6,
     enabled: true,
   },
   {

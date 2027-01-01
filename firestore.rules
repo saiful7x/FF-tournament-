@@ -505,7 +505,7 @@ service cloud.firestore {
         isValidId(data.uid) &&
         data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 20 &&
         data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 50 &&
-        data.type in ['deposit', 'withdrawal', 'entry_fee', 'win_payout', 'refund', 'referral_commission'] &&
+        data.type in ['deposit', 'withdrawal', 'entry_fee', 'win_payout', 'refund', 'referral_commission', 'promo_reward'] &&
         data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
         data.method in ['bkash', 'nagad', 'rocket', 'binance', 'upi', 'card', 'wallet', 'admin_payout', 'referral'] &&
         (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 40)) &&
@@ -1343,6 +1343,32 @@ service cloud.firestore {
     }
 
     // Financial transactions (Deposits, Withdrawals, Entry Fees, Win Payouts, Referral Commissions)
+
+    // Promote & Earn video submissions (simple rules, low expression cost)
+    match /promoSubmissions/{promoId} {
+      allow get: if isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
+      allow list: if isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
+      allow create: if isVerified() && isNotBlocked() &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().platform in ['youtube', 'tiktok', 'facebook', 'instagram', 'other'] &&
+        incoming().link is string && incoming().link.size() >= 10 && incoming().link.size() <= 500 &&
+        incoming().views is number && incoming().views >= 0 &&
+        incoming().likes is number && incoming().likes >= 0 &&
+        incoming().comments is number && incoming().comments >= 0 &&
+        incoming().estimatedReward is number && incoming().estimatedReward >= 0 && incoming().estimatedReward <= 150 &&
+        incoming().channelName is string && incoming().channelName.size() <= 80 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        existing().status == 'pending' &&
+        incoming().status in ['approved', 'rejected'] &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
     match /transactions/{txId} {
       allow get: if isValidId(txId) && isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
       allow list: if isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);

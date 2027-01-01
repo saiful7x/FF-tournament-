@@ -33,6 +33,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  Megaphone,
   MessageCircle,
   Save,
   Send,
@@ -109,6 +110,7 @@ interface ProfileViewProps {
   onNavigateLeaderboard?: () => void;
   onOpenMatch?: (tournamentId: string) => void;
   onOpenSupport?: (tab?: 'ai' | 'tickets' | 'faq') => void;
+  onNavigatePromote?: () => void;
   onSignOut?: () => void;
 }
 
@@ -252,6 +254,7 @@ export function ProfileView({
   onNavigateLeaderboard,
   onOpenMatch,
   onOpenSupport,
+  onNavigatePromote,
   onSignOut,
 }: ProfileViewProps) {
   const [activeModal, setActiveModal] = useState<ProfileModalKey>(null);
@@ -954,6 +957,15 @@ export function ProfileView({
     {
       heading: 'Wallet & Rewards',
       rows: [
+        {
+          key: 'promote',
+          title: 'Promote & Earn',
+          subtitle: 'Video submit kore wallet cash income',
+          icon: <Megaphone className="w-[18px] h-[18px]" />,
+          iconWrapClass:
+            'bg-gradient-to-br from-sky-500/25 to-blue-600/10 text-sky-600 dark:text-sky-300 ring-1 ring-sky-500/35',
+          onClick: () => onNavigatePromote?.(),
+        },
         {
           key: 'wallet',
           title: 'Wallet & History',

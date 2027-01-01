@@ -45,6 +45,8 @@ import {
   Image as ImageIcon,
   KeyRound,
   Lock,
+  Megaphone,
+  ScrollText,
   Moon,
   Palette,
   Play,
@@ -87,6 +89,7 @@ import { parsePaymentSms } from '../lib/smsParser';
 import { diagnoseTransaction, diagnoseUserProfile } from '../lib/rulesDiag';
 import { playSound } from '../lib/sound';
 import { AdminFreeMatchesSection } from './AdminFreeMatchesSection';
+import { AdminPromoSection } from './AdminPromoSection';
 import { AdminSmsSyncAgentsSection } from './AdminSmsSyncAgentsSection';
 import { AdminSupportAdminsSection } from './AdminSupportAdminsSection';
 import { AdminSupportSection } from './AdminSupportSection';
@@ -196,6 +199,8 @@ export function AdminPanel({
     | 'matches'
     | 'free_matches'
     | 'match_payouts'
+    | 'promo_requests'
+    | 'match_rules'
     | 'gateway'
     | 'deposits'
     | 'withdrawals'
@@ -499,6 +504,7 @@ export function AdminPanel({
     matches: 'Add Matches',
     free_matches: 'Free & Coin Matches',
     match_payouts: 'Match Payment',
+    promo_requests: 'Promo Requests',
     gateway: 'Gateway',
     deposits: 'Deposit Requests',
     withdrawals: 'Withdraw Requests',
@@ -621,6 +627,26 @@ export function AdminPanel({
               <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
                 Match Pay
               </span>
+            </button>
+
+            {/* Promo Requests (Promote & Earn) */}
+            <button
+              type="button"
+              onClick={() => setSection('promo_requests')}
+              className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center"
+            >
+              <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-[0_10px_26px_-8px_rgba(14,165,233,0.8)]">
+                <Megaphone className="w-6 h-6 text-white" />
+              </span>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight truncate max-w-full">
+                Promo Requests
+              </span>
+            </button>
+
+            {/* Match Rules */}
+            <button type="button" onClick={() => setSection('match_rules')} className="aspect-square rounded-[20px] p-2.5 sm:p-4 glass-panel hover:scale-[1.03] active:scale-[0.97] transition-transform cursor-pointer flex flex-col items-center justify-center gap-2 text-center">
+              <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-700 flex items-center justify-center"><ScrollText className="w-6 h-6 text-white" /></span>
+              <span className="text-[11px] sm:text-xs font-bold text-white leading-tight">Match Rules</span>
             </button>
 
             {/* 5. Gateway (Add Money / Auto Payment) */}
@@ -1016,6 +1042,9 @@ export function AdminPanel({
           nowMs={nowMs}
         />
       )}
+
+      {section === 'promo_requests' && <AdminPromoSection />}
+      {section === 'match_rules' && <AdminMatchRulesSection appConfig={appConfig} />}
 
       {section === 'gateway' && (
         <AdminGatewaySection
@@ -1623,6 +1652,46 @@ function addMinutesIso(minutes: number): string {
   return new Date(Date.now() + minutes * 60_000).toISOString();
 }
 
+
+function AdminMatchRulesSection({ appConfig }: { appConfig: AppConfig }) {
+  const saved = useMemo(() => sanitizeDefaultMatchRules(appConfig.defaultMatchRules), [appConfig.defaultMatchRules]);
+  const [sub, setSub] = useState<TournamentSubMode>('br_solo');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { setText(saved[sub] || ''); }, [sub, saved]);
+  const save = async () => {
+    setBusy(true); setMsg('');
+    try {
+      const next: Partial<Record<TournamentSubMode, string>> = { ...saved };
+      const cleaned = text.trim().slice(0, 1000);
+      if (cleaned) next[sub] = cleaned; else delete next[sub];
+      const ref = doc(db, 'appSettings', 'public');
+      const snap = await getDoc(ref);
+      if (snap.exists()) await updateDoc(ref, { defaultMatchRules: next, updatedAt: serverTimestamp() });
+      else await setDoc(ref, { ...DEFAULT_APP_CONFIG, defaultMatchRules: next, updatedAt: serverTimestamp() });
+      setMsg(`Saved rules for ${SUB_MODE_META[sub].label}. Add Match e auto bosbe.`);
+    } catch (e) { setMsg(e instanceof Error ? e.message : 'Save failed'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-3">
+      <div className="glass-panel rounded-2xl p-4">
+        <h3 className="text-white font-extrabold">Match Rules</h3>
+        <p className="text-xs text-slate-300 mt-1">12 mode er default rules save/edit kro. Match add korle oi mode er rules auto bosbe. Saved: {Object.keys(saved).length}/12</p>
+        <div className="flex flex-wrap gap-1.5 mt-3">
+          {(Object.keys(SUB_MODE_META) as TournamentSubMode[]).map((k) => (
+            <button key={k} type="button" onClick={() => setSub(k)} className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold ${sub === k ? 'bg-emerald-500 text-white' : 'bg-white/10 text-slate-200'}`}>{SUB_MODE_META[k].label}{saved[k] ? ' ✓' : ''}</button>
+          ))}
+        </div>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} maxLength={1000} placeholder={`${SUB_MODE_META[sub].label} rules likho...`} className="w-full mt-3 px-3 py-2 rounded-xl bg-black/40 border border-emerald-500/30 text-white text-sm" />
+        {msg && <p className="text-xs text-emerald-300 mt-2">{msg}</p>}
+        <button type="button" disabled={busy} onClick={() => void save()} className="w-full mt-3 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-extrabold disabled:opacity-50">{busy ? 'Saving...' : `Save ${SUB_MODE_META[sub].label} Rules`}</button>
+      </div>
+    </div>
+  );
+}
+
 function AdminMatchesSection({
   adminUid,
   adminToken,
@@ -1655,6 +1724,16 @@ function AdminMatchesSection({
   const [mode, setMode] = useState<TournamentMode>('br_solo');
   const [pov, setPov] = useState<POVType>('TPP');
   const [matchNumber, setMatchNumber] = useState('');
+  const nextAutoMatchNumber = useMemo(() => {
+    let max = 0;
+    for (const t of tournaments) {
+      if ((t.subMode || t.mode) !== subMode) continue;
+      const n = parseInt(String(t.matchNumber || '').replace(/[^0-9]/g, ''), 10);
+      if (!Number.isNaN(n) && n > max) max = n;
+    }
+    return `#${max + 1}`;
+  }, [tournaments, subMode]);
+  useEffect(() => { setMatchNumber(nextAutoMatchNumber); }, [nextAutoMatchNumber]);
   const [mapName, setMapName] = useState('Bermuda');
   const [imageUrl, setImageUrl] = useState(SUB_MODE_META.br_solo.imageUrl);
   const [entryFee, setEntryFee] = useState('20');
@@ -2309,7 +2388,7 @@ function AdminMatchesSection({
             </select>
           </label>
           <label className="block space-y-1">
-            <span className="text-emerald-100/80">Match # (Optional)</span>
+            <span className="text-emerald-100/80">Match # (Auto per mode)</span>
             <input
               type="text"
               maxLength={20}
@@ -3163,10 +3242,10 @@ function AdminMatchesSection({
                               <div className="text-emerald-400 font-semibold tabular-nums">
                                 {reg.playerCode}
                               </div>
-                              <div className="text-white">{reg.accountName}</div>
+                              <div className="text-white break-words [overflow-wrap:anywhere]">{reg.accountName}</div>
                             </td>
                             <td className="py-2.5 px-3">
-                              <div className="text-white font-medium">{reg.ffIgn}</div>
+                              <div className="text-white font-medium break-words [overflow-wrap:anywhere]">{reg.ffIgn}</div>
                               <div className="text-[11px] text-emerald-200/60 tabular-nums">
                                 UID: {reg.ffUid}
                               </div>
@@ -3931,13 +4010,13 @@ function AdminMatchPaymentSection({
                               <div className="text-emerald-400 font-semibold tabular-nums">
                                 {reg.playerCode}
                               </div>
-                              <div className="text-white">{reg.accountName}</div>
+                              <div className="text-white break-words [overflow-wrap:anywhere]">{reg.accountName}</div>
                               <div className="text-[10px] text-emerald-200/50">
                                 Slot #{reg.slotNumber}
                               </div>
                             </td>
                             <td className="py-2.5 px-3">
-                              <div className="text-white font-medium">{reg.ffIgn}</div>
+                              <div className="text-white font-medium break-words [overflow-wrap:anywhere]">{reg.ffIgn}</div>
                               <div className="text-[11px] text-emerald-200/60 tabular-nums">
                                 UID: {reg.ffUid}
                               </div>

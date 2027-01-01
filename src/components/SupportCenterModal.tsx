@@ -65,8 +65,54 @@ const STARTER_PROMPTS = [
   'ডিপোজিট পেন্ডিং দেখাচ্ছে কেন?',
   'উইথড্র টাকা কত সময়ে পাবো?',
   'রুম আইডি ও পাসওয়ার্ড কোথায় পাবো?',
+  'Promote & Earn e video submit kore kivabe taka pabo?',
   'অ্যাডমিনের সাথে কথা বলতে চাই',
 ];
+
+// Instant local answers for common questions, in the user's own language
+// (Bangla script vs Romanized Bangla/English). Falls back to the AI API.
+function localSupportAnswer(raw: string, minWithdrawal: number): string | null {
+  const text = raw.trim();
+  const lower = text.toLowerCase();
+  const bangla = /[\u0980-\u09FF]/.test(text);
+  const has = (...keys: string[]) => keys.some((k) => lower.includes(k) || text.includes(k));
+  if (has('promote', 'প্রমোট', 'video submit', 'ভিডিও সাবমিট', 'earn cash', 'creator')) {
+    return bangla
+      ? 'Profile থেকে Promote & Earn এ যান। YouTube/TikTok/Facebook/Instagram ভিডিওর লিংক, ভিউ, লাইক, কমেন্ট ও চ্যানেলের নাম সাবমিট করুন। সর্বনিম্ন ১,০০০ ভিউ লাগবে, প্রতি ১,০০০ ভিউতে ৳15, সর্বোচ্চ ৳150, দিনে সর্বোচ্চ ২টি সাবমিশন। অ্যাডমিন অ্যাপ্রুভ করলে টাকা সরাসরি ওয়ালেটে যোগ হবে।'
+      : 'Profile theke Promote & Earn e jan. YouTube/TikTok/Facebook/Instagram video link, views, likes, comments ar channel name submit korun. Minimum 1,000 views lagbe, proti 1,000 views e 15 TK, max 150 TK, dine max 2 ta submission. Admin approve korle taka direct wallet e jog hobe.';
+  }
+  if (has('deposit', 'ডিপোজিট', 'add money', 'taka add', 'টাকা অ্যাড', 'bkash', 'বিকাশ', 'nagad', 'নগদ', 'trxid')) {
+    return bangla
+      ? 'Deposit পেজ থেকে bKash/Nagad নম্বরে টাকা পাঠিয়ে সঠিক TrxID ও পরিমাণ সাবমিট করুন। TrxID মিললে অটো সাথে সাথে ওয়ালেটে যোগ হবে। পেন্ডিং দেখালে অ্যাডমিন যাচাই করে সাধারণত ৫–১৫ মিনিটে অ্যাপ্রুভ করেন। ভুল TrxID দিলে সাপোর্ট টিকেটে সঠিক TrxID পাঠান।'
+      : 'Deposit page theke bKash/Nagad number e taka pathiye sothik TrxID ar amount submit korun. TrxID mille auto sathe sathe wallet e jog hobe. Pending dekhale admin check kore sadharonoto 5-15 minute e approve koren. Vul TrxID dile support ticket e sothik TrxID pathan.';
+  }
+  if (has('withdraw', 'উইথড্র', 'taka tul', 'টাকা তুল', 'cash out', 'ক্যাশ আউট')) {
+    return bangla
+      ? `Profile > Withdraw থেকে bKash/Nagad/Rocket নম্বর দিয়ে রিকোয়েস্ট পাঠান। মিনিমাম উইথড্র ৳${minWithdrawal}। অ্যাডমিন যাচাই করে সাধারণত ১৫–৬০ মিনিটের মধ্যে টাকা পাঠিয়ে দেন।`
+      : `Profile > Withdraw theke bKash/Nagad/Rocket number diye request pathan. Minimum withdraw ${minWithdrawal} TK. Admin check kore sadharonoto 15-60 minute er moddhe taka pathiye den.`;
+  }
+  if (has('room', 'রুম', 'password', 'পাসওয়ার্ড', 'পাসওয়ার্ড')) {
+    return bangla
+      ? 'Header এর My Match বাটনে যান। জয়েন করা ম্যাচে Slot, Entry Fee, Prize আর অ্যাডমিন দিলে Room ID/Password সেখানে দেখাবে। সাধারণত ম্যাচ শুরুর ১০–১৫ মিনিট আগে রুম দেওয়া হয়।'
+      : 'Header er My Match button e jan. Join kora match e Slot, Entry Fee, Prize ar admin dile Room ID/Password sekhane dekhabe. Sadharonoto match shurur 10-15 minute age room deoya hoy.';
+  }
+  if (has('join', 'জয়েন', 'slot', 'স্লট', 'entry fee', 'এন্ট্রি')) {
+    return bangla
+      ? 'Arena থেকে পছন্দের মোডে যান, ম্যাচ কার্ডে Join চাপুন, খালি Slot সিলেক্ট করে FF IGN ও UID দিয়ে Confirm করুন। ব্যালেন্স কম থাকলে আগে Deposit করুন। জয়েন হলে ম্যাচটি My Match এ দেখাবে।'
+      : 'Arena theke pochonder mode e jan, match card e Join chapun, khali Slot select kore FF IGN ar UID diye Confirm korun. Balance kom thakle age Deposit korun. Join hole match ta My Match e dekhabe.';
+  }
+  if (has('prize', 'প্রাইজ', 'winner', 'উইনার', 'kill', 'কিল', 'coin', 'কয়েন')) {
+    return bangla
+      ? 'ম্যাচ শেষে অ্যাডমিন রেজাল্ট ও কিল চেক করে Position Prize + Per Kill Prize ওয়ালেটে যোগ করেন, সাথে কিল অনুযায়ী কয়েনও পাবেন। ম্যাচ কার্ডের Prizes বাটনে শুধু যে পজিশনে প্রাইজ সেট করা আছে সেগুলোই দেখাবে।'
+      : 'Match seshe admin result ar kill check kore Position Prize + Per Kill Prize wallet e jog koren, sathe kill onujayi coin o paben. Match card er Prizes button e sudhu je position e prize set kora ache seguloi dekhabe.';
+  }
+  if (has('ban', 'ব্যান', 'hack', 'হ্যাক', 'panel', 'প্যানেল')) {
+    return bangla
+      ? 'FF TOUR ফেয়ার প্লেয়ারদের জন্য। হ্যাক/প্যানেল ব্যবহার করলে অ্যাকাউন্ট পার্মানেন্ট ব্যান হবে এবং প্রাইজ বাতিল হবে। কেউ হ্যাক করলে ম্যাচের স্ক্রিনশটসহ সাপোর্ট টিকেটে রিপোর্ট করুন।'
+      : 'FF TOUR fair player der jonno. Hack/panel use korle account permanent ban hobe ar prize batil hobe. Keu hack korle match er screenshot shoho support ticket e report korun.';
+  }
+  return null;
+}
 
 function toMillis(ts: unknown): number {
   const maybe = ts as { toMillis?: () => number } | undefined;
@@ -339,6 +385,19 @@ export function SupportCenterModal({
     setAiInput('');
     setAiBusy(true);
     setEscalateBanner(null);
+
+    const localAnswer = localSupportAnswer(text, appConfig.minWithdrawal ?? 50);
+    if (localAnswer) {
+      window.setTimeout(() => {
+        playSound('invite');
+        setAiMessages((prev) => [
+          ...prev,
+          { id: `a_${Date.now()}`, role: 'assistant', text: localAnswer },
+        ]);
+        setAiBusy(false);
+      }, 350);
+      return;
+    }
 
     try {
       const apiMessages = nextHistory

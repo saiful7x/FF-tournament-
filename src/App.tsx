@@ -25,15 +25,13 @@ import {
   Crosshair,
   Download,
   ExternalLink,
+  Gamepad2,
   Headphones,
-  LogOut,
-  Moon,
   Rocket,
   Send,
   Shield,
   ShieldAlert,
   Sparkles,
-  Sun,
   Trophy,
   User as UserIcon,
   Users,
@@ -49,10 +47,12 @@ import { DepositView } from './components/DepositView';
 import { FriendInboxModal } from './components/FriendInboxModal';
 import { FriendsView } from './components/FriendsView';
 import { LeaderboardView } from './components/LeaderboardView';
+import { MyMatchesView } from './components/MyMatchesView';
+import { PromoteEarnView } from './components/PromoteEarnView';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { PlayerProfileModal, SocialActions } from './components/PlayerProfileModal';
 import { ProfileView } from './components/ProfileView';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { SplashScreen } from './components/SplashScreen';
 import { SupportAdminConsole } from './components/SupportAdminConsole';
 import { SupportCenterModal } from './components/SupportCenterModal';
@@ -97,7 +97,7 @@ import {
   UserProfile,
 } from './lib/types';
 
-type ActiveTab = 'tournaments' | 'deposit' | 'friends' | 'leaderboard' | 'profile' | 'admin';
+type ActiveTab = 'tournaments' | 'deposit' | 'friends' | 'leaderboard' | 'profile' | 'admin' | 'promote' | 'mymatch';
 
 const SPLASH_CACHE_KEY = 'ffops_splash_config_cache_v1';
 const DARK_MODE_OVERRIDE_KEY = 'ffops_dark_mode_override_v1';
@@ -1096,6 +1096,7 @@ export default function App() {
     icon: typeof Crosshair;
   }> = [
     { key: 'tournaments', label: 'Arena', icon: Crosshair },
+    { key: 'mymatch', label: 'My Match', icon: Gamepad2 },
     { key: 'deposit', label: 'Deposit', icon: ArrowDownToLine },
     { key: 'friends', label: 'Friends', icon: Users },
     { key: 'leaderboard', label: 'Ranks', icon: Trophy },
@@ -1110,19 +1111,20 @@ export default function App() {
       <AmbientLighting theme={activeTheme} isDark={isDarkMode} />
       <BinaryRain opacity={isDarkMode ? 0.14 : 0.08} theme={activeTheme} isDark={isDarkMode} />
 
-      {/* Clean Single Top Header */}
+      {/* Header: logo + FF TOUR (left) | notification bell + wallet pill (right) */}
       <header className="relative z-20 pt-[env(safe-area-inset-top)] bg-black/75 backdrop-blur-xl border-b border-emerald-500/20">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 h-14 flex items-center justify-between gap-2 sm:gap-6">
           <button
             type="button"
             onClick={() => navigateTab('tournaments')}
-            className="flex items-center gap-2 text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+            aria-label="FF TOUR Home"
+            className="flex items-center gap-2.5 text-lg sm:text-xl font-black tracking-wide text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <img
               src={resolvedAppLogo}
               alt="FF TOUR Logo"
               referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-lg object-cover border border-emerald-400/45 shadow-[0_0_14px_rgba(16,185,129,0.3)]"
+              className="w-9 h-9 rounded-xl object-cover border border-emerald-400/45 shadow-[0_0_14px_rgba(16,185,129,0.3)]"
             />
             <span>FF TOUR</span>
           </button>
@@ -1152,59 +1154,28 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => navigateTab('deposit')}
-              aria-label="Open Wallet & Deposit"
-              className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="text-xs font-extrabold text-white tabular-nums">
-                ৳{profile.walletBalance.toLocaleString()}
-              </span>
-            </button>
-
-            <PWAInstallButton />
-
-            <button
-              type="button"
-              onClick={async () => {
-                if (Capacitor.isNativePlatform()) {
-                  await SocialLogin.logout({ provider: 'google' }).catch(() => {});
-                }
-                await signOut(auth);
-              }}
-              aria-label="Sign Out"
-              className="min-h-[36px] px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-[#040807] bg-emerald-500 rounded-xl hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer shadow-[0_0_18px_rgba(16,185,129,0.28)]"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleDarkMode}
-              aria-label={isDarkMode ? 'Switch to White Theme' : 'Switch to Dark Theme'}
-              title={isDarkMode ? 'White Theme' : 'Dark Theme'}
-              className="min-h-[38px] w-[38px] rounded-xl glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center justify-center cursor-pointer shrink-0"
-            >
-              {isDarkMode ? (
-                <Sun className="w-4 h-4 text-amber-300" />
-              ) : (
-                <Moon className="w-4 h-4 text-slate-700" />
-              )}
-            </button>
-
-            <button
-              type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open Notifications"
-              className="relative min-h-[38px] w-[38px] rounded-xl glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center justify-center cursor-pointer shrink-0"
+              className="relative min-h-[40px] w-[40px] rounded-full glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center justify-center cursor-pointer shrink-0"
             >
-              <Bell className="w-4 h-4 text-emerald-300" />
+              <Bell className="w-5 h-5 text-emerald-300" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center border border-[#040807] tabular-nums shadow-[0_2px_8px_rgba(244,63,94,0.65)]">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold leading-none flex items-center justify-center border border-[#040807] tabular-nums shadow-[0_2px_8px_rgba(244,63,94,0.65)]">
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTab('deposit')}
+              aria-label="Open Wallet & Deposit"
+              className="min-h-[40px] pl-3 pr-3.5 py-2 rounded-full glass-subpanel border border-emerald-500/35 hover:border-emerald-400/60 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(16,185,129,0.18)]"
+            >
+              <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="text-sm font-extrabold text-white tabular-nums">
+                ৳{profile.walletBalance.toLocaleString()}
+              </span>
             </button>
           </div>
         </div>
@@ -1311,8 +1282,15 @@ export default function App() {
               setSupportInitialTab(tab || 'ai');
               setSupportCenterOpen(true);
             }}
+            onNavigatePromote={() => navigateTab('promote')}
             onSignOut={() => void handleGlobalSignOut()}
           />
+        )}
+
+        {activeTab === 'promote' && <PromoteEarnView profile={profile} />}
+
+        {activeTab === 'mymatch' && (
+          <MyMatchesView profile={profile} tournaments={tournaments} onOpenMatch={handleOpenMatchById} />
         )}
 
         {activeTab === 'admin' && isFirebaseAdmin && (
@@ -1359,7 +1337,7 @@ export default function App() {
       >
         <div
           className={`max-w-3xl mx-auto grid items-center h-16 px-0.5 ${
-            isFirebaseAdmin ? 'grid-cols-6' : 'grid-cols-5'
+            isFirebaseAdmin ? 'grid-cols-7' : 'grid-cols-6'
           }`}
         >
           {navItems.map(({ key, label, icon: Icon }) => {

@@ -1767,6 +1767,21 @@ function MatchInteractionOverlay({
           parts.push(`hb:${hbCode}`);
         }
         try {
+          const wb = writeBatch(db);
+          wb.update(doc(db, 'users', profile.uid), {
+            lastActiveAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          await wb.commit();
+          parts.push('wb:OK');
+        } catch (wbErr) {
+          const wbCode =
+            wbErr && typeof wbErr === 'object' && 'code' in wbErr
+              ? String((wbErr as { code: unknown }).code)
+              : 'err';
+          parts.push(`wb:${wbCode}`);
+        }
+        try {
           const [tSnap, uSnap, rSnap, sSnap] = await Promise.all([
             getDocFromServer(doc(db, 'tournaments', tournament.id)),
             getDocFromServer(doc(db, 'users', profile.uid)),
@@ -1806,9 +1821,13 @@ function MatchInteractionOverlay({
             const ud = uSnap.data() as Record<string, unknown>;
             const isTs = (v: unknown) => Boolean(v && typeof v === 'object' && typeof (v as { toMillis?: unknown }).toMillis === 'function');
             if (!isTs(ud.createdAt)) parts.push('uc:bad');
-            if (!isTs(ud.updatedAt)) parts.push('uu:bad');
+            if (!isTs(ud.updatedAt)) {
+              parts.push(`uu:${ud.updatedAt === null ? 'null' : typeof ud.updatedAt}`);
+            }
             if (ud.isBlocked === true) parts.push('u:blk');
-            parts.push(`ub:${String(ud.walletBalance)}/mp:${String(ud.matchesPlayed)}`);
+            const pc = String(ud.playerCode ?? '');
+            const dn = String(ud.displayName ?? '');
+            parts.push(`ub:${String(ud.walletBalance)}/mp:${String(ud.matchesPlayed)}/pc:${pc}/dn:${dn.length}/am:${Array.isArray(ud.activeMatchIds) ? ud.activeMatchIds.length : 'no'}`);
           }
         } catch {
           parts.push('rd:err');

@@ -1088,6 +1088,24 @@ export function DepositView({
                     : 'err';
                 parts.push(`hb:${hbCode}`);
               }
+              try {
+                const wb = writeBatch(db);
+                wb.update(doc(db, 'users', profile.uid), {
+                  lastActiveAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+                await wb.commit();
+                parts.push('wb:OK');
+              } catch (wbErr) {
+                const wbCode =
+                  wbErr && typeof wbErr === 'object' && 'code' in wbErr
+                    ? String((wbErr as { code: unknown }).code)
+                    : 'err';
+                parts.push(`wb:${wbCode}`);
+              }
+              const updVal = diagData?.updatedAt;
+              parts.push(`u:${updVal === null ? 'null' : typeof updVal === 'object' && typeof (updVal as { toMillis?: unknown }).toMillis === 'function' ? 'ts' : typeof updVal}`);
+              parts.push(`pl:${safePlayerCode}/${safeAccountName.length}/${safeAccountNumber.length}/${txId.length}/${trxKey.length}`);
               parts.push(`rec:${String(receiptData?.method)}/${String(receiptData?.amount)}/${typeof receiptData?.amount}`);
               parts.push(`bal:${String(diagData?.walletBalance)}/${typeof diagData?.walletBalance}`);
               parts.push(`role:${String(diagData?.role)}/uid:${profile.uid.slice(0, 6)}`);

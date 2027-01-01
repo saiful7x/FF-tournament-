@@ -33,7 +33,9 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email_verified == true &&
+        ('email_verified' in request.auth.token &&
+          request.auth.token.email_verified == true &&
+          'email' in request.auth.token &&
           request.auth.token.email == 'sksaifulvip4@gmail.com') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
@@ -750,7 +752,6 @@ service cloud.firestore {
       allow update: if isValidId(trxKey) &&
         isVerified() &&
         isValidGatewayReceipt(incoming()) && (
-          isAdmin() ||
           (
             isNotBlocked() &&
             existing().claimed == false &&
@@ -764,7 +765,8 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimedBy', 'claimedAt']) &&
             existsAfter(/databases/$(database)/documents/trxLocks/$(trxKey)) &&
             getAfter(/databases/$(database)/documents/trxLocks/$(trxKey)).data.status == 'approved'
-          )
+          ) ||
+          isAdmin()
         );
 
       allow delete: if isValidId(trxKey) && isAdmin();
@@ -985,7 +987,8 @@ service cloud.firestore {
                 getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.status == 'pending' &&
                 incoming().walletBalance == existing().walletBalance - getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount
               ) ||
-              // Action: Atomic instant auto-gateway deposit verified via trxLocks + gatewayReceipts
+              // Action: Atomic instant auto-gateway deposit verified via transactions + trxLocks + gatewayReceipts
+              // Note: transactions/{txId} rule enforces existsAfter(trxLocks/{trxKey}), which in turn enforces gatewayReceipts/{trxKey}.
               (
                 existing().isBlocked == false &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'lastTxId', 'updatedAt']) &&
@@ -996,10 +999,6 @@ service cloud.firestore {
                 getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'deposit' &&
                 getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.uid == userId &&
                 getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.status == 'approved' &&
-                'trxKey' in getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data &&
-                existsAfter(/databases/$(database)/documents/trxLocks/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.trxKey)) &&
-                getAfter(/databases/$(database)/documents/trxLocks/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.trxKey)).data.status == 'approved' &&
-                getAfter(/databases/$(database)/documents/trxLocks/$(getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.trxKey)).data.txId == incoming().lastTxId &&
                 incoming().walletBalance >= existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount - 0.01 &&
                 incoming().walletBalance <= existing().walletBalance + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amount + 0.01
               ) ||
@@ -1283,7 +1282,7 @@ service cloud.firestore {
                 getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data.status == 'pending' &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data.txId == txId
               ) ||
-              // Auto-gateway instant verified deposit (must atomically match gatewayReceipts + trxLock + credit wallet)
+              // Auto-gateway instant verified deposit (must atomically match trxLock + gatewayReceipts; users/{uid} validates wallet delta)
               (
                 incoming().type == 'deposit' &&
                 incoming().status == 'approved' &&
@@ -1294,8 +1293,7 @@ service cloud.firestore {
                 existsAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)) &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data.status == 'approved' &&
                 getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data.txId == txId &&
-                getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance >= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance + incoming().amount - 0.01 &&
-                getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance + incoming().amount + 0.01
+                getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastTxId == txId
               ) ||
               // Withdrawal request (must atomically hold funds in user profile and respect minWithdrawal)
               (

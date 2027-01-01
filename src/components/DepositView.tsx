@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { doc, getDoc, getDocFromServer, increment, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
   AlertTriangle,
   Check,
@@ -191,11 +191,53 @@ function diagnoseDepositUserDoc(data: Record<string, unknown> | undefined): stri
       return `invalid-${numField}`;
     }
   }
+  for (const optStr of ['ffIgn', 'ffUid', 'blockReason', 'referredByUid', 'referredByCode', 'pendingDepositTxId', 'weekKey', 'monthKey', 'lastMatchId', 'lastTxId'] as const) {
+    const val = data[optStr];
+    if (val !== undefined && val !== null && typeof val !== 'string') {
+      return `non-str:${optStr}`;
+    }
+  }
+  for (const optNum of ['referralEarnings', 'weeklyEarned', 'weeklyMatches', 'monthlyEarned', 'monthlyMatches', 'coins'] as const) {
+    const val = data[optNum];
+    if (val !== undefined && val !== null && (typeof val !== 'number' || !Number.isFinite(val) || val < 0)) {
+      return `invalid-${optNum}`;
+    }
+  }
+  for (const optBool of ['isChatMuted', 'isVerified'] as const) {
+    const val = data[optBool];
+    if (val !== undefined && val !== null && typeof val !== 'boolean') {
+      return `non-bool:${optBool}`;
+    }
+  }
+  if (typeof data.uid !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(data.uid)) {
+    return 'invalid-uid';
+  }
   for (const key of Object.keys(data)) {
     if (!ALLOWED_USER_KEYS.has(key)) {
       return `extra-field:${key.slice(0, 20)}`;
     }
   }
+  return null;
+}
+
+function diagnoseGatewayReceiptDoc(data: Record<string, unknown> | null): string | null {
+  if (!data) return 'receipt-missing';
+  const required = ['trxKey', 'method', 'amount', 'claimed', 'createdAt'];
+  for (const k of required) {
+    if (!(k in data) || data[k] === undefined || data[k] === null) return `rec-missing:${k}`;
+  }
+  const allowed = new Set(['trxKey', 'method', 'amount', 'senderNumber', 'claimed', 'claimedBy', 'createdAt', 'claimedAt']);
+  for (const k of Object.keys(data)) {
+    if (!allowed.has(k)) return `rec-extra:${k.slice(0, 16)}`;
+  }
+  if (typeof data.trxKey !== 'string' || !/^[A-Z0-9_-]{4,40}$/.test(data.trxKey)) return 'rec-bad-trxKey';
+  if (!['bkash', 'nagad', 'rocket', 'binance', 'upi'].includes(String(data.method))) return 'rec-bad-method';
+  if (typeof data.amount !== 'number' || data.amount < 10 || data.amount > 100000) return 'rec-bad-amount';
+  if (data.senderNumber !== undefined && data.senderNumber !== null && (typeof data.senderNumber !== 'string' || data.senderNumber.length > 40)) {
+    return 'rec-bad-sender';
+  }
+  if (data.claimed === true) return 'receipt-already-claimed';
+  if (typeof data.claimed !== 'boolean') return 'rec-bad-claimed';
   return null;
 }
 
@@ -707,6 +749,8 @@ export function DepositView({
             setModalError('Blocked accounts cannot submit deposits.');
             return;
           }
+          const currentBalance = Number(freshUserData.walletBalance || 0);
+          const nextBalance = Number((currentBalance + amount).toFixed(2));
 
           const buildCoreAutoApproveBatch = () => {
             const b = writeBatch(db);
@@ -743,9 +787,9 @@ export function DepositView({
               updatedAt: serverTimestamp(),
             });
 
-            // Atomic server-side increment so stale client cache or float drift never causes permission-denied
+            // Explicit server-fetched arithmetic (matches ±0.01 tolerance in rules on all Firestore editions)
             b.update(doc(db, 'users', profile.uid), {
-              walletBalance: increment(amount),
+              walletBalance: nextBalance,
               lastTxId: txId,
               updatedAt: serverTimestamp(),
             });
@@ -790,16 +834,19 @@ export function DepositView({
                 });
 
                 const refRecordSnap = await getDocPreferServer(doc(db, 'referrals', profile.uid));
+                const prevRefBal = Number(referrerData.walletBalance || 0);
+                const prevRefEarn = Number(referrerData.referralEarnings || 0);
                 batch.update(doc(db, 'users', referrerUid), {
-                  walletBalance: increment(commission),
-                  referralEarnings: increment(commission),
+                  walletBalance: Number((prevRefBal + commission).toFixed(2)),
+                  referralEarnings: Number((prevRefEarn + commission).toFixed(2)),
                   lastTxId: commTxId,
                   updatedAt: serverTimestamp(),
                 });
 
                 if (refRecordSnap.exists()) {
+                  const prevTotal = Number(refRecordSnap.data().totalCommissionEarned || 0);
                   batch.update(doc(db, 'referrals', profile.uid), {
-                    totalCommissionEarned: increment(commission),
+                    totalCommissionEarned: Number((prevTotal + commission).toFixed(2)),
                     updatedAt: serverTimestamp(),
                   });
                 }
@@ -986,15 +1033,19 @@ export function DepositView({
           ) {
             profileDiag = 'pending-locked';
           }
-          if (!profileDiag && activeStage.startsWith('auto-approve') && receiptData) {
-            const allowedRecKeys = new Set([
-              'trxKey', 'method', 'amount', 'senderNumber', 'claimed', 'claimedBy', 'createdAt', 'claimedAt',
-            ]);
-            const extraRecKey = Object.keys(receiptData as unknown as Record<string, unknown>).find(
-              (k) => !allowedRecKeys.has(k)
-            );
-            if (extraRecKey) profileDiag = `receipt-extra:${extraRecKey.slice(0, 16)}`;
-            else if (receiptData.claimed === true) profileDiag = 'receipt-already-claimed';
+          if (!profileDiag && activeStage.startsWith('auto-approve')) {
+            profileDiag = diagnoseGatewayReceiptDoc(receiptData as unknown as Record<string, unknown> | null);
+            if (!profileDiag && diagData) {
+              if (diagData.uid !== profile.uid) profileDiag = 'uid-mismatch';
+              else if (typeof diagData.walletBalance === 'number' && Number(diagData.walletBalance) > 9900000) {
+                profileDiag = 'wallet-overflow';
+              }
+            }
+            if (!profileDiag && safePlayerCode.length < 4) profileDiag = `bad-pcode:${safePlayerCode}`;
+            if (!profileDiag && safeAccountName.length < 1) profileDiag = 'bad-aname';
+            if (!profileDiag) {
+              profileDiag = `rec:${String(receiptData?.method)}/${String(receiptData?.amount)}/bal:${String(diagData?.walletBalance)}/role:${String(diagData?.role)}/uid:${profile.uid.slice(0, 6)}`;
+            }
           }
           errCode = profileDiag
             ? `${errCode} [${activeStage}: ${profileDiag}]`

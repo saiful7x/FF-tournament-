@@ -54,7 +54,6 @@ import {
   Rocket,
   RotateCcw,
   Save,
-  ScrollText,
   Search,
   Send,
   Shield,

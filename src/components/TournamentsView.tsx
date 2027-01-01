@@ -1609,25 +1609,40 @@ function MatchInteractionOverlay({
 
     setJoining(true);
     try {
-      const batch = writeBatch(db);
       const userRef = doc(db, 'users', profile.uid);
       const tourneyRef = doc(db, 'tournaments', tournament.id);
       const slotRef = doc(db, 'tournaments', tournament.id, 'slots', String(selectedSlot));
       const regRef = doc(db, 'tournaments', tournament.id, 'registrations', profile.uid);
 
+      let freshUserData: UserProfile = profile;
+      try {
+        const freshSnap = await getDocFromServer(userRef);
+        if (freshSnap.exists()) freshUserData = freshSnap.data() as UserProfile;
+      } catch {
+        // Fallback to cached profile snapshot
+      }
+      if (freshUserData.isBlocked) {
+        setJoinError('Your account is currently blocked by the administrator.');
+        return;
+      }
+      const freshBal = Math.max(0, Number(freshUserData.walletBalance || 0));
+      const freshCoins = Math.max(0, Math.round(Number(freshUserData.coins || 0)));
+      const nextMatchesPlayed = Math.max(0, Math.round(Number(freshUserData.matchesPlayed || 0))) + 1;
+
+      const batch = writeBatch(db);
       const nextBalance = isCoinMatch
-        ? walletBalanceNum
+        ? freshBal
         : isFreeMatch
-          ? walletBalanceNum
-          : Number((walletBalanceNum - entryFeeNum).toFixed(2));
-      const nextCoins = isCoinMatch ? Math.max(0, userCoins - coinFee) : userCoins;
+          ? freshBal
+          : Number((freshBal - entryFeeNum).toFixed(2));
+      const nextCoins = isCoinMatch ? Math.max(0, freshCoins - coinFee) : freshCoins;
       const safePlayerCode =
-        (profile.playerCode || 'FF-0000')
+        (freshUserData.playerCode || profile.playerCode || 'FF-0000')
           .trim()
           .toUpperCase()
           .replace(/[^A-Z0-9-]/g, '')
           .slice(0, 20) || 'FF-0000';
-      const safeAccountName = (profile.displayName || 'Player').trim().slice(0, 50) || 'Player';
+      const safeAccountName = (freshUserData.displayName || profile.displayName || 'Player').trim().slice(0, 50) || 'Player';
       const safeFfIgn = ffIgn.trim().slice(0, 40) || 'Player';
       const safeFfUid = ffUid.trim().slice(0, 30) || '0';
       const safePartnerIgn = partnerIgn.trim().slice(0, 40);
@@ -1636,14 +1651,14 @@ function MatchInteractionOverlay({
           .filter((t) => t.status === 'upcoming' || t.status === 'live')
           .map((t) => t.id)
       );
-      const prevActiveIds = Array.isArray(profile.activeMatchIds)
-        ? profile.activeMatchIds.filter((id) => activeIdSet.has(id) && id !== tournament.id)
+      const prevActiveIds = Array.isArray(freshUserData.activeMatchIds)
+        ? freshUserData.activeMatchIds.filter((id) => activeIdSet.has(id) && id !== tournament.id)
         : [];
       const nextActiveMatchIds = [...prevActiveIds, tournament.id].slice(-20);
 
       batch.update(userRef, {
         ...(isCoinMatch ? { coins: nextCoins } : { walletBalance: nextBalance }),
-        matchesPlayed: increment(1),
+        matchesPlayed: nextMatchesPlayed,
         lastMatchId: tournament.id,
         activeMatchIds: nextActiveMatchIds,
         updatedAt: serverTimestamp(),

@@ -411,28 +411,28 @@ service cloud.firestore {
         isValidId(data.id) &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 80 &&
         data.mode in ['br_solo', 'br_duo', 'lone_wolf', 'cs'] &&
-        (!('subMode' in data) || data.subMode in ['br_solo', 'br_duo', 'br_esports', 'cs_4v4', 'cs_1v1', 'cs_headshot', 'lw_1v1', 'lw_2v2', 'lw_lose_to_win', 'lw_headshot', 'tournament_special', 'free_match']) &&
-        (!('pov' in data) || data.pov in ['TPP', 'FPP']) &&
-        (!('matchNumber' in data) || (data.matchNumber is string && data.matchNumber.size() <= 20)) &&
+        (!('subMode' in data) || data.subMode == null || data.subMode in ['br_solo', 'br_duo', 'br_esports', 'cs_4v4', 'cs_1v1', 'cs_headshot', 'lw_1v1', 'lw_2v2', 'lw_lose_to_win', 'lw_headshot', 'tournament_special', 'free_match']) &&
+        (!('pov' in data) || data.pov == null || data.pov in ['TPP', 'FPP']) &&
+        (!('matchNumber' in data) || data.matchNumber == null || (data.matchNumber is string && data.matchNumber.size() <= 20)) &&
         data.mapName is string && data.mapName.size() >= 2 && data.mapName.size() <= 40 &&
-        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
+        (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
         data.entryFee is number && data.entryFee >= 0 && data.entryFee <= 100000 &&
-        (!('entryCurrency' in data) || data.entryCurrency in ['cash', 'coin']) &&
-        (!('entryCoinFee' in data) || (data.entryCoinFee is number && data.entryCoinFee >= 0 && data.entryCoinFee <= 100000)) &&
+        (!('entryCurrency' in data) || data.entryCurrency == null || data.entryCurrency in ['cash', 'coin']) &&
+        (!('entryCoinFee' in data) || data.entryCoinFee == null || (data.entryCoinFee is number && data.entryCoinFee >= 0 && data.entryCoinFee <= 100000)) &&
         data.prizePool is number && data.prizePool >= 0 && data.prizePool <= 10000000 &&
         data.perKillPrize is number && data.perKillPrize >= 0 && data.perKillPrize <= 10000 &&
-        (!('coinsPerKill' in data) || (data.coinsPerKill is number && data.coinsPerKill >= 0 && data.coinsPerKill <= 1000)) &&
-        (!('prize1st' in data) || (data.prize1st is string && data.prize1st.size() <= 40)) &&
-        (!('prize2nd' in data) || (data.prize2nd is string && data.prize2nd.size() <= 40)) &&
-        (!('prize3rd' in data) || (data.prize3rd is string && data.prize3rd.size() <= 40)) &&
-        (!('prize4th' in data) || (data.prize4th is string && data.prize4th.size() <= 40)) &&
-        (!('prize5th' in data) || (data.prize5th is string && data.prize5th.size() <= 40)) &&
+        (!('coinsPerKill' in data) || data.coinsPerKill == null || (data.coinsPerKill is number && data.coinsPerKill >= 0 && data.coinsPerKill <= 1000)) &&
+        (!('prize1st' in data) || data.prize1st == null || (data.prize1st is string && data.prize1st.size() <= 40)) &&
+        (!('prize2nd' in data) || data.prize2nd == null || (data.prize2nd is string && data.prize2nd.size() <= 40)) &&
+        (!('prize3rd' in data) || data.prize3rd == null || (data.prize3rd is string && data.prize3rd.size() <= 40)) &&
+        (!('prize4th' in data) || data.prize4th == null || (data.prize4th is string && data.prize4th.size() <= 40)) &&
+        (!('prize5th' in data) || data.prize5th == null || (data.prize5th is string && data.prize5th.size() <= 40)) &&
         data.maxSlots is number && data.maxSlots >= 2 && data.maxSlots <= 100 &&
         data.joinedCount is number && data.joinedCount >= 0 && data.joinedCount <= data.maxSlots &&
         data.status in ['upcoming', 'live', 'completed', 'cancelled'] &&
         data.scheduledAt is string && data.scheduledAt.size() >= 4 && data.scheduledAt.size() <= 40 &&
-        (!('startsAtIso' in data) || (data.startsAtIso is string && data.startsAtIso.size() <= 40)) &&
-        (!('rulesText' in data) || (data.rulesText is string && data.rulesText.size() <= 1000)) &&
+        (!('startsAtIso' in data) || data.startsAtIso == null || (data.startsAtIso is string && data.startsAtIso.size() <= 40)) &&
+        (!('rulesText' in data) || data.rulesText == null || (data.rulesText is string && data.rulesText.size() <= 1000)) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -478,13 +478,13 @@ service cloud.firestore {
         data.accountName is string && data.accountName.size() >= 1 && data.accountName.size() <= 50 &&
         data.ffIgn is string && data.ffIgn.size() >= 1 && data.ffIgn.size() <= 40 &&
         data.ffUid is string && data.ffUid.size() >= 1 && data.ffUid.size() <= 30 &&
-        (!('partnerIgn' in data) || (data.partnerIgn is string && data.partnerIgn.size() <= 40)) &&
+        (!('partnerIgn' in data) || data.partnerIgn == null || (data.partnerIgn is string && data.partnerIgn.size() <= 40)) &&
         data.slotNumber is number && data.slotNumber >= 1 && data.slotNumber <= 100 &&
         data.entryPaid is number && data.entryPaid >= 0 && data.entryPaid <= 100000 &&
         data.placement is number && data.placement >= 0 && data.placement <= 100 &&
         data.kills is number && data.kills >= 0 && data.kills <= 100 &&
         data.prizeWon is number && data.prizeWon >= 0 && data.prizeWon <= 1000000 &&
-        (!('coinsAwarded' in data) || (data.coinsAwarded is number && data.coinsAwarded >= 0 && data.coinsAwarded <= 100000)) &&
+        (!('coinsAwarded' in data) || data.coinsAwarded == null || (data.coinsAwarded is number && data.coinsAwarded >= 0 && data.coinsAwarded <= 100000)) &&
         data.payoutCredited is bool &&
         data.joinedAt is timestamp &&
         data.updatedAt is timestamp;
@@ -1027,7 +1027,8 @@ service cloud.firestore {
             isOwner(userId) &&
             incoming().role == existing().role &&
             incoming().isBlocked == existing().isBlocked &&
-            (!('isChatMuted' in incoming()) || incoming().isChatMuted == (('isChatMuted' in existing()) ? existing().isChatMuted : false)) &&
+            ((!('isChatMuted' in incoming()) || incoming().isChatMuted == null) ? false : incoming().isChatMuted) ==
+              ((!('isChatMuted' in existing()) || existing().isChatMuted == null) ? false : existing().isChatMuted) &&
             incoming().totalEarned == existing().totalEarned &&
             incoming().wins == existing().wins &&
             incoming().kills == existing().kills && (
@@ -1203,11 +1204,11 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           (
-            isNotBlocked() &&
             existing().status == 'upcoming' &&
             existing().joinedCount < existing().maxSlots &&
             incoming().diff(existing()).affectedKeys().hasOnly(['joinedCount', 'updatedAt']) &&
             incoming().joinedCount == existing().joinedCount + 1 &&
+            isNotBlocked() &&
             !exists(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid)) &&
             existsAfter(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid))
           ) ||

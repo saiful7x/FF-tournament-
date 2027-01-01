@@ -9,17 +9,26 @@ import {
 } from 'firebase/firestore';
 import {
   BadgeCheck,
+  CheckCircle2,
   ClipboardPaste,
+  Coins,
   Eye,
+  Facebook,
+  FolderOpen,
   Gift,
   Heart,
+  Instagram,
+  Link2,
   ListChecks,
-  Megaphone,
   MessageCircle,
+  MoreHorizontal,
+  Music2,
+  ScrollText,
   Send,
+  ShieldCheck,
   Trophy,
   Video,
-  Wallet,
+  Youtube,
 } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { playSound } from '../lib/sound';
@@ -41,12 +50,12 @@ import {
   type PromoSubmission,
 } from '../lib/promo';
 
-const PLATFORMS: Array<{ id: PromoPlatform; label: string; emoji: string }> = [
-  { id: 'youtube', label: 'YouTube', emoji: '▶️' },
-  { id: 'tiktok', label: 'TikTok', emoji: '🎵' },
-  { id: 'facebook', label: 'Facebook', emoji: '📘' },
-  { id: 'instagram', label: 'Instagram', emoji: '📸' },
-  { id: 'other', label: 'Other', emoji: '🔗' },
+const PLATFORMS = [
+  { id: 'youtube' as PromoPlatform, label: 'YouTube', icon: Youtube, cls: 'bg-[#ff0000] text-white' },
+  { id: 'tiktok' as PromoPlatform, label: 'TikTok', icon: Music2, cls: 'bg-black text-white border border-white/25' },
+  { id: 'facebook' as PromoPlatform, label: 'Facebook', icon: Facebook, cls: 'bg-[#1877f2] text-white' },
+  { id: 'instagram' as PromoPlatform, label: 'Instagram', icon: Instagram, cls: 'bg-gradient-to-tr from-amber-400 via-pink-500 to-purple-600 text-white' },
+  { id: 'other' as PromoPlatform, label: 'Other', icon: MoreHorizontal, cls: 'bg-white/10 text-white border border-white/30' },
 ];
 
 type PromoTab = 'submit' | 'rules' | 'mine';
@@ -164,50 +173,53 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
     'rounded-2xl bg-gradient-to-b from-[#0d1b33]/95 to-[#081426]/95 border border-sky-500/25 shadow-[0_16px_40px_-18px_rgba(14,165,233,0.45)]';
 
   return (
-    <div className="max-w-lg mx-auto space-y-4 pb-8 text-white promote-navy">
-      <header className="flex items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-2 font-extrabold tracking-wide">
-          <Megaphone className="w-5 h-5 text-sky-400" />
-          <span>PROMOTE &amp; EARN</span>
+    <div className="max-w-lg mx-auto -mx-1 sm:mx-auto space-y-4 pb-8 px-1 text-white promote-navy rounded-[28px] bg-[#020617] bg-[radial-gradient(600px_320px_at_90%_-5%,rgba(37,99,235,0.35),transparent_60%),radial-gradient(500px_300px_at_-10%_25%,rgba(14,165,233,0.18),transparent_60%)]">
+      <section className="relative pt-2 pb-1 overflow-hidden">
+        <div className="flex items-center gap-2 text-sky-400 text-[11px] font-extrabold tracking-[0.22em]">
+          <span className="w-6 h-px bg-sky-400" /> CREATOR REWARDS
         </div>
-        <span className="px-3 py-1.5 rounded-full bg-sky-500/15 border border-sky-400/40 text-xs font-bold inline-flex items-center gap-1.5 tabular-nums">
-          <Wallet className="w-3.5 h-3.5 text-sky-300" /> ৳{profile.walletBalance.toLocaleString()}
-        </span>
-      </header>
+        <h1 className="mt-1 text-[42px] leading-[0.95] font-black italic tracking-tight drop-shadow-[0_6px_24px_rgba(37,99,235,0.45)]">
+          PROMOTE <span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-blue-600">&amp; EARN</span>
+        </h1>
+        <p className="mt-2 text-[13px] text-white/70 leading-relaxed max-w-[270px]">
+          Submit your content, grow the community &amp; get rewarded.
+        </p>
+        <div aria-hidden="true" className="absolute right-0 top-0 w-28 h-28 pointer-events-none">
+          <div className="absolute inset-2 rounded-[28px] rotate-12 bg-gradient-to-br from-blue-600/50 to-sky-400/10 border border-sky-400/40 shadow-[0_0_40px_rgba(37,99,235,0.55)]" />
+          <Trophy className="absolute inset-0 m-auto w-16 h-16 text-amber-300 drop-shadow-[0_0_18px_rgba(251,191,36,0.8)]" />
+          <span className="absolute -top-1 left-2 w-8 h-8 rounded-xl bg-blue-600 border border-sky-300/60 flex items-center justify-center rotate-[-10deg] shadow-lg"><Video className="w-4 h-4 text-white" /></span>
+          <Heart className="absolute bottom-2 right-1 w-5 h-5 text-pink-400 fill-pink-400/60" />
+        </div>
+      </section>
 
-      <section className={`${cardCls} p-5 space-y-4`}>
-        <span className="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/40 text-[10px] font-extrabold tracking-widest text-sky-300">
-          CREATOR REWARDS PROGRAM
-        </span>
-        <div className="flex items-start justify-between gap-3">
-          <h1 className="text-3xl font-black leading-tight">
-            PROMOTE <span className="text-sky-400">&amp; EARN</span>
-          </h1>
-          <span className="px-2.5 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/45 text-[10px] font-extrabold text-amber-300 whitespace-nowrap inline-flex items-center gap-1">
-            <Trophy className="w-3.5 h-3.5" /> UP TO ৳{PROMO_MAX_REWARD} TK
+      <section className={`${cardCls} p-5 space-y-4 relative overflow-hidden`}>
+        <div className="flex items-start gap-3">
+          <span className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-600 to-sky-400 border border-sky-300/60 shadow-[0_0_24px_rgba(37,99,235,0.7)] flex items-center justify-center shrink-0">
+            <Gift className="w-6 h-6 text-white" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[17px] font-extrabold leading-tight">Creator Rewards Program</h2>
+            <p className="text-xs text-white/65 leading-relaxed mt-0.5">Earn TK by promoting FF TOUR on your social platforms.</p>
+          </div>
+          <span className="px-2.5 py-1.5 rounded-lg bg-amber-400/10 border border-amber-400/60 text-[10px] font-extrabold text-amber-300 whitespace-nowrap inline-flex items-center gap-1 shrink-0">
+            <Trophy className="w-3.5 h-3.5" /> UP TO {PROMO_MAX_REWARD} TK
           </span>
         </div>
-        <p className="text-xs text-white/65 leading-relaxed">
-          Promote FF TOUR on social media. Share your video link with stats and earn direct wallet
-          cash upon admin review!
-        </p>
-        <div className="grid grid-cols-3 gap-2.5 text-center">
-          <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10">
-            <div className="text-lg font-extrabold text-emerald-400 tabular-nums">৳{earned.toLocaleString()}</div>
-            <div className="text-[10px] font-semibold text-white/55">EARNED</div>
+        <div className="grid grid-cols-3 divide-x divide-white/10 text-center pt-1">
+          <div className="px-1 space-y-1">
+            <Coins className="w-5 h-5 mx-auto text-sky-400" />
+            <div className="text-[11px] text-white/60">Earned</div>
+            <div className="text-xl font-extrabold tabular-nums">{earned.toLocaleString()} <span className="text-[11px] font-bold">TK</span></div>
           </div>
-          <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10">
-            <div className="text-lg font-extrabold tabular-nums inline-flex items-center gap-1">
-              <BadgeCheck className="w-4 h-4 text-sky-400" />
-              {approvedCount}
-            </div>
-            <div className="text-[10px] font-semibold text-white/55">APPROVED</div>
+          <div className="px-1 space-y-1">
+            <CheckCircle2 className="w-5 h-5 mx-auto text-emerald-400" />
+            <div className="text-[11px] text-white/60">Approved</div>
+            <div className="text-xl font-extrabold tabular-nums">{approvedCount}</div>
           </div>
-          <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10">
-            <div className="text-lg font-extrabold tabular-nums">
-              {todayUsed}/{PROMO_DAILY_LIMIT}
-            </div>
-            <div className="text-[10px] font-semibold text-white/55">TODAY&apos;S USED</div>
+          <div className="px-1 space-y-1">
+            <BadgeCheck className="w-5 h-5 mx-auto text-sky-300" />
+            <div className="text-[11px] text-white/60">Today&apos;s Used</div>
+            <div className="text-xl font-extrabold tabular-nums">{todayUsed}/{PROMO_DAILY_LIMIT}</div>
           </div>
         </div>
       </section>
@@ -215,9 +227,9 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
       <nav className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[#0a1628]/90 border border-sky-500/20">
         {(
           [
-            { id: 'submit', label: 'ভিডিও সাবমিট', icon: Video },
-            { id: 'rules', label: 'রেওয়ার্ড ও নিয়ম', icon: Gift },
-            { id: 'mine', label: `My Submissions (${subs.length})`, icon: ListChecks },
+            { id: 'submit', label: 'Video Submit', icon: Video },
+            { id: 'rules', label: 'Reward Rules', icon: ScrollText },
+            { id: 'mine', label: 'My Submissions', icon: FolderOpen },
           ] as const
         ).map(({ id, label, icon: Icon }) => (
           <button
@@ -250,7 +262,7 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
         <form onSubmit={submit} className={`${cardCls} p-5 space-y-4`}>
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-extrabold text-sm inline-flex items-center gap-2">
-              <Video className="w-4 h-4 text-sky-400" /> SUBMIT PROMOTION VIDEO
+              <Link2 className="w-4 h-4 text-sky-400" /> Select Platform
             </h2>
             <span className="px-2 py-1 rounded-full bg-sky-500/15 border border-sky-400/40 text-[10px] font-extrabold text-sky-300 whitespace-nowrap">
               {leftToday} LEFT TODAY
@@ -258,21 +270,21 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
           </div>
 
           <div className="space-y-2">
-            <div className="text-[11px] font-extrabold tracking-wide text-white/70">SELECT SOCIAL PLATFORM</div>
+            
             <div className="grid grid-cols-5 gap-2">
               {PLATFORMS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => setPlatform(p.id)}
-                  className={`min-h-[62px] rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
+                  className={`min-h-[74px] rounded-2xl border flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
                     platform === p.id
                       ? 'bg-sky-500/20 border-sky-400 shadow-[0_0_18px_rgba(56,189,248,0.35)]'
                       : 'bg-white/[0.03] border-white/10 hover:border-sky-400/40'
                   }`}
                 >
-                  <span className="text-lg leading-none">{p.emoji}</span>
-                  <span className="text-[9px] font-extrabold uppercase">{p.label}</span>
+                  <span className={`w-9 h-9 rounded-[10px] flex items-center justify-center ${p.cls}`}><p.icon className="w-5 h-5" /></span>
+                  <span className="text-[10px] font-bold">{p.label}</span>
                 </button>
               ))}
             </div>
@@ -280,13 +292,13 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
 
           <label className="block space-y-1.5">
             <span className="text-[11px] font-extrabold tracking-wide text-white/70">
-              {platform.toUpperCase()} VIDEO LINK *
+              Video Link *
             </span>
             <div className="flex gap-2">
               <input
                 value={link}
                 onChange={(e) => setLink(e.target.value)}
-                placeholder="https://..."
+                placeholder="Paste your video link here..."
                 inputMode="url"
                 className={inputCls}
               />
@@ -298,48 +310,48 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
                 <ClipboardPaste className="w-3.5 h-3.5" /> Paste
               </button>
             </div>
-            <span className="block text-[11px] text-white/45">Paste your public video link URL</span>
+            
           </label>
 
           <div className="space-y-2">
             <div className="text-[11px] font-extrabold tracking-wide text-white/70">
-              ENGAGEMENT STATISTICS <span className="text-sky-300">K, M, B সাপোর্টেড (যেমন: 1.8K, 5K)</span> *
+              
             </div>
             <div className="grid grid-cols-3 gap-2">
               <label className="space-y-1">
                 <span className="relative block">
                   <Eye className="w-4 h-4 text-sky-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input value={viewsRaw} onChange={(e) => setViewsRaw(e.target.value)} placeholder="1.8K" className={`${inputCls} pl-8`} />
+                  <input value={viewsRaw} onChange={(e) => setViewsRaw(e.target.value)} placeholder="e.g. 10,000" className={`${inputCls} pl-8`} />
                 </span>
-                <span className="block text-[10px] text-white/50">ভিউ: {views.toLocaleString()}</span>
+                <span className="block text-[10px] text-white/50">Views:  {views.toLocaleString()}</span>
               </label>
               <label className="space-y-1">
                 <span className="relative block">
                   <Heart className="w-4 h-4 text-emerald-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input value={likesRaw} onChange={(e) => setLikesRaw(e.target.value)} placeholder="550" className={`${inputCls} pl-8`} />
+                  <input value={likesRaw} onChange={(e) => setLikesRaw(e.target.value)} placeholder="e.g. 1,200" className={`${inputCls} pl-8`} />
                 </span>
-                <span className="block text-[10px] text-white/50">লাইক: {likes.toLocaleString()}</span>
+                <span className="block text-[10px] text-white/50">Likes:  {likes.toLocaleString()}</span>
               </label>
               <label className="space-y-1">
                 <span className="relative block">
                   <MessageCircle className="w-4 h-4 text-amber-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input value={commentsRaw} onChange={(e) => setCommentsRaw(e.target.value)} placeholder="34" className={`${inputCls} pl-8`} />
+                  <input value={commentsRaw} onChange={(e) => setCommentsRaw(e.target.value)} placeholder="e.g. 150" className={`${inputCls} pl-8`} />
                 </span>
-                <span className="block text-[10px] text-white/50">কমেন্ট: {comments.toLocaleString()}</span>
+                <span className="block text-[10px] text-white/50">Comments:  {comments.toLocaleString()}</span>
               </label>
             </div>
           </div>
 
           <section className="p-4 rounded-xl bg-sky-500/[0.08] border border-sky-400/30 space-y-2.5">
             <div className="flex items-start justify-between gap-2">
-              <div className="text-sm font-bold">Estimated Reward • সম্ভাব্য রেওয়ার্ড</div>
+              <div className="text-sm font-bold inline-flex items-center gap-2"><span className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-600 to-sky-400 flex items-center justify-center shadow-[0_0_20px_rgba(37,99,235,0.7)]"><Coins className="w-5 h-5 text-white" /></span>Estimated Reward</div>
               {views < PROMO_MIN_VIEWS && (
                 <span className="px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 text-[10px] font-extrabold text-amber-300 whitespace-nowrap">
                   Below Min Views
                 </span>
               )}
             </div>
-            <div className="text-3xl font-extrabold text-emerald-400 tabular-nums">৳ {estimated.toFixed(2)}</div>
+            <div className="flex items-end justify-between gap-2"><div className="text-3xl font-extrabold text-white tabular-nums">{estimated.toFixed(2)} <span className="text-base text-sky-400">TK</span></div><div className="text-[10px] text-white/50 text-right">Based on views &amp; engagement</div></div>
             <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold text-white/70">
               <span className="px-2 py-1 rounded-md bg-white/[0.05] border border-white/10">Base: ৳{PROMO_BASE_REWARD.toFixed(2)}</span>
               <span className="px-2 py-1 rounded-md bg-white/[0.05] border border-white/10">
@@ -374,13 +386,13 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
           <button
             type="submit"
             disabled={busy || leftToday <= 0}
-            className="w-full min-h-[52px] rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 font-extrabold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_12px_30px_-10px_rgba(14,165,233,0.7)]"
+            className="w-full min-h-[58px] rounded-2xl bg-gradient-to-r from-sky-500 via-blue-600 to-blue-700 text-base font-extrabold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_12px_30px_-10px_rgba(14,165,233,0.7)]"
           >
-            <Send className="w-4 h-4" /> {busy ? 'Submitting...' : 'SUBMIT PROMOTION'}
+            <Send className="w-4 h-4" /> {busy ? 'Submitting...' : 'Submit Promotion'}
           </button>
-          <button type="button" onClick={() => setTab('rules')} className="w-full text-center text-xs font-semibold text-sky-300 cursor-pointer">
-            ⓘ প্রমোশন রেওয়ার্ড রেট ও নিয়মাবলী দেখুন
-          </button>
+          <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-white/55">
+            <ShieldCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" /> Your promotion will be reviewed within 24 hours. • Max {PROMO_DAILY_LIMIT} submissions per day.
+          </p>
         </form>
       )}
 

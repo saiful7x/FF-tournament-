@@ -27,6 +27,8 @@ import {
   ExternalLink,
   Gamepad2,
   Headphones,
+  Megaphone,
+  Plus,
   Rocket,
   Send,
   Shield,
@@ -1114,22 +1116,29 @@ export default function App() {
       <AmbientLighting theme={activeTheme} isDark={isDarkMode} />
       <BinaryRain opacity={isDarkMode ? 0.14 : 0.08} theme={activeTheme} isDark={isDarkMode} />
 
-      {/* Header: logo + FF TOUR (left) | notification bell + wallet pill (right) */}
+      {/* Header: profile pic + name/ID (left) | balance + bell (right), no FF TOUR text */}
       <header className="relative z-20 pt-[env(safe-area-inset-top)] bg-black/75 backdrop-blur-xl border-b border-emerald-500/20">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 h-14 flex items-center justify-between gap-2 sm:gap-6">
           <button
             type="button"
-            onClick={() => navigateTab('tournaments')}
-            aria-label="FF TOUR Home"
-            className="flex items-center gap-2.5 text-lg sm:text-xl font-black tracking-wide text-white whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => navigateTab('profile')}
+            aria-label="Open Profile"
+            className="flex items-center gap-2.5 min-w-0 shrink cursor-pointer text-left"
           >
-            <img
-              src={resolvedAppLogo}
-              alt="FF TOUR Logo"
-              referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-xl object-cover border border-emerald-400/45 shadow-[0_0_14px_rgba(16,185,129,0.3)]"
-            />
-            <span>FF TOUR</span>
+            <span className="relative w-11 h-11 rounded-full p-[2px] bg-gradient-to-br from-sky-400 via-blue-600 to-cyan-300 shadow-[0_0_18px_rgba(14,165,233,0.55)] shrink-0">
+              {profile.photoURL ? (
+                <img src={profile.photoURL} alt={profile.displayName} referrerPolicy="no-referrer" className="w-full h-full rounded-full object-cover border-2 border-[#020617]" />
+              ) : (
+                <span className="w-full h-full rounded-full bg-[#0a1e3f] border-2 border-[#020617] flex items-center justify-center text-sm font-black text-sky-300">
+                  {(profile.displayName || 'F').trim().charAt(0).toUpperCase()}
+                </span>
+              )}
+              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#020617]" />
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="block text-sm font-extrabold text-white truncate max-w-[130px] sm:max-w-[190px]">{profile.displayName}</span>
+              <span className="block text-[11px] font-bold text-sky-300/90 truncate tabular-nums">ID: {profile.playerCode}</span>
+            </span>
           </button>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-medium text-emerald-100/70">
@@ -1157,14 +1166,6 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => navigateTab('mymatch')}
-              aria-label="Open My Match"
-              className="hidden min-[420px]:inline-flex min-h-[40px] px-3 py-2 rounded-full glass-subpanel border border-sky-400/40 hover:border-sky-300/70 transition-colors items-center gap-1.5 cursor-pointer whitespace-nowrap text-xs font-extrabold text-white"
-            >
-              <Crosshair className="w-4 h-4 text-sky-400 shrink-0" /> My Match
-            </button>
-            <button
-              type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open Notifications"
               className="relative min-h-[40px] w-[40px] rounded-full glass-subpanel border border-emerald-500/30 hover:border-emerald-400/60 transition-colors inline-flex items-center justify-center cursor-pointer shrink-0"
@@ -1183,17 +1184,23 @@ export default function App() {
               aria-label="Open Wallet & Deposit"
               className="min-h-[40px] pl-3 pr-3.5 py-2 rounded-full glass-subpanel border border-emerald-500/35 hover:border-emerald-400/60 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(16,185,129,0.18)]"
             >
-              <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
+              <Wallet className="w-4 h-4 text-sky-400 shrink-0" />
               <span className="text-sm font-extrabold text-white tabular-nums">
-                ৳{profile.walletBalance.toLocaleString()}
+                {profile.walletBalance.toLocaleString()} TK
               </span>
+              <span className="w-5 h-5 rounded-full border border-sky-400/60 text-sky-300 inline-flex items-center justify-center"><Plus className="w-3 h-3" /></span>
             </button>
           </div>
         </div>
-        <div className="header-ticker" aria-label="Announcement">
-          <div className="header-ticker-track">
-            <span>{appConfig.headerTickerText || DEFAULT_APP_CONFIG.headerTickerText}</span>
-            <span aria-hidden="true">{appConfig.headerTickerText || DEFAULT_APP_CONFIG.headerTickerText}</span>
+        <div className="px-3 sm:px-4 pb-2.5 max-w-7xl mx-auto w-full">
+          <div className="header-ticker" aria-label="Announcement">
+            <span className="header-ticker-chip"><Megaphone className="w-3.5 h-3.5" /></span>
+            <div className="header-ticker-viewport">
+              <div className="header-ticker-track">
+                <span>{appConfig.headerTickerText || DEFAULT_APP_CONFIG.headerTickerText}</span>
+                <span aria-hidden="true">{appConfig.headerTickerText || DEFAULT_APP_CONFIG.headerTickerText}</span>
+              </div>
+            </div>
           </div>
         </div>
       </header>

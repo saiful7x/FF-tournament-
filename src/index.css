@@ -1177,12 +1177,21 @@
 }
 .glass-panel { box-shadow: 0 18px 44px -22px rgba(2,132,199,.55), inset 0 1px 0 rgba(186,230,253,.14); }
 
-/* Header scrolling ticker (vasoman lekha) */
-.header-ticker { overflow: hidden; border-top: 1px solid rgba(56,189,248,.22);
-  background: linear-gradient(90deg, rgba(2,20,48,.95), rgba(8,47,105,.9), rgba(2,20,48,.95)); }
-.header-ticker-track { display: flex; width: max-content; animation: ff-ticker 28s linear infinite; }
-.header-ticker-track span { padding: 6px 48px 6px 12px; white-space: nowrap; font-size: 12px;
-  font-weight: 700; color: #bae6fd; text-shadow: 0 0 12px rgba(56,189,248,.55); }
+/* Header scrolling ticker (vasoman lekha) — unique bordered design */
+.header-ticker { position: relative; display: flex; align-items: stretch; overflow: hidden;
+  border-radius: 999px; border: 1px solid rgba(56,189,248,.55);
+  background: linear-gradient(90deg, rgba(2,20,48,.97), rgba(8,47,105,.92) 45%, rgba(2,20,48,.97));
+  box-shadow: 0 0 0 1px rgba(2,6,23,.9), 0 0 22px -4px rgba(14,165,233,.75), inset 0 1px 0 rgba(186,230,253,.35), inset 0 -1px 0 rgba(37,99,235,.45); }
+.header-ticker::before, .header-ticker::after { content: ""; position: absolute; top: 0; bottom: 0; width: 44px; z-index: 2; pointer-events: none; }
+.header-ticker::before { left: 34px; background: linear-gradient(90deg, rgba(2,16,40,1), transparent); border-left: 2px solid rgba(56,189,248,.8); }
+.header-ticker::after { right: 0; background: linear-gradient(270deg, rgba(2,16,40,1), transparent); border-right: 2px solid rgba(56,189,248,.8); border-radius: 0 999px 999px 0; }
+.header-ticker-chip { position: relative; z-index: 3; display: flex; align-items: center; justify-content: center;
+  width: 34px; shrink: 0; color: #fff; background: linear-gradient(160deg, #38bdf8, #1d4ed8);
+  border-right: 1px solid rgba(186,230,253,.6); box-shadow: 4px 0 16px -4px rgba(56,189,248,.9); }
+.header-ticker-viewport { overflow: hidden; flex: 1; mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.header-ticker-track { display: flex; width: max-content; animation: ff-ticker 26s linear infinite; }
+.header-ticker-track span { padding: 7px 56px 7px 14px; white-space: nowrap; font-size: 12.5px; letter-spacing: .01em;
+  font-weight: 800; color: #e0f2fe; text-shadow: 0 0 14px rgba(56,189,248,.8); }
 .header-ticker:hover .header-ticker-track { animation-play-state: paused; }
 @keyframes ff-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 

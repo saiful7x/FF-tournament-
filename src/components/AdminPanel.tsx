@@ -1399,7 +1399,7 @@ function AdminUsersSection({
                     <td className="py-2.5 px-3 tabular-nums font-semibold text-emerald-400">
                       {user.playerCode}
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-1.5 px-2.5">
                       <div className="text-white font-medium">{user.displayName}</div>
                       <div className="text-[11px] text-emerald-200/55">
                         IGN: {user.ffIgn || '—'} · UID: {user.uid.slice(0, 8)}...
@@ -1408,7 +1408,7 @@ function AdminUsersSection({
                     <td className="py-2.5 px-3 text-right tabular-nums text-white font-semibold">
                       ৳{Number(user.walletBalance || 0).toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-1.5 px-2.5">
                       {user.isBlocked ? (
                         <span className="text-red-400 font-semibold">Banned</span>
                       ) : (
@@ -1849,17 +1849,31 @@ function AdminMatchesSection({
   };
 
   const [matchSearch, setMatchSearch] = useState('');
-  const [matchStatusFilter, setMatchStatusFilter] = useState<'all' | TournamentStatus>('all');
+  const [matchStatusFilter, setMatchStatusFilter] = useState<'all' | 'room' | 'payment' | 'done'>('all');
+  const isRoomPending = (t: Tournament) => t.status === 'upcoming'; // room publish flips status to live
+  const isPaymentPending = (t: Tournament) => t.status === 'live' || (t.status === 'upcoming' && !!t.startsAtIso && Date.parse(t.startsAtIso) <= nowMs);
+  const demoCounts = useMemo(() => ({
+    all: tournaments.length,
+    room: tournaments.filter(isRoomPending).length,
+    payment: tournaments.filter(isPaymentPending).length,
+    done: tournaments.filter((t) => t.status === 'completed' || t.status === 'cancelled').length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [tournaments, nowMs]);
 
   const filteredMatches = useMemo(() => {
     const q = matchSearch.trim().toLowerCase();
-    return tournaments.filter((t) => {
-      if (matchStatusFilter !== 'all' && t.status !== matchStatusFilter) return false;
-      if (!q) return true;
-      return [t.title, t.mapName, t.matchNumber, t.id]
-        .some((f) => String(f || '').toLowerCase().includes(q));
-    });
-  }, [tournaments, matchSearch, matchStatusFilter]);
+    return [...tournaments]
+      .sort((a, b) => String(a.startsAtIso || '9999').localeCompare(String(b.startsAtIso || '9999')))
+      .filter((t) => {
+        if (matchStatusFilter === 'room' && !isRoomPending(t)) return false;
+        if (matchStatusFilter === 'payment' && !isPaymentPending(t)) return false;
+        if (matchStatusFilter === 'done' && t.status !== 'completed' && t.status !== 'cancelled') return false;
+        if (!q) return true;
+        return [t.title, t.mapName, t.matchNumber, t.id]
+          .some((f) => String(f || '').toLowerCase().includes(q));
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tournaments, matchSearch, matchStatusFilter, nowMs]);
 
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(
     tournaments[0]?.id || null
@@ -2379,6 +2393,7 @@ function AdminMatchesSection({
           <span>Schedule New Tournament</span>
         </div>
 
+        <div className="text-[11px] font-black tracking-[0.18em] text-sky-300">1 · MATCH INFO</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
           <label className="block space-y-1">
             <span className="text-emerald-100/80">Match Title</span>
@@ -2532,7 +2547,7 @@ function AdminMatchesSection({
           </label>
         </div>
 
-        {/* 1st–5th Prizes + Start Countdown */}
+        <div className="text-[11px] font-black tracking-[0.18em] text-amber-300">2 · POSITION PRIZE (1st–5th)</div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
           <label className="block space-y-1">
             <span className="text-amber-300 font-semibold">1st Winner</span>
@@ -2591,6 +2606,7 @@ function AdminMatchesSection({
           </label>
         </div>
 
+        <div className="text-[11px] font-black tracking-[0.18em] text-sky-300">3 · SCHEDULE</div>
         <div className="space-y-2 text-xs">
           <span className="text-emerald-100/80 flex items-center gap-1">
             <Clock className="w-3.5 h-3.5 text-emerald-400" />
@@ -2768,7 +2784,8 @@ function AdminMatchesSection({
           <div className="relative z-10 flex items-center justify-between gap-3">
             <div className="min-w-0"><div className="text-[10px] font-black tracking-[0.22em] text-sky-200">NEXT MATCH</div>
             <div className="font-black text-base truncate">{next.title}</div>
-            <div className="text-[11px] text-sky-100/80">{next.mapName} • {next.joinedCount}/{next.maxSlots} joined • Prize ৳{next.prizePool}</div></div>
+            <div className="text-[11px] text-sky-100/80">{next.mapName} • {next.joinedCount}/{next.maxSlots} joined • Prize ৳{next.prizePool}</div>
+            <div className="text-lg font-black tabular-nums text-white">{(() => { const ms = next.startsAtIso ? Date.parse(next.startsAtIso) - nowMs : NaN; if (Number.isNaN(ms)) return next.scheduledAt || ''; if (ms <= 0) return 'LIVE NOW'; const sec = Math.floor(ms/1000); return `${String(Math.floor(sec/3600)).padStart(2,'0')}:${String(Math.floor(sec%3600/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')} baki`; })()}</div></div>
             <span className="shrink-0 px-3 py-2 rounded-xl bg-white/15 border border-sky-200/50 text-[11px] font-black">{next.status === 'live' ? 'LIVE' : 'ROOM PENDING'}</span>
           </div>
         </button>) : null; })()}
@@ -2791,18 +2808,10 @@ function AdminMatchesSection({
             />
           </div>
           <div className="flex flex-wrap gap-1">
-            {(['all', 'upcoming', 'live', 'completed', 'cancelled'] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setMatchStatusFilter(st)}
-                className={`px-2 py-1 rounded-md text-[10px] font-semibold capitalize cursor-pointer border ${
-                  matchStatusFilter === st
-                    ? 'bg-emerald-500 border-emerald-400 text-[#040807]'
-                    : 'bg-[#040807]/70 border-emerald-500/20 text-emerald-100/70 hover:text-white'
-                }`}
-              >
-                {st}
+            {([['all','Sob'],['room','Room Baki'],['payment','Payment Baki'],['done','Sesh']] as const).map(([key, label]) => (
+              <button key={key} type="button" onClick={() => setMatchStatusFilter(key)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border ${matchStatusFilter === key ? 'bg-sky-500 border-sky-300 text-white shadow-[0_8px_20px_-8px_rgba(14,165,233,.9)]' : 'bg-[#020617]/80 border-sky-500/25 text-sky-100/75 hover:text-white'}`}>
+                {label} ({demoCounts[key]})
               </button>
             ))}
           </div>
@@ -2816,21 +2825,21 @@ function AdminMatchesSection({
                 key={t.id}
                 type="button"
                 onClick={() => setSelectedMatchId(t.id)}
-                className={`w-full text-left p-3 rounded-xl border text-xs transition-colors cursor-pointer ${
+                className={`w-full text-left p-2.5 rounded-xl border text-xs transition-all cursor-pointer ${
                   selectedMatch?.id === t.id
                     ? 'bg-emerald-500/20 border-emerald-400/60 text-white'
                     : 'glass-subpanel text-emerald-100/80 hover:border-emerald-400/40'
                 }`}
               >
-                <div className="font-semibold truncate">{t.title}</div>
-                <div className="text-[11px] text-emerald-200/60 mt-1 flex items-center justify-between">
-                  <span>
-                    {MODE_LABELS[t.mode] || t.mode} · {t.status}
-                  </span>
-                  <span className="tabular-nums">
-                    {t.joinedCount || 0}/{t.maxSlots}
-                  </span>
+                <div className="flex items-center gap-2">
+                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 shadow-[0_0_10px_currentColor] ${t.status === 'completed' || t.status === 'cancelled' ? 'bg-slate-500 text-slate-500' : isPaymentPending(t) ? 'bg-rose-400 text-rose-400' : isRoomPending(t) ? 'bg-amber-400 text-amber-400' : 'bg-emerald-400 text-emerald-400'}`} />
+                  <span className="font-semibold truncate">{t.matchNumber ? `${t.matchNumber} · ` : ''}{t.title}</span>
                 </div>
+                <div className="text-[11px] text-sky-100/65 mt-1 flex items-center justify-between gap-2">
+                  <span className="truncate">{MODE_LABELS[t.mode] || t.mode} · {t.mapName} · {t.startsAtIso ? new Date(t.startsAtIso).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) : t.scheduledAt}</span>
+                  <span className="tabular-nums shrink-0">{t.joinedCount || 0}/{t.maxSlots} · ৳{t.prizePool}</span>
+                </div>
+                <div className="text-[10px] font-bold mt-0.5">{t.status === 'completed' ? '✅ Sesh' : isPaymentPending(t) ? '🔴 Payment Baki' : isRoomPending(t) ? '🟡 Room Baki' : '🟢 Room Published'}</div>
               </button>
             ))
           )}
@@ -3209,9 +3218,8 @@ function AdminMatchesSection({
                 onSubmit={handlePublishRoomCredentials}
                 className="p-4 rounded-xl glass-subpanel space-y-3"
               >
-                <div className="text-xs font-semibold text-white">
-                  Publish Room ID & Password (Starts Match & Alerts Joined Players)
-                </div>
+                <div className="text-sm font-black text-white">🔑 Room ID / Pass Publish</div>
+                <div className="flex items-center gap-2 text-[10px] font-bold text-sky-200"><span className="px-2 py-1 rounded-full bg-sky-500/25 border border-sky-400/50">1 Room ID</span><span>→</span><span className="px-2 py-1 rounded-full bg-sky-500/25 border border-sky-400/50">2 Password</span><span>→</span><span className="px-2 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/50">3 Publish</span></div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input
                     type="text"
@@ -3219,7 +3227,7 @@ function AdminMatchesSection({
                     value={roomIdInput}
                     onChange={(e) => setRoomIdInput(e.target.value)}
                     placeholder="Custom Room ID"
-                    className="px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                    className="px-4 py-3.5 rounded-2xl bg-[#020617]/90 border-2 border-sky-400/50 text-lg font-black tracking-wider text-white tabular-nums focus:outline-none focus:border-sky-300 shadow-[inset_0_3px_10px_rgba(0,0,0,.7),0_0_24px_-8px_rgba(56,189,248,.9)]"
                   />
                   <input
                     type="text"
@@ -3227,7 +3235,7 @@ function AdminMatchesSection({
                     value={roomPassInput}
                     onChange={(e) => setRoomPassInput(e.target.value)}
                     placeholder="Room Password"
-                    className="px-3 py-2 rounded-lg bg-[#040807]/85 border border-emerald-500/25 text-xs text-white focus:outline-none focus:border-emerald-400"
+                    className="px-4 py-3.5 rounded-2xl bg-[#020617]/90 border-2 border-sky-400/50 text-lg font-black tracking-wider text-white focus:outline-none focus:border-sky-300 shadow-[inset_0_3px_10px_rgba(0,0,0,.7),0_0_24px_-8px_rgba(56,189,248,.9)]"
                   />
                   <button
                     type="submit"
@@ -3286,19 +3294,19 @@ function AdminMatchesSection({
                             <td className="py-2.5 px-3 font-bold text-white tabular-nums">
                               #{reg.slotNumber}
                             </td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-1.5 px-2.5">
                               <div className="text-emerald-400 font-semibold tabular-nums">
                                 {reg.playerCode}
                               </div>
                               <div className="text-white break-words [overflow-wrap:anywhere]">{reg.accountName}</div>
                             </td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-1.5 px-2.5">
                               <div className="text-white font-medium break-words [overflow-wrap:anywhere]">{reg.ffIgn}</div>
                               <div className="text-[11px] text-emerald-200/60 tabular-nums">
                                 UID: {reg.ffUid}
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 text-right">
+                            <td className="py-1.5 px-2.5 text-right">
                               {reg.payoutCredited ? (
                                 <span className="text-emerald-400 font-semibold tabular-nums">
                                   Paid ৳{reg.prizeWon}
@@ -3376,6 +3384,8 @@ function AdminMatchPaymentSection({
   const [confirmRefundOpen, setConfirmRefundOpen] = useState(false);
   const [refundingAll, setRefundingAll] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [paySearch, setPaySearch] = useState('');
+  const [prizeOnly, setPrizeOnly] = useState(false);
 
   useEffect(() => {
     setConfirmRefundOpen(false);
@@ -3831,6 +3841,30 @@ function AdminMatchPaymentSection({
     }
   };
 
+  const payTotals = useMemo(() => {
+    let prize = 0, coins = 0, winners = 0;
+    for (const r of registrations) {
+      const e = payoutEdits[r.uid];
+      const pz = Math.max(0, Number(e?.prizeWon ?? r.prizeWon) || 0);
+      const cn = Math.max(0, Number(e?.coins ?? r.coinsAwarded ?? 0) || 0);
+      prize += pz; coins += cn; if (pz > 0 || cn > 0) winners += 1;
+    }
+    return { prize: Math.round(prize), coins: Math.round(coins), winners };
+  }, [registrations, payoutEdits]);
+  const visibleRegs = useMemo(() => {
+    const q = paySearch.trim().toLowerCase();
+    return registrations.filter((r) => {
+      const e = payoutEdits[r.uid];
+      const pz = Math.max(0, Number(e?.prizeWon ?? r.prizeWon) || 0);
+      const cn = Math.max(0, Number(e?.coins ?? r.coinsAwarded ?? 0) || 0);
+      const rank = Math.max(0, Number(e?.placement ?? r.placement) || 0);
+      const kills = Math.max(0, Number(e?.kills ?? r.kills) || 0);
+      if (prizeOnly && !(pz > 0 || cn > 0 || rank > 0 || kills > 0)) return false;
+      if (!q) return true;
+      return [r.accountName, r.ffIgn, r.playerCode, r.ffUid, String(r.slotNumber)].some((f) => String(f || '').toLowerCase().includes(q));
+    });
+  }, [registrations, payoutEdits, paySearch, prizeOnly]);
+
   const totalRefundPreview = useMemo(() => {
     if (!selectedMatch) return 0;
     return registrations.reduce(
@@ -4025,6 +4059,13 @@ function AdminMatchPaymentSection({
                 </div>
               )}
 
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex rounded-xl overflow-hidden border border-sky-400/40 text-[11px] font-bold">
+                  <button type="button" onClick={() => setPrizeOnly(true)} className={`px-3 py-2 cursor-pointer ${prizeOnly ? 'bg-sky-500 text-white' : 'bg-[#020617]/80 text-sky-100/70'}`}>Sudhu Prize Pabe</button>
+                  <button type="button" onClick={() => setPrizeOnly(false)} className={`px-3 py-2 cursor-pointer ${!prizeOnly ? 'bg-sky-500 text-white' : 'bg-[#020617]/80 text-sky-100/70'}`}>Sobai ({registrations.length})</button>
+                </div>
+                <input type="search" value={paySearch} onChange={(e) => setPaySearch(e.target.value)} placeholder="Name / slot / UID search..." className="flex-1 min-w-[160px] px-3 py-2 rounded-xl bg-[#020617]/85 border border-sky-500/30 text-xs text-white focus:outline-none focus:border-sky-300" />
+              </div>
               {registrations.length === 0 ? (
                 <div className="p-6 rounded-xl glass-subpanel text-center text-xs text-emerald-200/65">
                   No players joined this match. You can still click &ldquo;Complete Match &amp; Send All Prizes&rdquo; to archive and hide it from the app.
@@ -4044,7 +4085,7 @@ function AdminMatchPaymentSection({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-emerald-500/15">
-                      {registrations.map((reg) => {
+                      {visibleRegs.map((reg) => {
                         const rateNum = Math.max(0, Number(coinsRate) || 0);
                         const edit = payoutEdits[reg.uid] || {
                           placement: String(reg.placement),
@@ -4054,7 +4095,7 @@ function AdminMatchPaymentSection({
                         };
                         return (
                           <tr key={reg.uid} className="hover:bg-emerald-500/10">
-                            <td className="py-2.5 px-3">
+                            <td className="py-1.5 px-2.5">
                               <div className="text-emerald-400 font-semibold tabular-nums">
                                 {reg.playerCode}
                               </div>
@@ -4063,28 +4104,28 @@ function AdminMatchPaymentSection({
                                 Slot #{reg.slotNumber}
                               </div>
                             </td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-1.5 px-2.5">
                               <div className="text-white font-medium break-words [overflow-wrap:anywhere]">{reg.ffIgn}</div>
                               <div className="text-[11px] text-emerald-200/60 tabular-nums">
                                 UID: {reg.ffUid}
                               </div>
                             </td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-1.5 px-2.5">
                               <input
                                 type="number"
                                 min={0}
                                 max={100}
                                 value={edit.placement}
-                                onChange={(e) =>
-                                  setPayoutEdits((prev) => ({
-                                    ...prev,
-                                    [reg.uid]: { ...edit, placement: e.target.value },
-                                  }))
-                                }
+                                onChange={(e) => {
+                                  const rank = Math.max(0, Number(e.target.value) || 0);
+                                  const k = Math.max(0, Number(edit.kills) || 0);
+                                  const rankPrizes: Record<number, number> = {1: parsePrizeAmount(selectedMatch.prize1st),2: parsePrizeAmount(selectedMatch.prize2nd),3: parsePrizeAmount(selectedMatch.prize3rd),4: parsePrizeAmount(selectedMatch.prize4th),5: parsePrizeAmount(selectedMatch.prize5th)};
+                                  setPayoutEdits((prev) => ({ ...prev, [reg.uid]: { ...edit, placement: e.target.value, prizeWon: String(Math.round((rankPrizes[rank] || 0) + k * (selectedMatch.perKillPrize || 0))) } }));
+                                }}
                                 className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums"
                               />
                             </td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-1.5 px-2.5">
                               <input
                                 type="number"
                                 min={0}
@@ -4100,13 +4141,14 @@ function AdminMatchPaymentSection({
                                       ...edit,
                                       kills: nextKills,
                                       coins: String(autoCoins),
+                                      prizeWon: String(Math.round((({1: parsePrizeAmount(selectedMatch.prize1st),2: parsePrizeAmount(selectedMatch.prize2nd),3: parsePrizeAmount(selectedMatch.prize3rd),4: parsePrizeAmount(selectedMatch.prize4th),5: parsePrizeAmount(selectedMatch.prize5th)} as Record<number, number>)[Math.max(0, Number(edit.placement) || 0)] || 0) + kNum * (selectedMatch.perKillPrize || 0))),
                                     },
                                   }));
                                 }}
                                 className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-white tabular-nums"
                               />
                             </td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-1.5 px-2.5">
                               <input
                                 type="number"
                                 min={0}
@@ -4121,7 +4163,7 @@ function AdminMatchPaymentSection({
                                 className="w-20 px-2 py-1.5 rounded bg-[#040807]/85 border border-emerald-500/25 text-emerald-400 font-semibold tabular-nums"
                               />
                             </td>
-                            <td className="py-2.5 px-3">
+                            <td className="py-1.5 px-2.5">
                               <input
                                 type="number"
                                 min={0}
@@ -4136,7 +4178,7 @@ function AdminMatchPaymentSection({
                                 className="w-16 px-2 py-1.5 rounded bg-[#040807]/85 border border-amber-400/35 text-amber-300 font-semibold tabular-nums"
                               />
                             </td>
-                            <td className="py-2.5 px-3 text-right">
+                            <td className="py-1.5 px-2.5 text-right">
                               <button
                                 type="button"
                                 disabled={savingId === reg.uid || completingAll}
@@ -4157,6 +4199,11 @@ function AdminMatchPaymentSection({
                   </table>
                 </div>
               )}
+              <div className="sticky bottom-2 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-sky-400/50 bg-[#020617]/95 backdrop-blur px-3 py-2.5 shadow-[0_24px_50px_-16px_rgba(14,165,233,.85),inset_0_1px_0_rgba(224,242,254,.3)]">
+                <span className="text-[11px] font-bold text-sky-100">Total ৳{payTotals.prize.toLocaleString()} · {payTotals.coins} Coins · {payTotals.winners} Winner</span>
+                <button type="button" onClick={handleAutoCalcPrizes} disabled={registrations.length === 0} className="px-3 py-2 rounded-xl bg-sky-500/25 border border-sky-400/60 text-[11px] font-black text-sky-100 cursor-pointer disabled:opacity-50">Auto-Calc</button>
+                <button type="button" onClick={handleCompleteAndDistributeAll} disabled={completingAll || refundingAll} className="flex-1 min-w-[170px] px-3 py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 text-white text-[11px] font-black cursor-pointer disabled:opacity-50 shadow-[0_5px_0_#064e3b,0_16px_30px_-10px_rgba(16,185,129,.9)]">{completingAll ? 'Completing...' : 'Complete Match & Send All Prizes'}</button>
+              </div>
             </>
           ) : (
             <div className="p-8 text-center text-xs text-emerald-200/65">
@@ -6088,14 +6135,14 @@ function AdminGatewaySection({
                       <td className="py-2.5 px-3 text-right font-bold text-emerald-400 tabular-nums">
                         ৳{rec.amount.toLocaleString()}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-1.5 px-2.5">
                         {rec.claimed ? (
                           <span className="text-cyan-300 font-semibold">Auto-Credited</span>
                         ) : (
                           <span className="text-emerald-400">Ready</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-right">
+                      <td className="py-1.5 px-2.5 text-right">
                         {!rec.claimed && (
                           <button
                             type="button"

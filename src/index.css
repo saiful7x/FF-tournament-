@@ -1266,3 +1266,14 @@
 .withdraw-stat{border-radius:16px;padding:10px 12px;background:linear-gradient(160deg,rgba(8,32,72,.9),rgba(2,10,30,.94));border:1px solid rgba(56,189,248,.32);box-shadow:inset 0 3px 10px rgba(0,0,0,.6),inset 0 -1px 0 rgba(125,211,252,.28),0 8px 20px -12px rgba(14,165,233,.8)}
 .withdraw-copy{width:30px;height:30px;flex-shrink:0;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;color:#bae6fd;background:linear-gradient(180deg,rgba(56,189,248,.35),rgba(37,99,235,.35));border:1px solid rgba(125,211,252,.6);box-shadow:0 4px 0 rgba(23,37,84,.9),0 10px 20px -8px rgba(56,189,248,.9),inset 0 1px 0 rgba(255,255,255,.45);cursor:pointer}
 .withdraw-copy:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(23,37,84,.9)}
+
+/* Profile 3D animation + lighting (premium navy) */
+.profile-3d{perspective:1200px}
+.profile-3d>section,.profile-3d>div>section{position:relative;border-radius:22px;transform:translateZ(0);transition:transform .25s ease,box-shadow .25s ease;box-shadow:0 26px 52px -22px rgba(0,0,0,.9),0 14px 38px -16px rgba(14,165,233,.65),inset 0 1px 0 rgba(224,242,254,.22),inset 0 -18px 30px -22px rgba(56,189,248,.65)}
+.profile-3d>section::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(360px 150px at 85% -30%,rgba(125,211,252,.38),transparent 65%),linear-gradient(115deg,rgba(255,255,255,.08),transparent 42%);animation:profileLight 5s ease-in-out infinite alternate}
+@keyframes profileLight{from{opacity:.55;transform:translateX(-4%)}to{opacity:1;transform:translateX(4%)}}
+@media(hover:hover){.profile-3d>section:hover,.profile-3d>div>section:hover{transform:translateY(-3px) rotateX(1.2deg);box-shadow:0 34px 64px -22px rgba(0,0,0,.92),0 22px 48px -16px rgba(14,165,233,.85),inset 0 1px 0 rgba(224,242,254,.3)}}
+.profile-3d img{filter:drop-shadow(0 10px 22px rgba(14,165,233,.55))}
+.profile-3d-card{border:1px solid rgba(125,211,252,.55)!important;background:linear-gradient(160deg,rgba(10,35,80,.97),rgba(2,8,28,.99) 60%)!important;box-shadow:0 34px 80px -20px rgba(0,0,0,.95),0 20px 52px -16px rgba(14,165,233,.8),inset 0 1px 0 rgba(224,242,254,.35)!important;animation:profilePop .35s cubic-bezier(.2,1.4,.4,1)}
+@keyframes profilePop{from{opacity:0;transform:translateY(18px) rotateX(4deg) scale(.97)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.profile-3d>section::before,.profile-3d-card{animation:none}}

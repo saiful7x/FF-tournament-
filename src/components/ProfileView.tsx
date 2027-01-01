@@ -1120,7 +1120,7 @@ export function ProfileView({
   ];
 
   return (
-    <div className="max-w-lg mx-auto space-y-5 pb-8">
+    <div className="profile-3d max-w-lg mx-auto space-y-5 pb-8">
       {/* Centered Clean Profile Hero with Upgraded Pro RGB Lighting */}
       <section className="flex flex-col items-center text-center pt-4 space-y-3">
         <div className="relative">
@@ -1261,69 +1261,7 @@ export function ProfileView({
         </div>
       </section>
 
-      {/* Running Joined Matches (Live from Firestore Registrations) */}
-      {myRunningMatches.length > 0 && (
-        <section className="p-4 rounded-2xl bg-white dark:bg-[#0b1110] border border-slate-200/80 dark:border-emerald-500/25 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)] dark:shadow-[0_12px_32px_-16px_rgba(0,0,0,0.75)] space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-              <Gamepad2 className="w-4 h-4 text-emerald-500" />
-              <span>Running Joined Matches</span>
-            </div>
-            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-300 tabular-nums">
-              {myRunningMatches.length}
-            </span>
-          </div>
-          <div className="space-y-2">
-            {myRunningMatches.map((m) => {
-              const subMeta = SUB_MODE_META[resolveTournamentSubMode(m)];
-              const startMs = m.startsAtIso ? Date.parse(m.startsAtIso) : NaN;
-              const isLive = m.status === 'live' || (!Number.isNaN(startMs) && startMs <= Date.now());
-              const slotNum = joinedSlotsMap[m.id] || 0;
-              const isCoin = m.entryCurrency === 'coin';
-              const entryTxt = isCoin
-                ? `${Math.max(0, Math.round(Number(m.entryCoinFee || 0)))} Coins`
-                : m.entryFee === 0
-                  ? 'FREE'
-                  : `৳${m.entryFee}`;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onOpenMatch?.(m.id)}
-                  className="w-full p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-emerald-500/20 hover:border-emerald-400/60 transition-all flex items-center justify-between gap-2.5 text-left cursor-pointer"
-                >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase shrink-0 ${
-                          isLive
-                            ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-400/40'
-                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-400/40'
-                        }`}
-                      >
-                        {isLive ? 'LIVE' : 'UPCOMING'}
-                      </span>
-                      {slotNum > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/35 text-[9px] font-extrabold text-cyan-700 dark:text-cyan-200 tabular-nums shrink-0">
-                          Slot #{slotNum}
-                        </span>
-                      )}
-                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                        {m.title}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-white/60 tabular-nums truncate">
-                      {subMeta.label} · {m.mapName} · Entry {entryTxt} · Prize ৳{m.prizePool}
-                    </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-emerald-500 shrink-0" />
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
+      {/* Running joined matches intentionally hidden on own profile; other users see it in PlayerProfileModal. */}
       {/* Clean Hairline-Separated 3-Column Stats Strip */}
       <section className="rounded-2xl bg-white dark:bg-[#0b1110] border border-slate-200/80 dark:border-white/[0.08] shadow-sm dark:shadow-none grid grid-cols-3 divide-x divide-slate-200/75 dark:divide-white/[0.07]">
         <div className="py-3.5 px-2 text-center space-y-0.5">

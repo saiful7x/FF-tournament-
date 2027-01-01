@@ -89,7 +89,7 @@ export function PlayerProfileModal({
   }, [tournaments]);
 
   useEffect(() => {
-    if (!player?.uid) {
+    if (!player?.uid || player.uid === currentUid) {
       setVerifiedSlots({});
       setCheckedIds([]);
       setCheckingMatches(false);
@@ -147,7 +147,7 @@ export function PlayerProfileModal({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [player?.uid, activeTournamentIdsKey]);
+  }, [player?.uid, currentUid, activeTournamentIdsKey]);
 
   const runningMatches = useMemo(() => {
     if (!player) return [];
@@ -201,7 +201,7 @@ export function PlayerProfileModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl glass-panel border border-emerald-500/35 shadow-[0_24px_80px_rgba(0,0,0,0.9)] overflow-hidden max-h-[90dvh] flex flex-col"
+        className="profile-3d-card w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl glass-panel overflow-hidden max-h-[90dvh] flex flex-col"
       >
         {/* Top Accent Strip */}
         <div className="h-1.5 w-full bg-gradient-to-r from-emerald-500 via-cyan-400 to-emerald-400 shrink-0" />
@@ -408,7 +408,8 @@ export function PlayerProfileModal({
             </div>
           </div>
 
-          {/* Running Joined Matches */}
+          {/* Running Joined Matches: only when another user views this profile */}
+          {!isMe && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
@@ -488,6 +489,7 @@ export function PlayerProfileModal({
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
     </div>,

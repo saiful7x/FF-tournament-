@@ -70,7 +70,8 @@ export function AvatarFrameWrap({
   children: React.ReactNode;
 }) {
   const frame = getShopFrame(frameId);
-  const padClass = size === 'sm' ? 'p-[2.5px]' : size === 'md' ? 'p-[3.5px]' : 'p-[4.5px]';
+  const padClass = size === 'sm' ? 'p-[2px]' : size === 'md' ? 'p-[3px]' : 'p-[4px]';
+  const innerSizeClass = size === 'sm' ? 'w-10 h-10' : size === 'md' ? 'w-12 h-12' : 'w-24 h-24';
   const showGlow = size !== 'sm';
   const showOrbitSpark = size === 'lg';
   const crownSize = size === 'sm' ? 'w-3.5 h-3.5 -top-2' : size === 'md' ? 'w-5 h-5 -top-3.5' : 'w-7 h-7 -top-4';
@@ -102,7 +103,7 @@ export function AvatarFrameWrap({
         />
       )}
       <div className={`${frame.ringClass} ${padClass}`}>
-        <div className="relative z-10 rounded-full overflow-hidden flex items-center justify-center">
+        <div className={`relative z-10 ${innerSizeClass} rounded-full overflow-hidden bg-[#0a1210] flex items-center justify-center`}>
           {children}
         </div>
       </div>

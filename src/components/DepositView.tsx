@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { doc, getDoc, getDocFromServer, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import {
   AlertTriangle,
   Check,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { pushNavHistory, useBackHandler } from '../lib/backNavigation';
 import {
+  auth,
   db,
   generateSafeId,
 } from '../lib/firebase';
@@ -1071,7 +1072,26 @@ export function DepositView({
             if (!profileDiag && safePlayerCode.length < 4) profileDiag = `bad-pcode:${safePlayerCode}`;
             if (!profileDiag && safeAccountName.length < 1) profileDiag = 'bad-aname';
             if (!profileDiag) {
-              profileDiag = `rec:${String(receiptData?.method)}/${String(receiptData?.amount)}/bal:${String(diagData?.walletBalance)}/role:${String(diagData?.role)}/uid:${profile.uid.slice(0, 6)}`;
+              const parts: string[] = [
+                `am:${auth.currentUser?.uid === profile.uid ? 1 : 0}`,
+              ];
+              try {
+                await updateDoc(doc(db, 'users', profile.uid), {
+                  lastActiveAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+                parts.push('hb:OK');
+              } catch (hbErr) {
+                const hbCode =
+                  hbErr && typeof hbErr === 'object' && 'code' in hbErr
+                    ? String((hbErr as { code: unknown }).code)
+                    : 'err';
+                parts.push(`hb:${hbCode}`);
+              }
+              parts.push(`rec:${String(receiptData?.method)}/${String(receiptData?.amount)}/${typeof receiptData?.amount}`);
+              parts.push(`bal:${String(diagData?.walletBalance)}/${typeof diagData?.walletBalance}`);
+              parts.push(`role:${String(diagData?.role)}/uid:${profile.uid.slice(0, 6)}`);
+              profileDiag = parts.join('|');
             }
           }
           errCode = profileDiag

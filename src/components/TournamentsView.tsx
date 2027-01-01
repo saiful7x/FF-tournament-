@@ -4,11 +4,13 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   increment,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -46,6 +48,7 @@ import { SocialActions } from './PlayerProfileModal';
 import { AvatarFrameWrap, CoinIcon, VerifiedBadge } from './VerifiedBadge';
 import { playSound } from '../lib/sound';
 import {
+  auth,
   db,
   generateSafeId,
   handleFirestoreError,
@@ -596,12 +599,12 @@ export function TournamentsView({
       {viewLevel === 'home' && (
         <div className="space-y-4">
           {/* 1. Compact Profile Bar (Matches Screenshot 19-19-38-091) */}
-          <div className="rounded-2xl glass-panel border border-emerald-500/30 p-3 sm:p-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="rounded-2xl glass-panel border border-emerald-500/30 p-3 sm:p-4 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => onNavigateProfile?.()}
-                className="shrink-0 cursor-pointer"
+                className="shrink-0 cursor-pointer flex items-center justify-center"
                 aria-label="Open player profile"
               >
                 <AvatarFrameWrap frameId={profile.equippedFrame} size="sm">
@@ -618,12 +621,12 @@ export function TournamentsView({
                 </AvatarFrameWrap>
               </button>
 
-              <div className="min-w-0">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-200/65">
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-200/65 leading-tight">
                   WELCOME BACK,
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm sm:text-base font-extrabold text-white tracking-tight truncate tabular-nums">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-xs sm:text-sm font-extrabold text-white tracking-tight truncate tabular-nums">
                     FF ID: #{profile.playerCode}
                   </span>
                   <VerifiedBadge
@@ -634,7 +637,7 @@ export function TournamentsView({
                   <button
                     type="button"
                     onClick={handleCopyPlayerId}
-                    className="min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-md text-emerald-200/75 hover:text-emerald-300 hover:bg-emerald-500/15 transition-colors cursor-pointer"
+                    className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded-md text-emerald-200/75 hover:text-emerald-300 hover:bg-emerald-500/15 transition-colors cursor-pointer shrink-0"
                     aria-label="Copy Player ID"
                     title="Copy Player ID"
                   >
@@ -645,18 +648,18 @@ export function TournamentsView({
                     )}
                   </button>
                 </div>
-                <div className="text-xs text-emerald-100/75 truncate">{profile.displayName}</div>
+                <div className="text-[11px] text-emerald-100/75 truncate leading-tight">{profile.displayName}</div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center shrink-0">
               <button
                 type="button"
                 onClick={onNavigateDeposit}
-                className="min-h-[42px] px-3.5 py-2 rounded-full bg-emerald-500/15 border border-emerald-500/45 hover:bg-emerald-500/25 transition-colors inline-flex items-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.2)]"
+                className="min-h-[38px] px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/45 hover:bg-emerald-500/25 transition-colors inline-flex items-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.2)] whitespace-nowrap"
               >
-                <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-xs sm:text-sm font-bold text-white tabular-nums">
+                <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="text-xs font-bold text-white tabular-nums">
                   + Add Money
                 </span>
               </button>
@@ -1732,6 +1735,56 @@ function MatchInteractionOverlay({
         err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
           ? (err as { code: string }).code
           : 'error';
+      let diag = '';
+      if (code === 'permission-denied') {
+        const parts: string[] = [`am:${auth.currentUser?.uid === profile.uid ? 1 : 0}`];
+        try {
+          await updateDoc(doc(db, 'users', profile.uid), {
+            lastActiveAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          parts.push('hb:OK');
+        } catch (hbErr) {
+          const hbCode =
+            hbErr && typeof hbErr === 'object' && 'code' in hbErr
+              ? String((hbErr as { code: unknown }).code)
+              : 'err';
+          parts.push(`hb:${hbCode}`);
+        }
+        try {
+          const [tSnap, uSnap, rSnap] = await Promise.all([
+            getDocFromServer(doc(db, 'tournaments', tournament.id)),
+            getDocFromServer(doc(db, 'users', profile.uid)),
+            getDocFromServer(doc(db, 'tournaments', tournament.id, 'registrations', profile.uid)),
+          ]);
+          parts.push(`re:${rSnap.exists() ? 1 : 0}`);
+          if (tSnap.exists()) {
+            const td = tSnap.data() as Record<string, unknown>;
+            const allowedT = new Set([
+              'id', 'title', 'mode', 'subMode', 'pov', 'matchNumber', 'mapName', 'imageUrl',
+              'entryFee', 'entryCurrency', 'entryCoinFee', 'prizePool', 'perKillPrize', 'coinsPerKill',
+              'prize1st', 'prize2nd', 'prize3rd', 'prize4th', 'prize5th', 'maxSlots', 'joinedCount',
+              'status', 'scheduledAt', 'startsAtIso', 'rulesText', 'createdBy', 'createdAt', 'updatedAt',
+            ]);
+            const extraT = Object.keys(td).find((k) => !allowedT.has(k));
+            if (extraT) parts.push(`te:${extraT}`);
+            parts.push(`ts:${String(td.status)}/${String(td.joinedCount)}/${String(td.maxSlots)}/f:${String(td.entryFee)}/c:${String(td.entryCurrency ?? 'none')}`);
+          } else {
+            parts.push('t:miss');
+          }
+          if (uSnap.exists()) {
+            const ud = uSnap.data() as Record<string, unknown>;
+            const isTs = (v: unknown) => Boolean(v && typeof v === 'object' && typeof (v as { toMillis?: unknown }).toMillis === 'function');
+            if (!isTs(ud.createdAt)) parts.push('uc:bad');
+            if (!isTs(ud.updatedAt)) parts.push('uu:bad');
+            if (ud.isBlocked === true) parts.push('u:blk');
+            parts.push(`ub:${String(ud.walletBalance)}/mp:${String(ud.matchesPlayed)}`);
+          }
+        } catch {
+          parts.push('rd:err');
+        }
+        diag = ` [${parts.join('|')}]`;
+      }
       console.error('Tournament join error:', err, {
         tournamentId: tournament.id,
         uid: profile.uid,
@@ -1740,8 +1793,9 @@ function MatchInteractionOverlay({
         walletBalanceNum,
         isFreeMatch,
         isCoinMatch,
+        diag,
       });
-      setJoinError(`ম্যাচে জয়েন করা যায়নি (${code})। অনুগ্রহ করে আবার চেষ্টা করুন।`);
+      setJoinError(`ম্যাচে জয়েন করা যায়নি (${code}${diag})। অনুগ্রহ করে আবার চেষ্টা করুন।`);
     } finally {
       setJoining(false);
     }

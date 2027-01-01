@@ -73,10 +73,13 @@ service cloud.firestore {
         (!('isChatMuted' in u) || u.isChatMuted == null || u.isChatMuted == false);
     }
 
-    function isValidAutoReceiptClaim(trxKey) {
+    function autoReceiptMatchesApprovedLock(trxKey) {
       let lockAfter = getAfter(/databases/$(database)/documents/trxLocks/$(trxKey)).data;
-      return isNotBlocked() &&
-        existing().claimed == false &&
+      return lockAfter.status == 'approved';
+    }
+
+    function isValidAutoReceiptClaim(trxKey) {
+      return existing().claimed == false &&
         incoming().claimed == true &&
         incoming().claimedBy == request.auth.uid &&
         incoming().trxKey == existing().trxKey &&
@@ -85,44 +88,44 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().claimedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimedBy', 'claimedAt']) &&
-        lockAfter.status == 'approved';
+        isNotBlocked() &&
+        autoReceiptMatchesApprovedLock(trxKey);
     }
 
-    function isValidTrxLockApprovedCreate(trxKey) {
+    function trxLockApprovedMatchesReceipt(trxKey) {
       let rec = get(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data;
       let recAfter = getAfter(/databases/$(database)/documents/gatewayReceipts/$(trxKey)).data;
-      return incoming().status == 'approved' &&
-        rec.claimed == false &&
+      return rec.claimed == false &&
         rec.amount >= incoming().amount - 0.01 &&
         rec.amount <= incoming().amount + 0.01 &&
         rec.method == incoming().method &&
         recAfter.claimed == true;
     }
 
-    function isValidTrxLockCreate(trxKey) {
+    function trxLockMatchesTx(trxKey) {
       let tx = getAfter(/databases/$(database)/documents/transactions/$(incoming().txId)).data;
-      return isNotBlocked() &&
-        isValidTrxLock(incoming()) &&
-        incoming().trxKey == trxKey &&
-        incoming().uid == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        !exists(/databases/$(database)/documents/trxLocks/$(trxKey)) &&
-        tx.uid == request.auth.uid &&
+      return tx.uid == request.auth.uid &&
         tx.type == 'deposit' &&
         tx.amount == incoming().amount &&
         tx.status == incoming().status && (
           incoming().status == 'pending' ||
-          isValidTrxLockApprovedCreate(trxKey)
+          (incoming().status == 'approved' && trxLockApprovedMatchesReceipt(trxKey))
         );
     }
 
-    function isValidAutoDepositUserUpdate(userId) {
+    function isValidTrxLockCreate(trxKey) {
+      return isValidTrxLock(incoming()) &&
+        incoming().trxKey == trxKey &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isNotBlocked() &&
+        !exists(/databases/$(database)/documents/trxLocks/$(trxKey)) &&
+        trxLockMatchesTx(trxKey);
+    }
+
+    function autoDepositUserMatchesTx(userId) {
       let tx = getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data;
-      return existing().isBlocked == false &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'lastTxId', 'updatedAt']) &&
-        'lastTxId' in incoming() &&
-        isValidId(incoming().lastTxId) &&
-        !exists(/databases/$(database)/documents/transactions/$(incoming().lastTxId)) &&
+      return !exists(/databases/$(database)/documents/transactions/$(incoming().lastTxId)) &&
         tx.type == 'deposit' &&
         tx.uid == userId &&
         tx.status == 'approved' &&
@@ -130,52 +133,74 @@ service cloud.firestore {
         incoming().walletBalance <= existing().walletBalance + tx.amount + 0.01;
     }
 
-    function isValidAutoDepositTxCreate(txId) {
+    function isValidAutoDepositUserUpdate(userId) {
+      return existing().isBlocked == false &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'lastTxId', 'updatedAt']) &&
+        'lastTxId' in incoming() &&
+        isValidId(incoming().lastTxId) &&
+        autoDepositUserMatchesTx(userId);
+    }
+
+    function autoDepositTxMatchesLockAndUser(txId) {
       let lock = getAfter(/databases/$(database)/documents/trxLocks/$(incoming().trxKey)).data;
       let uAfter = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return lock.status == 'approved' &&
+        lock.txId == txId &&
+        uAfter.lastTxId == txId;
+    }
+
+    function isValidAutoDepositTxCreate(txId) {
       return incoming().type == 'deposit' &&
         incoming().status == 'approved' &&
         incoming().method in ['bkash', 'nagad', 'rocket', 'binance', 'upi'] &&
         incoming().amount >= 10 &&
         incoming().amount <= 100000 &&
         'trxKey' in incoming() &&
-        lock.status == 'approved' &&
-        lock.txId == txId &&
-        uAfter.lastTxId == txId;
+        incoming().trxKey is string &&
+        isValidId(incoming().trxKey) &&
+        autoDepositTxMatchesLockAndUser(txId);
     }
 
-    function isValidCashJoinUserUpdate(userId) {
+    function cashJoinUserMatchesTournament(userId) {
       let t = get(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)).data;
       let fee = ('entryFee' in t && t.entryFee != null) ? t.entryFee : 0;
-      return existing().isBlocked == false &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'matchesPlayed', 'lastMatchId', 'activeMatchIds', 'updatedAt']) &&
-        'lastMatchId' in incoming() &&
-        isValidId(incoming().lastMatchId) &&
-        !exists(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
+      return !exists(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
         existsAfter(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
-        incoming().matchesPlayed == existing().matchesPlayed + 1 &&
         (!('entryCurrency' in t) || t.entryCurrency == null || t.entryCurrency == 'cash') &&
         incoming().walletBalance >= existing().walletBalance - fee - 0.01 &&
         incoming().walletBalance <= existing().walletBalance - fee + 0.01;
     }
 
-    function isValidCoinJoinUserUpdate(userId) {
+    function isValidCashJoinUserUpdate(userId) {
+      return existing().isBlocked == false &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'matchesPlayed', 'lastMatchId', 'activeMatchIds', 'updatedAt']) &&
+        'lastMatchId' in incoming() &&
+        isValidId(incoming().lastMatchId) &&
+        incoming().matchesPlayed == existing().matchesPlayed + 1 &&
+        cashJoinUserMatchesTournament(userId);
+    }
+
+    function coinJoinUserMatchesTournament(userId) {
       let t = get(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)).data;
       let coinFee = ('entryCoinFee' in t && t.entryCoinFee != null) ? t.entryCoinFee : 0;
       let curCoins = ('coins' in existing() && existing().coins != null) ? existing().coins : 0;
+      return !exists(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
+        existsAfter(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
+        'entryCurrency' in t &&
+        t.entryCurrency == 'coin' &&
+        incoming().coins == curCoins - coinFee;
+    }
+
+    function isValidCoinJoinUserUpdate(userId) {
       return existing().isBlocked == false &&
         incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'matchesPlayed', 'lastMatchId', 'activeMatchIds', 'updatedAt']) &&
         'lastMatchId' in incoming() &&
         isValidId(incoming().lastMatchId) &&
-        !exists(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
-        existsAfter(/databases/$(database)/documents/tournaments/$(incoming().lastMatchId)/registrations/$(userId)) &&
         incoming().matchesPlayed == existing().matchesPlayed + 1 &&
         incoming().walletBalance == existing().walletBalance &&
-        'entryCurrency' in t &&
-        t.entryCurrency == 'coin' &&
         'coins' in incoming() &&
         incoming().coins >= 0 &&
-        incoming().coins == curCoins - coinFee;
+        coinJoinUserMatchesTournament(userId);
     }
 
     function isValidRegCreate(tournamentId) {
@@ -208,19 +233,23 @@ service cloud.firestore {
         );
     }
 
-    function isValidSlotCreate(tournamentId, slotId) {
+    function slotCreateMatchesTournament(tournamentId, slotId) {
       let t = get(/databases/$(database)/documents/tournaments/$(tournamentId)).data;
-      return isNotBlocked() &&
-        isValidSlotBooking(incoming()) &&
+      return t.status == 'upcoming' &&
+        incoming().slotNumber <= t.maxSlots &&
+        !exists(/databases/$(database)/documents/tournaments/$(tournamentId)/slots/$(slotId)) &&
+        existsAfter(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid));
+    }
+
+    function isValidSlotCreate(tournamentId, slotId) {
+      return isValidSlotBooking(incoming()) &&
         slotId.matches('^[0-9]{1,3}$') &&
         slotId == string(incoming().slotNumber) &&
         incoming().tournamentId == tournamentId &&
         incoming().uid == request.auth.uid &&
         incoming().bookedAt == request.time &&
-        t.status == 'upcoming' &&
-        incoming().slotNumber <= t.maxSlots &&
-        !exists(/databases/$(database)/documents/tournaments/$(tournamentId)/slots/$(slotId)) &&
-        existsAfter(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid));
+        isNotBlocked() &&
+        slotCreateMatchesTournament(tournamentId, slotId);
     }
 
     // 3. Entity Validation Blueprints

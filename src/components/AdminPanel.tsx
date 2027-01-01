@@ -167,6 +167,32 @@ function toTsMillis(ts: unknown): number {
   return 0;
 }
 
+function matchStartMs(t: Tournament): number {
+  const ms = t.startsAtIso ? Date.parse(t.startsAtIso) : NaN;
+  return Number.isNaN(ms) ? 0 : ms;
+}
+function formatMatchDateTime(t: Tournament): string {
+  const ms = matchStartMs(t);
+  if (!ms) return t.scheduledAt || 'Time set nai';
+  return new Date(ms).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+function formatMatchCountdown(t: Tournament, nowMs: number): string {
+  const ms = matchStartMs(t);
+  if (!ms) return t.scheduledAt || '';
+  const diff = ms - nowMs;
+  if (diff > 0) {
+    const sec = Math.floor(diff / 1000);
+    const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return d > 0 ? `${d}d ${pad(h)}:${pad(m)}:${pad(ss)} por start` : `${pad(h)}:${pad(m)}:${pad(ss)} por start`;
+  }
+  const agoMin = Math.floor(-diff / 60000);
+  if (agoMin < 1) return '🔴 LIVE • ekhoni start hoyeche';
+  if (agoMin < 60) return `🔴 LIVE • ${agoMin} minute age start hoyeche`;
+  const agoH = Math.floor(agoMin / 60);
+  return agoH < 24 ? `🔴 LIVE • ${agoH}h ${agoMin % 60}m age start hoyeche` : `🔴 ${Math.floor(agoH / 24)}d age start hoyeche`;
+}
+
 export function AdminPanel({
   currentProfile,
   currentEmail,
@@ -222,7 +248,7 @@ export function AdminPanel({
   useBackHandler(showGuide, () => setShowGuide(false), 45);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    const id = window.setInterval(() => setNowMs(Date.now()), 1_000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -2707,7 +2733,7 @@ function AdminMatchesSection({
             <div className="min-w-0"><div className="text-[10px] font-black tracking-[0.22em] text-sky-200">NEXT MATCH</div>
             <div className="font-black text-base truncate">{next.title}</div>
             <div className="text-[11px] text-sky-100/80">{next.mapName} • {next.joinedCount}/{next.maxSlots} joined • Prize ৳{next.prizePool}</div>
-            <div className="text-lg font-black tabular-nums text-white">{(() => { const ms = next.startsAtIso ? Date.parse(next.startsAtIso) - nowMs : NaN; if (Number.isNaN(ms)) return next.scheduledAt || ''; if (ms <= 0) return 'LIVE NOW'; const sec = Math.floor(ms/1000); return `${String(Math.floor(sec/3600)).padStart(2,'0')}:${String(Math.floor(sec%3600/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')} baki`; })()}</div></div>
+            <div className="text-lg font-black tabular-nums text-white">{formatMatchCountdown(next, nowMs)}</div><div className="text-[11px] text-sky-100/80">🕐 {formatMatchDateTime(next)}</div></div>
             <span className="shrink-0 px-3 py-2 rounded-xl bg-white/15 border border-sky-200/50 text-[11px] font-black">{next.status === 'live' ? 'LIVE' : 'ROOM PENDING'}</span>
           </div>
         </button>) : null; })()}
@@ -2758,10 +2784,10 @@ function AdminMatchesSection({
                   <span className="font-semibold truncate">{t.matchNumber ? `${t.matchNumber} · ` : ''}{t.title}</span>
                 </div>
                 <div className="text-[11px] text-sky-100/65 mt-1 flex items-center justify-between gap-2">
-                  <span className="truncate">{MODE_LABELS[t.mode] || t.mode} · {t.mapName} · {t.startsAtIso ? new Date(t.startsAtIso).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) : t.scheduledAt}</span>
-                  <span className="tabular-nums shrink-0">{t.joinedCount || 0}/{t.maxSlots} · ৳{t.prizePool}</span>
+                  <span className="truncate">{MODE_LABELS[t.mode] || t.mode} · {t.mapName} · 🕐 {formatMatchDateTime(t)}</span>
+                  <span className="tabular-nums shrink-0 font-bold text-sky-200">👥 {t.joinedCount || 0}/{t.maxSlots} joined · ৳{t.prizePool}</span>
                 </div>
-                <div className="text-[10px] font-bold mt-0.5">{t.status === 'completed' ? '✅ Sesh' : isPaymentPending(t) ? '🔴 Payment Baki' : isRoomPending(t) ? '🟡 Room Baki' : '🟢 Room Published'}</div>
+                <div className="text-[10px] font-bold mt-0.5 flex flex-wrap gap-x-2"><span>{t.status === 'completed' ? '✅ Sesh' : isPaymentPending(t) ? '🔴 Payment Baki' : isRoomPending(t) ? '🟡 Room Baki' : '🟢 Room Published'}</span><span className="text-amber-300 tabular-nums">⏳ {formatMatchCountdown(t, nowMs)}</span></div>
               </button>
             ))
           )}
@@ -2776,6 +2802,11 @@ function AdminMatchesSection({
                     {MODE_LABELS[selectedMatch.mode] || selectedMatch.mode} · {selectedMatch.mapName}
                   </div>
                   <h3 className="text-base font-bold text-white">{selectedMatch.title}</h3>
+                  <div className="flex flex-wrap gap-1.5 mt-2 text-[11px] font-extrabold">
+                    <span className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-100 tabular-nums">👥 {selectedMatch.joinedCount || 0}/{selectedMatch.maxSlots} jon join koreche</span>
+                    <span className="px-2.5 py-1.5 rounded-xl bg-[#020617]/80 border border-sky-500/35 text-sky-100">🕐 Start: {formatMatchDateTime(selectedMatch)}</span>
+                    <span className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 tabular-nums">⏳ {formatMatchCountdown(selectedMatch, nowMs)}</span>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex items-center gap-1 p-1 glass-subpanel rounded-xl">
@@ -3836,19 +3867,16 @@ function AdminMatchPaymentSection({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold truncate">{t.title}</span>
+                  <span className="font-semibold truncate">{t.matchNumber ? `${t.matchNumber} · ` : ''}{t.title}</span>
                   <span className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-300 shrink-0 uppercase">
                     Started
                   </span>
                 </div>
-                <div className="text-[11px] text-emerald-200/65 mt-1.5 flex items-center justify-between">
-                  <span>
-                    {MODE_LABELS[t.mode]} · ৳{t.prizePool}
-                  </span>
-                  <span className="tabular-nums">
-                    {t.joinedCount}/{t.maxSlots} Joined
-                  </span>
+                <div className="text-[11px] text-emerald-200/65 mt-1.5 flex items-center justify-between gap-2">
+                  <span>{MODE_LABELS[t.mode]} · {t.mapName} · ৳{t.prizePool}</span>
+                  <span className="tabular-nums shrink-0 font-bold text-sky-200">👥 {t.joinedCount || 0}/{t.maxSlots} Joined</span>
                 </div>
+                <div className="text-[11px] font-bold text-amber-300 mt-1 tabular-nums">🕐 {formatMatchDateTime(t)} · {formatMatchCountdown(t, nowMs)}</div>
               </button>
             ))
           )}
@@ -3865,7 +3893,11 @@ function AdminMatchPaymentSection({
                       {MODE_LABELS[selectedMatch.mode]} · {selectedMatch.mapName} · Per Kill ৳{selectedMatch.perKillPrize}
                     </span>
                   </div>
-                  <h3 className="text-base font-bold text-white">{selectedMatch.title}</h3>
+                  <h3 className="text-base font-bold text-white">{selectedMatch.matchNumber ? `${selectedMatch.matchNumber} · ` : ''}{selectedMatch.title}</h3>
+                  <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] font-extrabold">
+                    <span className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 tabular-nums">🕐 {formatMatchDateTime(selectedMatch)} · {formatMatchCountdown(selectedMatch, nowMs)}</span>
+                    <span className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-100 tabular-nums">👥 {selectedMatch.joinedCount || 0}/{selectedMatch.maxSlots} joined</span>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
                     {selectedMatch.prize1st && (
                       <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-amber-300 font-semibold">

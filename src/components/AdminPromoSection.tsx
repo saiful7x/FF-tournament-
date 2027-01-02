@@ -8,12 +8,14 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { BadgeCheck, ExternalLink, Megaphone, XCircle } from 'lucide-react';
 import { db, generateSafeId } from '../lib/firebase';
 import { playSound } from '../lib/sound';
-import { promoTsMillis, type PromoStatus, type PromoSubmission } from '../lib/promo';
+import { promoRatesFromConfig, promoTsMillis, type PromoStatus, type PromoSubmission } from '../lib/promo';
+import { DEFAULT_APP_CONFIG, type AppConfig } from '../lib/types';
 
 type Filter = 'all' | PromoStatus;
 
@@ -24,6 +26,48 @@ export function AdminPromoSection() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [rulesText, setRulesText] = useState(DEFAULT_APP_CONFIG.promoRulesText || '');
+  const [rateInputs, setRateInputs] = useState<Record<string, string>>({});
+  const [savingRules, setSavingRules] = useState(false);
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, 'appSettings', 'public'), (snap) => {
+      const cfg = (snap.exists() ? snap.data() : {}) as AppConfig;
+      setRulesText(cfg.promoRulesText || DEFAULT_APP_CONFIG.promoRulesText || '');
+      const r = promoRatesFromConfig(cfg);
+      setRateInputs({
+        promoRatePer1000Views: String(r.ratePer1000Views),
+        promoRatePer100Likes: String(r.ratePer100Likes),
+        promoRatePer50Comments: String(r.ratePer50Comments),
+        promoBaseReward: String(r.baseReward),
+        promoMaxReward: String(r.maxReward),
+        promoMinViews: String(r.minViews),
+        promoDailyLimit: String(r.dailyLimit),
+      });
+    }, () => {});
+    return () => unsub();
+  }, []);
+  const savePromoRules = async () => {
+    if (savingRules) return;
+    setSavingRules(true);
+    try {
+      const num = (k: string, max: number) => Math.min(max, Math.max(0, Number(rateInputs[k]) || 0));
+      await updateDoc(doc(db, 'appSettings', 'public'), {
+        promoRulesText: rulesText.trim().slice(0, 3000),
+        promoRatePer1000Views: num('promoRatePer1000Views', 10000),
+        promoRatePer100Likes: num('promoRatePer100Likes', 10000),
+        promoRatePer50Comments: num('promoRatePer50Comments', 10000),
+        promoBaseReward: num('promoBaseReward', 10000),
+        promoMaxReward: Math.max(1, num('promoMaxReward', 100000)),
+        promoMinViews: Math.round(num('promoMinViews', 10000000)),
+        promoDailyLimit: Math.max(1, Math.round(num('promoDailyLimit', 50))),
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback('✅ Promote rules ও rate live save হয়েছে।');
+    } catch {
+      setFeedback('Rules save ব্যর্থ — rules deploy করা আছে কিনা চেক করুন।');
+    } finally { setSavingRules(false); }
+  };
 
   useEffect(() => {
     const q = query(collection(db, 'promoSubmissions'), orderBy('createdAt', 'desc'));
@@ -151,6 +195,41 @@ export function AdminPromoSection() {
         <span className="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-[11px] font-extrabold text-amber-300 tabular-nums">
           {pendingCount} Pending
         </span>
+      </div>
+
+
+      <div className="rounded-2xl border border-sky-400/35 bg-[#04122e]/90 p-4 space-y-3">
+        <button type="button" onClick={() => setRulesOpen((v) => !v)} className="w-full flex items-center justify-between text-left cursor-pointer">
+          <span className="font-extrabold text-sm">📜 Promote Rules &amp; Rate Edit</span>
+          <span className="text-sky-300 text-xs font-bold">{rulesOpen ? 'বন্ধ করুন ▲' : 'Edit করুন ▼'}</span>
+        </button>
+        {rulesOpen && (
+          <div className="space-y-3">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-bold text-white/60">নিয়ম (প্রতি লাইনে একটা করে নিয়ম)</span>
+              <textarea value={rulesText} onChange={(e) => setRulesText(e.target.value)} rows={7} maxLength={3000} className="w-full px-3 py-2.5 rounded-xl bg-black/40 border border-sky-400/30 text-xs text-white leading-relaxed focus:outline-none focus:border-sky-400" />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                ['promoRatePer1000Views', 'প্রতি 1000 Views (TK)'],
+                ['promoRatePer100Likes', 'প্রতি 100 Likes (TK)'],
+                ['promoRatePer50Comments', 'প্রতি 50 Comments (TK)'],
+                ['promoBaseReward', 'Base Reward (TK)'],
+                ['promoMaxReward', 'Max Reward (TK)'],
+                ['promoMinViews', 'Min Views'],
+                ['promoDailyLimit', 'Daily Submit Limit'],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="block space-y-1">
+                  <span className="text-[10px] font-bold text-white/55">{label}</span>
+                  <input type="number" min={0} value={rateInputs[key] ?? ''} onChange={(e) => setRateInputs((prev) => ({ ...prev, [key]: e.target.value }))} className="w-full px-3 py-2 rounded-xl bg-black/40 border border-sky-400/30 text-xs text-white tabular-nums focus:outline-none focus:border-sky-400" />
+                </label>
+              ))}
+            </div>
+            <button type="button" disabled={savingRules} onClick={() => void savePromoRules()} className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-sky-500 to-blue-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50">
+              {savingRules ? 'Saving...' : '💾 Rules & Rate Live Save'}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="flex gap-1.5 overflow-x-auto pb-1">

@@ -800,6 +800,9 @@ service cloud.firestore {
           'devName', 'devRole', 'devPhotoUrl', 'devBio',
           'devTelegram', 'devWhatsapp', 'devEmail', 'devWebsite', 'devYoutube',
           'coinsPerKillDefault', 'verifiedBadgeBenefits', 'headerTickerText',
+          'promoRulesText', 'promoRatePer1000Views', 'promoRatePer100Likes',
+          'promoRatePer50Comments', 'promoBaseReward', 'promoMaxReward',
+          'promoMinViews', 'promoDailyLimit',
           'updatedAt'
         ]) &&
         data.supportTelegram is string && data.supportTelegram.size() <= 64 &&
@@ -872,6 +875,14 @@ service cloud.firestore {
         (!('coinsPerKillDefault' in data) || (data.coinsPerKillDefault is number && data.coinsPerKillDefault >= 0 && data.coinsPerKillDefault <= 1000)) &&
         (!('verifiedBadgeBenefits' in data) || ((data.verifiedBadgeBenefits is string && data.verifiedBadgeBenefits.size() <= 1500) || (data.verifiedBadgeBenefits is list && data.verifiedBadgeBenefits.size() <= 20))) &&
         (!('headerTickerText' in data) || (data.headerTickerText is string && data.headerTickerText.size() <= 500)) &&
+        (!('promoRulesText' in data) || (data.promoRulesText is string && data.promoRulesText.size() <= 3000)) &&
+        (!('promoRatePer1000Views' in data) || (data.promoRatePer1000Views is number && data.promoRatePer1000Views >= 0 && data.promoRatePer1000Views <= 10000)) &&
+        (!('promoRatePer100Likes' in data) || (data.promoRatePer100Likes is number && data.promoRatePer100Likes >= 0 && data.promoRatePer100Likes <= 10000)) &&
+        (!('promoRatePer50Comments' in data) || (data.promoRatePer50Comments is number && data.promoRatePer50Comments >= 0 && data.promoRatePer50Comments <= 10000)) &&
+        (!('promoBaseReward' in data) || (data.promoBaseReward is number && data.promoBaseReward >= 0 && data.promoBaseReward <= 10000)) &&
+        (!('promoMaxReward' in data) || (data.promoMaxReward is number && data.promoMaxReward >= 1 && data.promoMaxReward <= 100000)) &&
+        (!('promoMinViews' in data) || (data.promoMinViews is number && data.promoMinViews >= 0 && data.promoMinViews <= 10000000)) &&
+        (!('promoDailyLimit' in data) || (data.promoDailyLimit is number && data.promoDailyLimit >= 1 && data.promoDailyLimit <= 50)) &&
         data.updatedAt is timestamp;
     }
 
@@ -902,7 +913,10 @@ service cloud.firestore {
           'supportCardEnabled', 'tutorialEnabled', 'disabledSubModes', 'depositPresets',
           'appUpdateEnabled', 'appMaintenanceEnabled', 'minWithdrawal',
           'dailyWithdrawLimitCount', 'dailyWithdrawLimitAmount',
-          'appMaintenanceReopenIso', 'verifiedBadgeBenefits', 'updatedAt'
+          'appMaintenanceReopenIso', 'verifiedBadgeBenefits',
+          'promoRulesText', 'promoRatePer1000Views', 'promoRatePer100Likes',
+          'promoRatePer50Comments', 'promoBaseReward', 'promoMaxReward',
+          'promoMinViews', 'promoDailyLimit', 'updatedAt'
         ]) &&
         incoming().updatedAt == request.time;
       allow create, update: if isValidId(settingId) &&

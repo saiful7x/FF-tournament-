@@ -238,6 +238,14 @@ export interface AppConfig {
   coinsPerKillDefault?: number;
   verifiedBadgeBenefits?: string;
   headerTickerText?: string;
+  promoRulesText?: string;
+  promoRatePer1000Views?: number;
+  promoRatePer100Likes?: number;
+  promoRatePer50Comments?: number;
+  promoBaseReward?: number;
+  promoMaxReward?: number;
+  promoMinViews?: number;
+  promoDailyLimit?: number;
   updatedAt?: unknown;
 }
 
@@ -305,6 +313,15 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   verifiedBadgeBenefits: DEFAULT_VERIFIED_BADGE_BENEFITS,
   headerTickerText:
     'স্বাগতম FF TOUR-এ! প্রতিদিন BR Solo, Duo, Lone Wolf ও Clash Squad ম্যাচ খেলুন, রুম আইডি My Match-এ পাবেন। হ্যাকার/প্যানেল ব্যবহার করলে পার্মানেন্ট ব্যান!',
+  promoRulesText:
+    'ভিডিওতে FF TOUR নাম বা লোগো এবং আপনার রেফারেল লিংক স্পষ্ট থাকতে হবে।\nআমাদের অফিসিয়াল টেলিগ্রাম চ্যানেল লিংক এবং সাপোর্ট লিংক কমেন্ট বক্সে পিন করে রাখতে হবে।\nঅবশ্যই আমাদের অফিসিয়াল TikTok চ্যানেল এবং YouTube চ্যানেলকে মেনশন দিতে হবে ভিডিওতে ✅\nসর্বনিম্ন ভিউ পূরণ হওয়ার পরই রিওয়ার্ডের জন্য সাবমিট করতে পারবেন।\nএকই ভিডিও দুইবার সাবমিট করলে রিজেক্ট হবে।\nভুয়া ভিউ/লাইক বা এডিট করা স্ট্যাটস দিলে অ্যাকাউন্ট ব্যান হতে পারে।',
+  promoRatePer1000Views: 15,
+  promoRatePer100Likes: 0,
+  promoRatePer50Comments: 0,
+  promoBaseReward: 0,
+  promoMaxReward: 150,
+  promoMinViews: 1000,
+  promoDailyLimit: 2,
 };
 
 export function sanitizeDisplayImageUrl(raw: string | undefined, fallback: string): string {

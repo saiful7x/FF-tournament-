@@ -34,7 +34,6 @@ import {
   Shield,
   ShieldAlert,
   Sparkles,
-  Trophy,
   User as UserIcon,
   Users,
   Wallet,
@@ -1104,7 +1103,6 @@ export default function App() {
     { key: 'mymatch', label: 'My Match', icon: Gamepad2 },
     { key: 'deposit', label: 'Deposit', icon: ArrowDownToLine },
     { key: 'friends', label: 'Friends', icon: Users },
-    { key: 'leaderboard', label: 'Ranks', icon: Trophy },
     { key: 'profile', label: 'Profile', icon: UserIcon },
     ...(isFirebaseAdmin
       ? [{ key: 'admin' as const, label: 'Admin', icon: Shield }]
@@ -1311,7 +1309,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'promote' && <PromoteEarnView profile={profile} />}
+        {activeTab === 'promote' && <PromoteEarnView profile={profile} appConfig={appConfig} />}
 
         {activeTab === 'mymatch' && (
           <MyMatchesView profile={profile} tournaments={tournaments} onOpenMatch={handleOpenMatchById} />
@@ -1357,11 +1355,11 @@ export default function App() {
       {/* Fixed Glassmorphic Bottom Icon Navigation Bar */}
       <nav
         aria-label="Primary Bottom Navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 bg-black/80 backdrop-blur-xl border-t border-emerald-500/25 shadow-[0_-12px_40px_rgba(0,0,0,0.65)]"
+        className="bottom-nav-3d fixed bottom-0 left-0 right-0 z-40"
       >
         <div
           className={`max-w-3xl mx-auto grid items-center h-16 px-0.5 ${
-            isFirebaseAdmin ? 'grid-cols-7' : 'grid-cols-6'
+            isFirebaseAdmin ? 'grid-cols-6' : 'grid-cols-5'
           }`}
         >
           {navItems.map(({ key, label, icon: Icon }) => {
@@ -1371,19 +1369,11 @@ export default function App() {
                 key={key}
                 type="button"
                 onClick={() => navigateTab(key)}
-                className={`min-h-[44px] h-full flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer relative ${
-                  isActive
-                    ? 'text-emerald-400'
-                    : 'text-emerald-100/60 hover:text-white'
+                className={`bottom-nav-btn min-h-[44px] h-full flex flex-col items-center justify-center gap-1 cursor-pointer relative ${
+                  isActive ? 'bottom-nav-btn-active text-white' : 'text-sky-100/55 hover:text-white'
                 }`}
               >
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-9 h-0.5 bg-emerald-400 rounded-full shadow-[0_0_12px_rgba(52,211,153,0.9)]"
-                  />
-                )}
-                <div className="relative">
+                <div className={`bottom-nav-icon relative ${isActive ? 'bottom-nav-icon-active' : ''}`}>
                   <Icon className="w-5 h-5 shrink-0" />
                   {key === 'friends' && totalUnreadInvites > 0 && (
                     <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-extrabold leading-none flex items-center justify-center border border-[#040807] tabular-nums">
@@ -1391,7 +1381,7 @@ export default function App() {
                     </span>
                   )}
                 </div>
-                <span className="text-[10px] sm:text-[11px] font-medium whitespace-nowrap leading-none">
+                <span className={`text-[10px] sm:text-[11px] whitespace-nowrap leading-none ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
                   {label}
                 </span>
               </button>

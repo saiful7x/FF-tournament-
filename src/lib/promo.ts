@@ -46,14 +46,47 @@ export function parseEngagement(raw: string): number {
   return Math.max(0, Math.round(base * mult));
 }
 
-export function estimatePromoReward(views: number, likes: number, comments: number): number {
-  if (views < PROMO_MIN_VIEWS) return 0;
+export interface PromoRates {
+  ratePer1000Views: number;
+  ratePer100Likes: number;
+  ratePer50Comments: number;
+  baseReward: number;
+  maxReward: number;
+  minViews: number;
+  dailyLimit: number;
+}
+export const DEFAULT_PROMO_RATES: PromoRates = {
+  ratePer1000Views: PROMO_RATE_PER_1000_VIEWS,
+  ratePer100Likes: PROMO_RATE_PER_100_LIKES,
+  ratePer50Comments: PROMO_RATE_PER_50_COMMENTS,
+  baseReward: PROMO_BASE_REWARD,
+  maxReward: PROMO_MAX_REWARD,
+  minViews: PROMO_MIN_VIEWS,
+  dailyLimit: PROMO_DAILY_LIMIT,
+};
+export function promoRatesFromConfig(c?: {
+  promoRatePer1000Views?: number; promoRatePer100Likes?: number; promoRatePer50Comments?: number;
+  promoBaseReward?: number; promoMaxReward?: number; promoMinViews?: number; promoDailyLimit?: number;
+} | null): PromoRates {
+  const n = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
+  return {
+    ratePer1000Views: n(c?.promoRatePer1000Views, DEFAULT_PROMO_RATES.ratePer1000Views),
+    ratePer100Likes: n(c?.promoRatePer100Likes, DEFAULT_PROMO_RATES.ratePer100Likes),
+    ratePer50Comments: n(c?.promoRatePer50Comments, DEFAULT_PROMO_RATES.ratePer50Comments),
+    baseReward: n(c?.promoBaseReward, DEFAULT_PROMO_RATES.baseReward),
+    maxReward: n(c?.promoMaxReward, DEFAULT_PROMO_RATES.maxReward) || DEFAULT_PROMO_RATES.maxReward,
+    minViews: n(c?.promoMinViews, DEFAULT_PROMO_RATES.minViews),
+    dailyLimit: Math.max(1, Math.round(n(c?.promoDailyLimit, DEFAULT_PROMO_RATES.dailyLimit))),
+  };
+}
+export function estimatePromoReward(views: number, likes: number, comments: number, rates: PromoRates = DEFAULT_PROMO_RATES): number {
+  if (views < rates.minViews) return 0;
   const total =
-    PROMO_BASE_REWARD +
-    Math.floor(views / 1000) * PROMO_RATE_PER_1000_VIEWS +
-    Math.floor(likes / 100) * PROMO_RATE_PER_100_LIKES +
-    Math.floor(comments / 50) * PROMO_RATE_PER_50_COMMENTS;
-  return Math.min(PROMO_MAX_REWARD, Math.max(0, Number(total.toFixed(2))));
+    rates.baseReward +
+    Math.floor(views / 1000) * rates.ratePer1000Views +
+    Math.floor(likes / 100) * rates.ratePer100Likes +
+    Math.floor(comments / 50) * rates.ratePer50Comments;
+  return Math.min(rates.maxReward, Math.max(0, Number(total.toFixed(2))));
 }
 
 export function promoTsMillis(ts: unknown): number {

@@ -32,18 +32,12 @@ import {
 } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { playSound } from '../lib/sound';
-import type { UserProfile } from '../lib/types';
+import { DEFAULT_APP_CONFIG, type AppConfig, type UserProfile } from '../lib/types';
 import {
   estimatePromoReward,
   isPromoToday,
   parseEngagement,
-  PROMO_DAILY_LIMIT,
-  PROMO_MAX_REWARD,
-  PROMO_MIN_VIEWS,
-  PROMO_RATE_PER_1000_VIEWS,
-  PROMO_RATE_PER_100_LIKES,
-  PROMO_RATE_PER_50_COMMENTS,
-  PROMO_BASE_REWARD,
+  promoRatesFromConfig,
   promoTsMillis,
   type PromoPlatform,
   type PromoStatus,
@@ -61,7 +55,16 @@ const PLATFORMS = [
 type PromoTab = 'submit' | 'rules' | 'mine';
 type MineFilter = 'all' | PromoStatus;
 
-export function PromoteEarnView({ profile }: { profile: UserProfile }) {
+export function PromoteEarnView({ profile, appConfig }: { profile: UserProfile; appConfig?: AppConfig }) {
+  const rates = promoRatesFromConfig(appConfig);
+  const PROMO_DAILY_LIMIT = rates.dailyLimit;
+  const PROMO_MAX_REWARD = rates.maxReward;
+  const PROMO_MIN_VIEWS = rates.minViews;
+  const PROMO_RATE_PER_1000_VIEWS = rates.ratePer1000Views;
+  const PROMO_RATE_PER_100_LIKES = rates.ratePer100Likes;
+  const PROMO_RATE_PER_50_COMMENTS = rates.ratePer50Comments;
+  const PROMO_BASE_REWARD = rates.baseReward;
+  const promoRules = (appConfig?.promoRulesText || DEFAULT_APP_CONFIG.promoRulesText || '').split('\n').map((r) => r.trim()).filter(Boolean);
   const [tab, setTab] = useState<PromoTab>('submit');
   const [mineFilter, setMineFilter] = useState<MineFilter>('all');
   const [subs, setSubs] = useState<PromoSubmission[]>([]);
@@ -92,7 +95,7 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
   const views = parseEngagement(viewsRaw);
   const likes = parseEngagement(likesRaw);
   const comments = parseEngagement(commentsRaw);
-  const estimated = estimatePromoReward(views, likes, comments);
+  const estimated = estimatePromoReward(views, likes, comments, rates);
   const todayUsed = subs.filter((s) => isPromoToday(s.createdAt)).length;
   const leftToday = Math.max(0, PROMO_DAILY_LIMIT - todayUsed);
   const earned = subs
@@ -421,14 +424,7 @@ export function PromoteEarnView({ profile }: { profile: UserProfile }) {
           </div>
           <div className="space-y-2.5">
             <h3 className="font-extrabold text-sm">🛡️ প্রমোশন নিয়ম ও শর্তাবলী</h3>
-            {[
-              'ভিডিওতে FF TOUR নাম বা লোগো এবং আপনার রেফারেল লিংক স্পষ্ট থাকতে হবে।',
-              'আমাদের অফিসিয়াল টেলিগ্রাম চ্যানেল লিংক এবং সাপোর্ট লিংক কমেন্ট বক্সে পিন করে রাখতে হবে।',
-              'অবশ্যই আমাদের অফিসিয়াল TikTok চ্যানেল এবং YouTube চ্যানেলকে মেনশন দিতে হবে ভিডিওতে ✅',
-              'সর্বনিম্ন ভিউ পূরণ হওয়ার পরই রিওয়ার্ডের জন্য সাবমিট করতে পারবেন।',
-              `দিনে সর্বোচ্চ ${PROMO_DAILY_LIMIT}টি ভিডিও সাবমিট করা যাবে। একই ভিডিও দুইবার সাবমিট করলে রিজেক্ট হবে।`,
-              'ভুয়া ভিউ/লাইক বা এডিট করা স্ট্যাটস দিলে অ্যাকাউন্ট ব্যান হতে পারে।',
-            ].map((rule, i) => (
+            {promoRules.map((rule, i) => (
               <div key={rule} className="flex gap-2.5 text-xs text-white/75 leading-relaxed">
                 <span className="w-5 h-5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-extrabold flex items-center justify-center shrink-0">
                   {i + 1}

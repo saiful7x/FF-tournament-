@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Loader2, Share2, Sparkles, Trophy, X } from 'lucide-react';
+import { Download, Facebook, Loader2, MessageCircle, Music2, Share2, Sparkles, Trophy, X } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { playSound } from '../lib/sound';
 import { TransactionRecord, UserProfile } from '../lib/types';
 
@@ -190,6 +191,8 @@ export function MvpPosterModal({
   const [tagline, setTagline] = useState('BOOYAH CHAMPION • UNSTOPPABLE');
   const [rendering, setRendering] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [busyAction, setBusyAction] = useState(false);
 
   const options = useMemo<PosterOption[]>(() => {
     const winTxs = transactions
@@ -611,50 +614,102 @@ export function MvpPosterModal({
     };
   }, [open, activeTheme, activeOption, profile, tagline, appTitle, appLogoUrl]);
 
-  const handleDownload = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+  const posterFileName = `mvp-poster-${profile.playerCode || 'ff-tour'}.png`;
+
+  const getPosterBlob = (): Promise<Blob | null> =>
+    new Promise((resolve) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return resolve(null);
+      try {
+        canvas.toBlob((b) => resolve(b), 'image/png');
+      } catch {
+        resolve(null);
+      }
+    });
+
+  const triggerAnchorDownload = (blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = posterFileName;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+
+  const handleDownload = async () => {
+    if (busyAction) return;
+    setBusyAction(true);
     try {
-      const dataUrl = canvas.toDataURL('image/png');
-      const link = document.createElement('a');
-      link.download = `mvp-poster-${profile.playerCode}.png`;
-      link.href = dataUrl;
-      link.click();
+      const blob = await getPosterBlob();
+      if (!blob) throw new Error('no-blob');
+      // Native app: anchor downloads are often ignored in WebView, so use
+      // the system share sheet (Save / gallery apps appear there).
+      if (Capacitor.isNativePlatform()) {
+        const file = new File([blob], posterFileName, { type: 'image/png' });
+        if (navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ title: 'MVP Winner Poster', files: [file] });
+          setStatusMsg('সেভ করার অপশন থেকে পোস্টারটি সেভ করুন।');
+          return;
+        }
+      }
+      triggerAnchorDownload(blob);
       playSound('success');
       setStatusMsg('পোস্টার HD PNG ডাউনলোড হয়েছে!');
-    } catch {
-      playSound('error');
-      setStatusMsg('ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।');
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+      // Last fallback: open the image so user can long-press save.
+      try {
+        const canvas = canvasRef.current;
+        const dataUrl = canvas?.toDataURL('image/png');
+        if (dataUrl) window.open(dataUrl, '_blank');
+        setStatusMsg('ছবিটি খুলেছে — লং প্রেস করে সেভ করুন।');
+      } catch {
+        playSound('error');
+        setStatusMsg('ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।');
+      }
+    } finally {
+      setBusyAction(false);
     }
   };
 
-  const handleShare = async () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+  const shareText = `${profile.displayName} (${profile.playerCode}) won ৳${activeOption.prizeAmount.toLocaleString()} on ${appTitle}! 🏆`;
+
+  const shareTo = async (target: 'whatsapp' | 'facebook' | 'tiktok' | 'system') => {
+    if (busyAction) return;
+    setBusyAction(true);
     try {
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/png')
-      );
-      if (!blob) {
-        handleDownload();
-        return;
-      }
-      const file = new File([blob], `mvp-poster-${profile.playerCode}.png`, {
-        type: 'image/png',
-      });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: `${profile.displayName} — MVP Winner Poster`,
-          text: `${profile.displayName} (${profile.playerCode}) won ৳${activeOption.prizeAmount.toLocaleString()} on ${appTitle}!`,
-          files: [file],
-        });
+      const blob = await getPosterBlob();
+      if (!blob) throw new Error('no-blob');
+      const file = new File([blob], posterFileName, { type: 'image/png' });
+      // Preferred: native/Web Share with the actual image file — the OS
+      // sheet lists WhatsApp Status, Facebook Story, TikTok etc.
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ title: `${profile.displayName} — MVP Winner Poster`, text: shareText, files: [file] });
         playSound('success');
         setStatusMsg('শেয়ার সফল হয়েছে!');
-      } else {
-        handleDownload();
+        setShareOpen(false);
+        return;
       }
-    } catch {
-      // Cancelled share
+      // Fallback: download the poster, then open the target app/site.
+      triggerAnchorDownload(blob);
+      const urls: Record<string, string> = {
+        whatsapp: `https://wa.me/?text=${encodeURIComponent(shareText)}`,
+        facebook: `https://www.facebook.com/sharer/sharer.php?quote=${encodeURIComponent(shareText)}`,
+        tiktok: 'https://www.tiktok.com/upload',
+        system: '',
+      };
+      if (urls[target]) window.open(urls[target], '_blank');
+      setStatusMsg('পোস্টার ডাউনলোড হয়েছে — এখন অ্যাপে গিয়ে স্টোরিতে ছবিটি সিলেক্ট করুন।');
+      setShareOpen(false);
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        setStatusMsg('শেয়ার করা যায়নি। Download করে নিজে স্টোরি দিন।');
+      }
+    } finally {
+      setBusyAction(false);
     }
   };
 
@@ -772,7 +827,7 @@ export function MvpPosterModal({
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={handleDownload}
+              onClick={() => void handleDownload()} disabled={busyAction}
               className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Download className="w-4 h-4" />
@@ -780,13 +835,33 @@ export function MvpPosterModal({
             </button>
             <button
               type="button"
-              onClick={() => void handleShare()}
+              onClick={() => setShareOpen((v) => !v)}
               className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white/10 hover:opacity-90 border border-slate-800 dark:border-white/15 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Share2 className="w-4 h-4 text-emerald-400" />
               <span>Share Story</span>
             </button>
           </div>
+          {shareOpen && (
+            <div className="rounded-2xl border border-sky-400/40 bg-[#020d24] p-3 space-y-2 shadow-[0_18px_40px_-14px_rgba(14,165,233,0.8)]">
+              <div className="text-xs font-extrabold text-white text-center">কোথায় স্টোরি দিবেন?</div>
+              <div className="grid grid-cols-3 gap-2">
+                <button type="button" disabled={busyAction} onClick={() => void shareTo('whatsapp')} className="min-h-[64px] rounded-xl bg-[#25D366]/15 border border-[#25D366]/50 text-white text-[11px] font-extrabold flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-50">
+                  <MessageCircle className="w-5 h-5 text-[#25D366]" /> WhatsApp
+                </button>
+                <button type="button" disabled={busyAction} onClick={() => void shareTo('facebook')} className="min-h-[64px] rounded-xl bg-[#1877F2]/15 border border-[#1877F2]/50 text-white text-[11px] font-extrabold flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-50">
+                  <Facebook className="w-5 h-5 text-[#4da3ff]" /> Facebook
+                </button>
+                <button type="button" disabled={busyAction} onClick={() => void shareTo('tiktok')} className="min-h-[64px] rounded-xl bg-white/[0.06] border border-white/25 text-white text-[11px] font-extrabold flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-50">
+                  <Music2 className="w-5 h-5 text-white" /> TikTok
+                </button>
+              </div>
+              <button type="button" disabled={busyAction} onClick={() => void shareTo('system')} className="w-full min-h-[42px] rounded-xl bg-gradient-to-r from-sky-500 to-blue-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50">
+                <Share2 className="w-4 h-4" /> সব অ্যাপে শেয়ার (More Apps)
+              </button>
+              <p className="text-[10px] text-white/50 text-center">শেয়ার শিটে WhatsApp Status / Facebook Story / TikTok সিলেক্ট করুন।</p>
+            </div>
+          )}
         </div>
       </div>
     </div>,
